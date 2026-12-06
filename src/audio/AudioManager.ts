@@ -1,13 +1,14 @@
 import { clamp } from '../utils/math';
-import { DEFAULT_SETTINGS, GameSettings } from '../utils/storage';
+import { createDefaultSettings, GameSettings } from '../utils/storage';
 
 export class AudioManager {
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
-  private settings: GameSettings = { ...DEFAULT_SETTINGS };
+  private settings: GameSettings = createDefaultSettings();
   private isAmbientRunning = false;
+  private lastHoverAtMs = 0;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
@@ -16,7 +17,9 @@ export class AudioManager {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     if (!this.context) {
@@ -42,6 +45,38 @@ export class AudioManager {
     }
   }
 
+  public playUiHover(): void {
+    // Only play hover ticks once audio context has already been unlocked by a gesture
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastHoverAtMs < 45) {
+      return;
+    }
+    this.lastHoverAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(380, now + 0.028);
+
+    const peak = clamp(this.settings.sfxVolume * 0.045, 0, 0.1);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.036);
+  }
+
   public playUiClick(): void {
     this.unlock();
     if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
@@ -54,7 +89,7 @@ export class AudioManager {
 
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(175, now + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(170, now + 0.055);
 
     const peak = clamp(this.settings.sfxVolume * 0.12, 0, 0.25);
     gain.gain.setValueAtTime(0.001, now);
@@ -79,10 +114,10 @@ export class AudioManager {
     const gain = this.context.createGain();
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(190, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.14);
 
-    const peak = clamp(this.settings.sfxVolume * 0.08, 0, 0.2);
+    const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.22);
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
@@ -105,7 +140,6 @@ export class AudioManager {
       const noiseBuffer = this.context.createBuffer(1, bufferLength, sampleRate);
       const data = noiseBuffer.getChannelData(0);
 
-      // Warm brown-noise hearth draft floor with subtle crackle impulses
       let lastOut = 0;
       for (let i = 0; i < bufferLength; i++) {
         const white = Math.random() * 2 - 1;
@@ -138,7 +172,8 @@ export class AudioManager {
     if (!this.context || !this.masterGain || !this.ambientGain) return;
     const now = this.context.currentTime;
     const master = this.settings.muted ? 0 : clamp(this.settings.masterVolume, 0, 1);
-    const ambient = clamp(this.settings.ambientVolume * 0.14, 0, 0.3);
+    // Scale forge ambience by SFX/effects slider since no background music track exists in Phase 2
+    const ambient = clamp(this.settings.sfxVolume * 0.11, 0, 0.22);
 
     this.masterGain.gain.setTargetAtTime(master, now, 0.03);
     this.ambientGain.gain.setTargetAtTime(ambient, now, 0.05);

@@ -1,6 +1,7 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
 import { hexToRgba, lerpHexColor } from '../utils/color';
 import { clamp, randomRange } from '../utils/math';
+import { ParticleDensity } from '../utils/storage';
 
 export interface EmberParticle {
   active: boolean;
@@ -19,7 +20,7 @@ export interface EmberParticle {
 export class EmberPool {
   public readonly particles: EmberParticle[] = [];
 
-  constructor(capacity = 72) {
+  constructor(capacity = 84) {
     for (let i = 0; i < capacity; i++) {
       this.particles.push({
         active: false,
@@ -58,8 +59,8 @@ export class EmberPool {
     return false;
   }
 
-  public render(ctx: CanvasRenderingContext2D, reducedParticles: boolean): void {
-    const stride = reducedParticles ? 2 : 1;
+  public render(ctx: CanvasRenderingContext2D, density: ParticleDensity): void {
+    const stride = density === 'low' ? 3 : density === 'medium' ? 2 : 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
@@ -75,7 +76,6 @@ export class EmberPool {
 
       const coreColor = lerpHexColor(FORGE_PALETTE.hearthWhite, FORGE_PALETTE.burntOrange, lifeRatio);
 
-      // Soft warm halo
       const haloRadius = p.size * 3.4;
       const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloRadius);
       halo.addColorStop(0, hexToRgba(FORGE_PALETTE.amberGlow, alpha * 0.55));
@@ -86,7 +86,6 @@ export class EmberPool {
       ctx.arc(p.x, p.y, haloRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Hot ember speck
       ctx.fillStyle = coreColor;
       ctx.globalAlpha = clamp(alpha, 0, 1);
       ctx.beginPath();

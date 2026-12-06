@@ -1,25 +1,69 @@
-import { STORAGE_KEYS } from './constants';
+import {
+  GAME_VERSION,
+  SAVE_SCHEMA_VERSION,
+  SETTINGS_SCHEMA_VERSION,
+  STORAGE_KEYS,
+} from './constants';
+import { clamp } from './math';
+
+export type ParticleDensity = 'low' | 'medium' | 'high';
 
 export interface GameSettings {
+  schemaVersion: number;
   masterVolume: number;
-  ambientVolume: number;
+  musicVolume: number;
   sfxVolume: number;
   muted: boolean;
-  reducedParticles: boolean;
+  particleDensity: ParticleDensity;
+  reducedMotion: boolean;
 }
 
 export interface SaveData {
-  version: string;
+  schemaVersion: number;
+  gameVersion: string;
   currentLevelId: string;
+  completedLevelIds: string[];
   updatedAt: string;
 }
 
+export type SaveInspectionStatus = 'empty' | 'valid' | 'corrupted';
+
+export interface SaveInspectionResult {
+  status: SaveInspectionStatus;
+  saveData: SaveData | null;
+}
+
+function prefersReducedMotionDefault(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+export function createDefaultSettings(): GameSettings {
+  return {
+    schemaVersion: SETTINGS_SCHEMA_VERSION,
+    masterVolume: 0.75,
+    musicVolume: 0.6,
+    sfxVolume: 0.7,
+    muted: false,
+    particleDensity: 'high',
+    reducedMotion: prefersReducedMotionDefault(),
+  };
+}
+
 export const DEFAULT_SETTINGS: GameSettings = {
+  schemaVersion: SETTINGS_SCHEMA_VERSION,
   masterVolume: 0.75,
-  ambientVolume: 0.6,
+  musicVolume: 0.6,
   sfxVolume: 0.7,
   muted: false,
-  reducedParticles: false,
+  particleDensity: 'high',
+  reducedMotion: false,
 };
 
 function isStorageAvailable(): boolean {
@@ -30,26 +74,53 @@ function isStorageAvailable(): boolean {
   }
 }
 
+function isValidDensity(value: unknown): value is ParticleDensity {
+  return value === 'low' || value === 'medium' || value === 'high';
+}
+
 export function loadSettings(): GameSettings {
+  const fallback = createDefaultSettings();
   if (!isStorageAvailable()) {
-    return { ...DEFAULT_SETTINGS };
+    return fallback;
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.SETTINGS);
     if (!raw) {
-      return { ...DEFAULT_SETTINGS };
+      return fallback;
     }
-    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const parsed = JSON.parse(raw) as Partial<GameSettings> & { reducedParticles?: boolean };
+    if (!parsed || typeof parsed !== 'object') {
+      return fallback;
+    }
+
+    let density: ParticleDensity = fallback.particleDensity;
+    if (isValidDensity(parsed.particleDensity)) {
+      density = parsed.particleDensity;
+    } else if (typeof parsed.reducedParticles === 'boolean') {
+      density = parsed.reducedParticles ? 'low' : 'high';
+    }
+
     return {
-      masterVolume: typeof parsed.masterVolume === 'number' ? parsed.masterVolume : DEFAULT_SETTINGS.masterVolume,
-      ambientVolume: typeof parsed.ambientVolume === 'number' ? parsed.ambientVolume : DEFAULT_SETTINGS.ambientVolume,
-      sfxVolume: typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : DEFAULT_SETTINGS.sfxVolume,
-      muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted,
-      reducedParticles:
-        typeof parsed.reducedParticles === 'boolean' ? parsed.reducedParticles : DEFAULT_SETTINGS.reducedParticles,
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
+      masterVolume:
+        typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)
+          ? clamp(parsed.masterVolume, 0, 1)
+          : fallback.masterVolume,
+      musicVolume:
+        typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+          ? clamp(parsed.musicVolume, 0, 1)
+          : fallback.musicVolume,
+      sfxVolume:
+        typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+          ? clamp(parsed.sfxVolume, 0, 1)
+          : fallback.sfxVolume,
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : fallback.muted,
+      particleDensity: density,
+      reducedMotion:
+        typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : fallback.reducedMotion,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return fallback;
   }
 }
 
@@ -58,37 +129,86 @@ export function saveSettings(settings: GameSettings): void {
     return;
   }
   try {
-    window.localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+    const payload: GameSettings = {
+      ...settings,
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
+    };
+    window.localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(payload));
   } catch {
     // Ignore storage quota or restricted context errors cleanly.
   }
 }
 
-export function loadSaveData(): SaveData | null {
+export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectionResult {
   if (!isStorageAvailable()) {
-    return null;
+    return { status: 'empty', saveData: null };
   }
+  let raw: string | null = null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.SAVE_DATA);
-    if (!raw) {
-      return null;
-    }
+    raw = window.localStorage.getItem(STORAGE_KEYS.SAVE_DATA);
+  } catch {
+    return { status: 'empty', saveData: null };
+  }
+
+  if (!raw) {
+    return { status: 'empty', saveData: null };
+  }
+
+  try {
     const parsed = JSON.parse(raw) as Partial<SaveData>;
-    if (typeof parsed.currentLevelId !== 'string' || !parsed.currentLevelId) {
-      return null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { status: 'corrupted', saveData: null };
     }
+    if (parsed.schemaVersion !== SAVE_SCHEMA_VERSION) {
+      return { status: 'corrupted', saveData: null };
+    }
+    if (typeof parsed.currentLevelId !== 'string' || !validLevelIds.includes(parsed.currentLevelId)) {
+      return { status: 'corrupted', saveData: null };
+    }
+    if (!Array.isArray(parsed.completedLevelIds)) {
+      return { status: 'corrupted', saveData: null };
+    }
+    const completedLevelIds = parsed.completedLevelIds.filter(
+      (id): id is string => typeof id === 'string' && validLevelIds.includes(id),
+    );
+    if (completedLevelIds.length !== parsed.completedLevelIds.length) {
+      return { status: 'corrupted', saveData: null };
+    }
+
     return {
-      version: typeof parsed.version === 'string' ? parsed.version : '0.1.0',
-      currentLevelId: parsed.currentLevelId,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      status: 'valid',
+      saveData: {
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        gameVersion: typeof parsed.gameVersion === 'string' ? parsed.gameVersion : GAME_VERSION,
+        currentLevelId: parsed.currentLevelId,
+        completedLevelIds,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      },
     };
   } catch {
-    return null;
+    return { status: 'corrupted', saveData: null };
   }
 }
 
-export function hasSaveData(): boolean {
-  return loadSaveData() !== null;
+export function createNewSaveData(levelId: string, completedLevelIds: string[] = []): SaveData {
+  return {
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    gameVersion: GAME_VERSION,
+    currentLevelId: levelId,
+    completedLevelIds: [...completedLevelIds],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function writeSaveData(saveData: SaveData): void {
+  if (!isStorageAvailable()) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.SAVE_DATA, JSON.stringify(saveData));
+  } catch {
+    // Ignore storage quota or restricted context errors cleanly.
+  }
 }
 
 export function clearSaveData(): void {

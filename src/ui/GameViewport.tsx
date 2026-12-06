@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineSnapshot } from '../engine/types';
+import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
-import { DEFAULT_SETTINGS, hasSaveData } from '../utils/storage';
+import { createDefaultSettings, inspectSaveData } from '../utils/storage';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ExitScreen } from './ExitScreen';
 import { ForgeOverlay } from './ForgeOverlay';
 import { HowToPlayModal } from './HowToPlayModal';
+import { LevelSelectModal } from './LevelSelectModal';
 import { MainMenu } from './MainMenu';
 import { SettingsModal } from './SettingsModal';
 
@@ -12,8 +16,13 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   gameState: 'MAIN_MENU',
   previousState: null,
   activeSceneId: 'menu-preview',
+  activeLevelId: PLAYABLE_LEVELS[0].id,
+  showLevelIntro: false,
   hasSaveData: false,
-  settings: DEFAULT_SETTINGS,
+  corruptedSaveDetected: false,
+  saveData: null,
+  settings: createDefaultSettings(),
+  isFullscreen: false,
   viewport: {
     displayWidth: LOGICAL_WIDTH,
     displayHeight: LOGICAL_HEIGHT,
@@ -27,10 +36,15 @@ export function GameViewport() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
 
-  const [snapshot, setSnapshot] = useState<EngineSnapshot>(() => ({
-    ...INITIAL_SNAPSHOT,
-    hasSaveData: hasSaveData(),
-  }));
+  const [snapshot, setSnapshot] = useState<EngineSnapshot>(() => {
+    const inspected = inspectSaveData(VALID_PLAYABLE_LEVEL_IDS);
+    return {
+      ...INITIAL_SNAPSHOT,
+      hasSaveData: inspected.saveData !== null,
+      corruptedSaveDetected: inspected.status === 'corrupted',
+      saveData: inspected.saveData,
+    };
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -56,10 +70,20 @@ export function GameViewport() {
     height: `${snapshot.viewport.displayHeight}px`,
   };
 
+  const handleHover = (): void => {
+    engine?.playHoverSfx();
+  };
+
+  const isMenuOverlayOpen =
+    snapshot.gameState === 'LEVEL_SELECT' ||
+    snapshot.gameState === 'HOW_TO_PLAY' ||
+    snapshot.gameState === 'SETTINGS' ||
+    snapshot.gameState === 'CONFIRM_NEW_GAME' ||
+    snapshot.gameState === 'CONFIRM_EXIT';
+
   const showMainMenu =
     snapshot.gameState === 'MAIN_MENU' ||
-    ((snapshot.gameState === 'HOW_TO_PLAY' || snapshot.gameState === 'SETTINGS') &&
-      snapshot.activeSceneId === 'menu-preview');
+    (isMenuOverlayOpen && snapshot.activeSceneId === 'menu-preview');
 
   const showForgeHud =
     snapshot.activeSceneId === 'forge-preview' &&
@@ -69,14 +93,17 @@ export function GameViewport() {
       snapshot.gameState === 'SETTINGS');
 
   return (
-    <main className="w-screen h-screen bg-[#090807] flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+    <main
+      data-reduced-motion={snapshot.settings.reducedMotion ? 'true' : 'false'}
+      className="w-screen h-screen bg-[#090807] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+    >
       <div
         ref={containerRef}
         className="w-full h-full flex items-center justify-center"
       >
         <div
           style={stageStyle}
-          className="relative border border-[#8C6239]/55 bg-[#0D0C0B] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden"
+          className="relative border border-[#8C6239]/65 bg-[#0D0C0B] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden"
         >
           <canvas
             ref={canvasRef}
@@ -87,36 +114,94 @@ export function GameViewport() {
           {showMainMenu && (
             <MainMenu
               hasSaveData={snapshot.hasSaveData}
-              onNewGame={() => engine?.startNewGame()}
+              corruptedSaveDetected={snapshot.corruptedSaveDetected}
+              saveData={snapshot.saveData}
+              onNewGame={() => engine?.requestNewGame()}
               onContinue={() => engine?.continueGame()}
+              onLevelSelect={() => engine?.openLevelSelect()}
               onHowToPlay={() => engine?.openHowToPlay()}
               onSettings={() => engine?.openSettings()}
+              onExit={() => engine?.requestExit()}
+              onDismissCorruptedSave={() => engine?.dismissCorruptedSave()}
+              onButtonHover={handleHover}
             />
           )}
 
           {showForgeHud && (
             <ForgeOverlay
               gameState={snapshot.gameState}
+              activeLevelId={snapshot.activeLevelId}
+              showLevelIntro={snapshot.showLevelIntro}
               muted={snapshot.settings.muted}
+              onDismissLevelIntro={() => engine?.dismissLevelIntro()}
               onToggleMute={() => engine?.toggleMute()}
               onPause={() => engine?.pauseGame()}
               onResume={() => engine?.resumeGame()}
-              onOpenHowToPlay={() => engine?.openHowToPlay()}
+              onRestartLevel={() => engine?.restartLevel()}
               onOpenSettings={() => engine?.openSettings()}
               onReturnToMenu={() => engine?.returnToMainMenu()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'LEVEL_SELECT' && (
+            <LevelSelectModal
+              saveData={snapshot.saveData}
+              onSelectLevel={(levelId) => engine?.selectLevel(levelId)}
+              onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
             />
           )}
 
           {snapshot.gameState === 'HOW_TO_PLAY' && (
-            <HowToPlayModal onClose={() => engine?.closeOverlay()} />
+            <HowToPlayModal
+              onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
           )}
 
           {snapshot.gameState === 'SETTINGS' && (
             <SettingsModal
               settings={snapshot.settings}
+              isFullscreen={snapshot.isFullscreen}
               onUpdate={(partial) => engine?.updateSettings(partial)}
+              onToggleFullscreen={() => void engine?.toggleFullscreen()}
               onReset={() => engine?.resetSettings()}
               onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'CONFIRM_NEW_GAME' && (
+            <ConfirmDialog
+              kicker="Saved Progress Detected"
+              title="Start a New Game?"
+              message="Starting a new game will overwrite your existing saved progress and begin at Level 1: Foothill Forge."
+              confirmLabel="Overwrite & Start"
+              cancelLabel="Keep Save"
+              onConfirm={() => engine?.confirmNewGame()}
+              onCancel={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'CONFIRM_EXIT' && (
+            <ConfirmDialog
+              kicker="Leave Forge"
+              title="Exit Ember Hypsometer?"
+              message="Are you sure you want to end your current session?"
+              confirmLabel="Exit Session"
+              cancelLabel="Stay"
+              onConfirm={() => engine?.confirmExit()}
+              onCancel={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'EXITED' && (
+            <ExitScreen
+              onReturnToMenu={() => engine?.returnFromExit()}
+              onButtonHover={handleHover}
             />
           )}
         </div>

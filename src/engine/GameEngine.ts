@@ -1,16 +1,21 @@
 import { AudioManager } from '../audio/AudioManager';
 import { InputManager } from '../input/InputManager';
+import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CanvasScaler, ScaledViewport } from '../rendering/CanvasScaler';
 import { Renderer } from '../rendering/Renderer';
 import { ForgePreviewScene } from '../scenes/ForgePreviewScene';
 import { MenuPreviewScene } from '../scenes/MenuPreviewScene';
 import {
-  DEFAULT_SETTINGS,
+  clearSaveData,
+  createDefaultSettings,
+  createNewSaveData,
   GameSettings,
-  hasSaveData,
+  inspectSaveData,
   loadSettings,
+  SaveData,
   saveSettings,
+  writeSaveData,
 } from '../utils/storage';
 import { GameLoop } from './GameLoop';
 import { GameStateManager } from './GameStateManager';
@@ -32,8 +37,14 @@ export class GameEngine {
   private readonly listeners: Set<EngineListener> = new Set();
   private resizeObserver: ResizeObserver | null = null;
   private readonly onWindowResizeBound: () => void;
+  private readonly onFullscreenChangeBound: () => void;
 
   private settings: GameSettings;
+  private saveData: SaveData | null = null;
+  private corruptedSaveDetected = false;
+  private activeLevelId: string = PLAYABLE_LEVELS[0].id;
+  private showLevelIntro = false;
+  private isFullscreen = false;
   private viewport: ScaledViewport;
   private destroyed = false;
 
@@ -52,13 +63,17 @@ export class GameEngine {
 
     this.settings = loadSettings();
     this.audio.applySettings(this.settings);
+    this.refreshSaveInspection();
 
     this.sceneManager.register('menu-preview', new MenuPreviewScene());
     this.sceneManager.register('forge-preview', new ForgePreviewScene());
     this.sceneManager.switchTo('menu-preview');
 
     this.onWindowResizeBound = this.handleResize.bind(this);
+    this.onFullscreenChangeBound = this.handleFullscreenChange.bind(this);
+
     window.addEventListener('resize', this.onWindowResizeBound);
+    document.addEventListener('fullscreenchange', this.onFullscreenChangeBound);
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
@@ -69,6 +84,12 @@ export class GameEngine {
 
     this.loop = new GameLoop((dt) => this.stepFrame(dt));
     this.loop.start();
+  }
+
+  private refreshSaveInspection(): void {
+    const result = inspectSaveData(VALID_PLAYABLE_LEVEL_IDS);
+    this.saveData = result.saveData;
+    this.corruptedSaveDetected = result.status === 'corrupted';
   }
 
   public subscribe(listener: EngineListener): () => void {
@@ -84,28 +105,97 @@ export class GameEngine {
       gameState: this.stateManager.getState(),
       previousState: this.stateManager.getReturnState(),
       activeSceneId: this.sceneManager.getActiveSceneId(),
-      hasSaveData: hasSaveData(),
+      activeLevelId: this.activeLevelId,
+      showLevelIntro: this.showLevelIntro,
+      hasSaveData: this.saveData !== null,
+      corruptedSaveDetected: this.corruptedSaveDetected,
+      saveData: this.saveData ? { ...this.saveData, completedLevelIds: [...this.saveData.completedLevelIds] } : null,
       settings: { ...this.settings },
+      isFullscreen: this.isFullscreen,
       viewport: { ...this.viewport },
     };
   }
 
-  public startNewGame(): void {
+  public playHoverSfx(): void {
+    this.audio.playUiHover();
+  }
+
+  public requestNewGame(): void {
     this.audio.playUiClick();
+    this.refreshSaveInspection();
+    if (this.saveData !== null) {
+      this.stateManager.setState('CONFIRM_NEW_GAME');
+      this.notify();
+      return;
+    }
+    this.startLevelSession(PLAYABLE_LEVELS[0].id, true, []);
+  }
+
+  public confirmNewGame(): void {
+    this.audio.playUiClick();
+    this.startLevelSession(PLAYABLE_LEVELS[0].id, true, []);
+  }
+
+  public continueGame(): void {
+    this.refreshSaveInspection();
+    if (!this.saveData) {
+      this.notify();
+      return;
+    }
+    this.audio.playUiClick();
+    this.activeLevelId = this.saveData.currentLevelId;
+    this.showLevelIntro = false;
     this.physics.reset();
     this.sceneManager.switchTo('forge-preview');
     this.stateManager.setState('FORGE_PREVIEW');
     this.notify();
   }
 
-  public continueGame(): void {
-    if (!hasSaveData()) {
-      return;
-    }
+  public openLevelSelect(): void {
     this.audio.playUiClick();
+    this.refreshSaveInspection();
+    this.stateManager.setState('LEVEL_SELECT');
+    this.notify();
+  }
+
+  public selectLevel(levelId: string): void {
+    const level = PLAYABLE_LEVELS.find((lvl) => lvl.id === levelId);
+    if (!level) return;
+
+    const completed = this.saveData?.completedLevelIds ?? [];
+    const isUnlocked = level.order === 1 || completed.includes(PLAYABLE_LEVELS[0].id);
+    if (!isUnlocked) return;
+
+    this.audio.playUiClick();
+    this.startLevelSession(level.id, true, completed);
+  }
+
+  private startLevelSession(levelId: string, showIntro: boolean, completedIds: string[]): void {
+    const freshSave = createNewSaveData(levelId, completedIds);
+    writeSaveData(freshSave);
+    this.saveData = freshSave;
+    this.corruptedSaveDetected = false;
+    this.activeLevelId = levelId;
+    this.showLevelIntro = showIntro;
+
     this.physics.reset();
     this.sceneManager.switchTo('forge-preview');
     this.stateManager.setState('FORGE_PREVIEW');
+    this.notify();
+  }
+
+  public dismissCorruptedSave(): void {
+    this.audio.playUiClick();
+    clearSaveData();
+    this.corruptedSaveDetected = false;
+    this.saveData = null;
+    this.notify();
+  }
+
+  public dismissLevelIntro(): void {
+    if (!this.showLevelIntro) return;
+    this.audio.playUiClick();
+    this.showLevelIntro = false;
     this.notify();
   }
 
@@ -118,6 +208,25 @@ export class GameEngine {
   public openSettings(): void {
     this.audio.playUiClick();
     this.stateManager.setState('SETTINGS');
+    this.notify();
+  }
+
+  public requestExit(): void {
+    this.audio.playUiClick();
+    this.stateManager.setState('CONFIRM_EXIT');
+    this.notify();
+  }
+
+  public confirmExit(): void {
+    this.audio.playUiClick();
+    this.stateManager.setState('EXITED');
+    this.notify();
+  }
+
+  public returnFromExit(): void {
+    this.audio.playUiClick();
+    this.sceneManager.switchTo('menu-preview');
+    this.stateManager.setState('MAIN_MENU');
     this.notify();
   }
 
@@ -141,9 +250,21 @@ export class GameEngine {
     this.notify();
   }
 
+  public restartLevel(): void {
+    this.audio.playUiClick();
+    this.physics.reset();
+    this.sceneManager.switchTo('menu-preview');
+    this.sceneManager.switchTo('forge-preview');
+    this.showLevelIntro = true;
+    this.stateManager.setState('FORGE_PREVIEW');
+    this.notify();
+  }
+
   public returnToMainMenu(): void {
     this.audio.playUiClick();
     this.physics.reset();
+    this.showLevelIntro = false;
+    this.refreshSaveInspection();
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
     this.notify();
@@ -161,7 +282,7 @@ export class GameEngine {
 
   public resetSettings(): void {
     this.audio.playUiClick();
-    this.settings = { ...DEFAULT_SETTINGS };
+    this.settings = createDefaultSettings();
     saveSettings(this.settings);
     this.audio.applySettings(this.settings);
     this.notify();
@@ -170,6 +291,27 @@ export class GameEngine {
   public toggleMute(): void {
     this.audio.unlock();
     this.updateSettings({ muted: !this.settings.muted });
+  }
+
+  public async toggleFullscreen(): Promise<void> {
+    this.audio.playUiClick();
+    if (typeof document === 'undefined') return;
+    try {
+      if (!document.fullscreenElement) {
+        const target = this.container.parentElement ?? document.documentElement;
+        await target.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Browser or iframe policy may block fullscreen; fail gracefully without crashing.
+    }
+  }
+
+  private handleFullscreenChange(): void {
+    if (this.destroyed) return;
+    this.isFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+    this.handleResize();
   }
 
   private handleResize(): void {
@@ -188,7 +330,9 @@ export class GameEngine {
         dt,
         input: this.input,
         physics: this.physics,
-        reducedParticles: this.settings.reducedParticles,
+        particleDensity: this.settings.particleDensity,
+        reducedMotion: this.settings.reducedMotion,
+        activeLevelId: this.activeLevelId,
         onEmberStir: () => this.audio.playEmberStir(),
       });
     }
@@ -200,10 +344,20 @@ export class GameEngine {
   private handleGlobalShortcuts(): void {
     if (this.input.wasKeyJustPressed('Escape')) {
       const state = this.stateManager.getState();
-      if (state === 'HOW_TO_PLAY' || state === 'SETTINGS') {
+      if (
+        state === 'HOW_TO_PLAY' ||
+        state === 'SETTINGS' ||
+        state === 'LEVEL_SELECT' ||
+        state === 'CONFIRM_NEW_GAME' ||
+        state === 'CONFIRM_EXIT'
+      ) {
         this.closeOverlay();
       } else if (state === 'FORGE_PREVIEW') {
-        this.pauseGame();
+        if (this.showLevelIntro) {
+          this.dismissLevelIntro();
+        } else {
+          this.pauseGame();
+        }
       } else if (state === 'PAUSED') {
         this.resumeGame();
       }
@@ -223,6 +377,7 @@ export class GameEngine {
 
     this.loop.stop();
     window.removeEventListener('resize', this.onWindowResizeBound);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChangeBound);
 
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();

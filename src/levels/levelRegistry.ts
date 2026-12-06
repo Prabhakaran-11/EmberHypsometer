@@ -1,12 +1,17 @@
+import foothillPreview from '../assets/images/level_foothill_forge_1796570051224.jpg';
+import highRidgePreview from '../assets/images/level_high_ridge_hearth_1796570052238.jpg';
 import { LevelConfig } from './levelTypes';
 
 export const FORGE_PREVIEW_CONFIG: LevelConfig = {
   id: 'forge-preview',
   order: 0,
   name: 'Blacksmith Forge — Preview',
+  shortTitle: 'Forge Preview',
+  difficulty: 'Standard',
   elevationMeters: 420,
   ambientBoilingPointC: 98.6,
   hearthBaseIntensity: 0.85,
+  introTagline: 'A sheltered stone workshop housing the cinder-hearth and brass instrumentation.',
   description: 'Initial forge bay housing the cinder-hearth, workbench, and uncoupled mechanical fixtures.',
   stations: [
     {
@@ -52,26 +57,42 @@ export const FORGE_PREVIEW_CONFIG: LevelConfig = {
   ],
 };
 
-// Planned playable levels (metadata stubs for Phase 1 architecture; gameplay implemented in later phases)
+// Two playable levels (metadata and preview frames ready; puzzle mechanics implemented in later phases)
 export const PLAYABLE_LEVELS: readonly LevelConfig[] = [
   {
     id: 'level-01-foothill-forge',
     order: 1,
     name: 'Level 1: Foothill Forge',
+    shortTitle: 'Foothill Forge',
+    difficulty: 'Standard',
     elevationMeters: 650,
     ambientBoilingPointC: 97.8,
-    hearthBaseIntensity: 0.8,
-    description: 'Calibrate the cinder-hearth draft and stabilize the primary boiling barometric tube.',
+    hearthBaseIntensity: 0.82,
+    introTagline: 'Stoke the valley hearth and steady the primary boiling column.',
+    description:
+      'Calibrate charcoal draft flow and stabilize the primary boiling barometric tube inside the lower valley smithy.',
+    previewImageUrl: foothillPreview,
     stations: FORGE_PREVIEW_CONFIG.stations,
   },
   {
     id: 'level-02-high-ridge-hearth',
     order: 2,
     name: 'Level 2: High Ridge Hearth',
+    shortTitle: 'High Ridge Hearth',
+    difficulty: 'Challenging',
     elevationMeters: 2150,
     ambientBoilingPointC: 92.9,
     hearthBaseIntensity: 0.92,
-    description: 'Balance reduced atmospheric pressure with coupled bronze gear ratios and charcoal draft timing.',
+    introTagline: 'Thin mountain air demands precise gear coupling and draft timing.',
+    description:
+      'Balance reduced atmospheric pressure with coupled bronze gear ratios and disciplined charcoal rationing on the summit ridge.',
+    previewImageUrl: highRidgePreview,
     stations: FORGE_PREVIEW_CONFIG.stations,
   },
 ];
+
+export const VALID_PLAYABLE_LEVEL_IDS: readonly string[] = PLAYABLE_LEVELS.map((lvl) => lvl.id);
+
+export function getLevelById(levelId: string): LevelConfig {
+  return PLAYABLE_LEVELS.find((lvl) => lvl.id === levelId) ?? PLAYABLE_LEVELS[0];
+}

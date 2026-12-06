@@ -1,76 +1,145 @@
 import { GameState } from '../engine/types';
+import { getLevelById } from '../levels/levelRegistry';
 
 interface ForgeOverlayProps {
   gameState: GameState;
+  activeLevelId: string;
+  showLevelIntro: boolean;
   muted: boolean;
+  onDismissLevelIntro: () => void;
   onToggleMute: () => void;
   onPause: () => void;
   onResume: () => void;
-  onOpenHowToPlay: () => void;
+  onRestartLevel: () => void;
   onOpenSettings: () => void;
   onReturnToMenu: () => void;
+  onButtonHover: () => void;
 }
 
 export function ForgeOverlay({
   gameState,
+  activeLevelId,
+  showLevelIntro,
   muted,
+  onDismissLevelIntro,
   onToggleMute,
   onPause,
   onResume,
-  onOpenHowToPlay,
+  onRestartLevel,
   onOpenSettings,
   onReturnToMenu,
+  onButtonHover,
 }: ForgeOverlayProps) {
   const isPaused = gameState === 'PAUSED';
+  const level = getLevelById(activeLevelId);
 
   return (
     <div className="absolute inset-0 pointer-events-none select-none flex flex-col justify-between p-4 sm:p-6">
       <header className="flex items-center justify-between gap-4">
-        <div className="px-3.5 py-2 bg-[#120F0D]/80 border border-[#8C6239]/45 text-xs tracking-wide text-stone-200">
-          Blacksmith Forge · Preview
+        <div className="px-3.5 py-2 bg-[#120F0D]/86 border border-[#8C6239]/55 text-xs tracking-wide text-stone-200 flex items-center gap-2">
+          <span className="font-mono-tabular text-amber-400 font-semibold">
+            Level 0{level.order}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{level.shortTitle}</span>
+          <span aria-hidden="true" className="hidden sm:inline">·</span>
+          <span className="hidden sm:inline text-stone-400">Preview</span>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             onClick={onToggleMute}
-            className="min-h-[40px] px-3.5 py-2 bg-[#14110F]/88 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            onMouseEnter={onButtonHover}
+            className="min-h-[40px] px-3.5 py-2 bg-[#14110F]/90 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {muted ? 'Audio: Muted' : 'Audio: On'}
           </button>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="min-h-[40px] px-3.5 py-2 bg-[#14110F]/88 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            onMouseEnter={onButtonHover}
+            className="min-h-[40px] px-3.5 py-2 bg-[#14110F]/90 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             Settings
           </button>
           <button
             type="button"
             onClick={onPause}
-            className="min-h-[40px] px-4 py-2 bg-[#D95B16] hover:bg-[#EA6A22] text-stone-950 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            onMouseEnter={onButtonHover}
+            className="min-h-[40px] px-4 py-2 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             Pause
           </button>
         </div>
       </header>
 
-      <footer className="flex items-center justify-between text-xs text-stone-300/80">
+      <footer className="flex items-center justify-between text-xs text-stone-300/85">
         <span>Hover workshop fixtures to inspect · Click furnace to stir embers</span>
         <span className="font-mono-tabular text-stone-400">Esc: Pause</span>
       </footer>
+
+      {showLevelIntro && !isPaused && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="level-intro-title"
+          className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-[#090807]/72 p-4 animate-eh-fade"
+        >
+          <div className="relative w-full max-w-lg bg-forged-panel border border-[#8C6239]/85 p-6 sm:p-8 shadow-2xl text-center space-y-5 animate-eh-panel">
+            <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1.5 w-3.5 h-3.5 border-t-2 border-l-2 border-[#D48349]" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-1.5 right-1.5 w-3.5 h-3.5 border-t-2 border-r-2 border-[#D48349]" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-1.5 w-3.5 h-3.5 border-b-2 border-l-2 border-[#D48349]" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-3.5 h-3.5 border-b-2 border-r-2 border-[#D48349]" />
+
+            <div className="space-y-2">
+              <p className="font-mono-tabular text-xs uppercase tracking-[0.22em] text-[#D48349] font-semibold">
+                Level 0{level.order} · {level.elevationMeters} m Elevation · {level.ambientBoilingPointC} °C Boiling Point
+              </p>
+              <h2 id="level-intro-title" className="font-display text-2xl sm:text-3xl font-bold text-stone-50">
+                {level.shortTitle}
+              </h2>
+              <p className="text-sm leading-relaxed text-stone-300 pt-1">
+                {level.introTagline}
+              </p>
+              <p className="text-xs text-stone-400">
+                Forge Preview Mode — Full puzzle mechanics arrive in upcoming phases.
+              </p>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={onDismissLevelIntro}
+                onMouseEnter={onButtonHover}
+                className="min-h-[44px] px-7 py-2.5 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-sm font-semibold tracking-wide transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                Enter Forge
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isPaused && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="pause-title"
-          className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-[#090807]/78 p-4"
+          className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-[#090807]/80 p-4 animate-eh-fade"
         >
-          <div className="w-full max-w-xs bg-[#14110F] border border-[#8C6239]/70 p-6 shadow-2xl space-y-5">
-            <header className="border-b border-stone-800 pb-3 text-center">
+          <div className="relative w-full max-w-xs bg-forged-panel border border-[#8C6239]/80 p-6 shadow-2xl space-y-5 animate-eh-panel">
+            <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1.5 w-3 h-3 border-t-2 border-l-2 border-[#D48349]/80" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-1.5 right-1.5 w-3 h-3 border-t-2 border-r-2 border-[#D48349]/80" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-1.5 w-3 h-3 border-b-2 border-l-2 border-[#D48349]/80" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-3 h-3 border-b-2 border-r-2 border-[#D48349]/80" />
+
+            <header className="border-b border-stone-800 pb-3 text-center space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#D48349] font-semibold">
+                Simulation Paused
+              </p>
               <h2 id="pause-title" className="font-display text-xl font-bold text-stone-50 tracking-wider">
-                Paused
+                {level.shortTitle}
               </h2>
             </header>
 
@@ -78,30 +147,34 @@ export function ForgeOverlay({
               <button
                 type="button"
                 onClick={onResume}
-                className="w-full min-h-[44px] px-4 py-2 bg-[#D95B16] hover:bg-[#EA6A22] text-stone-950 text-sm font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                onMouseEnter={onButtonHover}
+                className="w-full min-h-[44px] px-4 py-2 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-sm font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                Resume
+                Resume Game
               </button>
               <button
                 type="button"
-                onClick={onOpenHowToPlay}
-                className="w-full min-h-[44px] px-4 py-2 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                onClick={onRestartLevel}
+                onMouseEnter={onButtonHover}
+                className="w-full min-h-[44px] px-4 py-2 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 hover:border-[#B86B35]/75 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                How to Play
+                Restart Level
               </button>
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="w-full min-h-[44px] px-4 py-2 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                onMouseEnter={onButtonHover}
+                className="w-full min-h-[44px] px-4 py-2 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 hover:border-[#B86B35]/75 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
                 Settings
               </button>
               <button
                 type="button"
                 onClick={onReturnToMenu}
-                className="w-full min-h-[44px] px-4 py-2 bg-[#161311] hover:bg-[#241A15] border border-stone-800 hover:border-[#D95B16]/60 text-stone-300 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                onMouseEnter={onButtonHover}
+                className="w-full min-h-[44px] px-4 py-2 bg-[#161311] hover:bg-[#241A15] border border-stone-800 hover:border-[#D95B16]/70 text-stone-300 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                Return to Menu
+                Return to Main Menu
               </button>
             </div>
           </div>

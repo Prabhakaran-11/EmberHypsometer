@@ -15,8 +15,18 @@ export class GameStateManager {
   public setState(nextState: GameState): void {
     if (nextState === this.currentState) return;
 
-    if (nextState === 'HOW_TO_PLAY' || nextState === 'SETTINGS') {
-      if (this.currentState === 'MAIN_MENU' || this.currentState === 'PAUSED' || this.currentState === 'FORGE_PREVIEW') {
+    if (
+      nextState === 'HOW_TO_PLAY' ||
+      nextState === 'SETTINGS' ||
+      nextState === 'LEVEL_SELECT' ||
+      nextState === 'CONFIRM_NEW_GAME' ||
+      nextState === 'CONFIRM_EXIT'
+    ) {
+      if (
+        this.currentState === 'MAIN_MENU' ||
+        this.currentState === 'PAUSED' ||
+        this.currentState === 'FORGE_PREVIEW'
+      ) {
         this.returnState = this.currentState === 'FORGE_PREVIEW' ? 'PAUSED' : this.currentState;
       }
     }
@@ -25,7 +35,13 @@ export class GameStateManager {
   }
 
   public closeOverlay(): GameState {
-    if (this.currentState === 'HOW_TO_PLAY' || this.currentState === 'SETTINGS') {
+    if (
+      this.currentState === 'HOW_TO_PLAY' ||
+      this.currentState === 'SETTINGS' ||
+      this.currentState === 'LEVEL_SELECT' ||
+      this.currentState === 'CONFIRM_NEW_GAME' ||
+      this.currentState === 'CONFIRM_EXIT'
+    ) {
       this.currentState = this.returnState;
     }
     return this.currentState;

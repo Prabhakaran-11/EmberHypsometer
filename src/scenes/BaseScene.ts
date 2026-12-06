@@ -1,12 +1,15 @@
 import { InputManager } from '../input/InputManager';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Renderer } from '../rendering/Renderer';
+import { ParticleDensity } from '../utils/storage';
 
 export interface SceneUpdateContext {
   dt: number;
   input: InputManager;
   physics: PhysicsWorld;
-  reducedParticles: boolean;
+  particleDensity: ParticleDensity;
+  reducedMotion: boolean;
+  activeLevelId: string;
   onEmberStir?: () => void;
 }
 

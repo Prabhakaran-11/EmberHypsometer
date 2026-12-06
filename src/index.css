@@ -27,3 +27,60 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+.bg-forged-panel {
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(217, 91, 22, 0.08), transparent 45%),
+    linear-gradient(180deg, rgba(28, 23, 20, 0.96) 0%, rgba(15, 13, 11, 0.97) 100%);
+}
+
+@keyframes ehFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ehPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ehTitleRise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-eh-fade {
+  animation: ehFadeIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-eh-panel {
+  animation: ehPanelEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-eh-title {
+  animation: ehTitleRise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
