@@ -11,6 +11,7 @@ export interface FurnaceActionResult {
 }
 
 export interface FurnaceStepEvents {
+  fuelConsumed: number;
   fuelDepletedNow: boolean;
   enteredOverheating: boolean;
   exitedOverheating: boolean;
@@ -184,6 +185,7 @@ export class FurnaceController {
         ? clamp(options.fuelConsumptionMultiplier, 0.1, 3.0)
         : 1.0;
 
+    let fuelConsumed = 0;
     let fuelDepletedNow = false;
     if (this.isLit) {
       if (this.ignitingRemaining > 0) {
@@ -192,6 +194,7 @@ export class FurnaceController {
 
       const burnMultiplier = (this.ignitingRemaining > 0 ? 0.6 : 1.0) * fuelMult;
       const consumeRes = this.fuelSystem.consumeFuel(safeDt, burnMultiplier);
+      fuelConsumed = consumeRes.consumed;
       if (consumeRes.depletedNow || this.fuelSystem.isFurnaceEmpty()) {
         this.isLit = false;
         this.ignitingRemaining = 0;
@@ -220,6 +223,7 @@ export class FurnaceController {
     const exitedOverheating = wasOverheating && nextState !== 'overheating';
 
     return {
+      fuelConsumed,
       fuelDepletedNow,
       enteredOverheating,
       exitedOverheating,

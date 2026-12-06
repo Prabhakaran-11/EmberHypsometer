@@ -5,10 +5,10 @@
 Ember Hypsometer separates deterministic Canvas simulation from React UI overlays:
 
 1. **Engine & Player Control (`src/engine/`)**:
-   - `GameEngine` owns all runtime subsystems, binds window/container resize + `beforeunload` + `visibilitychange` + `fullscreenchange` listeners, manages menu/pause/level-intro/furnace-panel/bellows-panel/gear-panel/barometric-panel/hypsometer-panel/elevation-panel/station/debug state, coordinates save/settings persistence, and exposes imperative navigation methods plus `subscribe()` for React UI synchronization.
-   - `PlayerController` runs delta-time horizontal acceleration/deceleration, gravity, jump impulse, and keyboard action polling (`A`/`D` or arrows, `W`/Up, `E`, `Q`, `Space`), suppressing gameplay controls when modal panels (`GearControlPanel`, `BarometricTubeControlPanel`, `HypsometerControlPanel`, `ElevationCalculationPanel`) are open, and delegating spatial resolution to `CollisionManager`, proximity/interaction logic to `InteractionManager`, and pose blending to `PlayerAnimationController`.
+   - `GameEngine` owns all runtime subsystems, binds window/container resize + `beforeunload` + `visibilitychange` + `fullscreenchange` listeners, manages menu/pause/level-intro/completion-screen/station/debug state, coordinates save/settings persistence, guards unfinished Level 2 entry in `selectLevel()`, and exposes imperative navigation methods plus `subscribe()` for React UI synchronization.
+   - `PlayerController` runs delta-time horizontal acceleration/deceleration, gravity, jump impulse, and keyboard action polling (`A`/`D` or arrows, `W`/Up, `E`, `Q`, `Space`), suppressing gameplay controls when modal panels (`GearControlPanel`, `BarometricTubeControlPanel`, `HypsometerControlPanel`, `ElevationCalculationPanel`, `LevelCompletionScreen`) are open, and delegating spatial resolution to `CollisionManager`, proximity/interaction logic to `InteractionManager`, and pose blending to `PlayerAnimationController`.
    - `GameLoop` runs `requestAnimationFrame` with `performance.now()` delta-time computation clamped to `MAX_DELTA_TIME` (`0.05s`).
-   - `GameStateManager` governs `MAIN_MENU`, `LEVEL_SELECT`, `HOW_TO_PLAY`, `SETTINGS`, `CONFIRM_NEW_GAME`, `CONFIRM_EXIT`, `EXITED`, `FORGE_PREVIEW`, and `PAUSED`, gating player gameplay controls, airflow decay, thermal simulation, mechanical crank progression, and barometric boiling physics strictly to active unpaused `FORGE_PREVIEW`.
+   - `GameStateManager` governs `MAIN_MENU`, `LEVEL_SELECT`, `HOW_TO_PLAY`, `SETTINGS`, `CONFIRM_NEW_GAME`, `CONFIRM_EXIT`, `EXITED`, `FORGE_PREVIEW`, and `PAUSED`, gating player gameplay controls, active duration tracking, airflow decay, thermal simulation, mechanical crank progression, and barometric boiling physics strictly to active unpaused `FORGE_PREVIEW` (excluding `showLevelIntro`, `completionScreenOpen`, and hidden tabs).
    - `SceneManager` handles scene registration and clean `onEnter()` / `onExit()` lifecycle switching between `menu-preview` and `forge-preview`.
 
 2. **Heat, Charcoal & Airflow Simulation (`src/heat/`)**:
@@ -17,7 +17,7 @@ Ember Hypsometer separates deterministic Canvas simulation from React UI overlay
    - `AirPressureSimulation.ts`: Models normalized workshop air pressure (`0..1`) from pumping impulses and duct backpressure.
    - `CombustionModel.ts`: Evaluates smooth airflow-dependent `combustionEfficiency`, `fuelConsumptionMultiplier`, `flueCoolingMultiplier`, and `charcoalEfficiencyIndex`.
    - `DraftController.ts` & `BellowsController.ts`: Manage adjustable `0–100%` draft vent opening, manual pumping impulse (`+12%`, `0.6s` cooldown) blocked while gear-coupled (`'gear_automated'`), automated crank-synchronized pulses via `triggerAutomatedPump()`, and leather compression ratio.
-   - `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `AirflowSystem.ts`, `ResourceManager.ts`, and `HeatSystem.ts`: Enforce charcoal conservation, step thermal + airflow + mechanical + barometric + hypsometer + elevation simulation together, manage the **44-step Foothill Forge tutorial**, emit hysteresis-gated warnings, handle calibration/elevation-invalidation rewinding, migrate Phase 6–10 saves cleanly, and handle `reset()` / `restore()`.
+   - `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `AirflowSystem.ts`, `ResourceManager.ts`, and `HeatSystem.ts`: Enforce charcoal conservation, step thermal + airflow + mechanical + barometric + hypsometer + elevation simulation together, track authoritative fuel/water/event telemetry, manage the **50-step Foothill Forge progression**, emit edge-triggered hysteresis-gated warnings, migrate Phase 6–11 saves cleanly, and distinguish `reset()` (New Game) from `resetForReplay()` (preserving unlocks/achievements/best scores).
 
 3. **Coupled Gear & Transmission Simulation (`src/mechanics/`)**:
    - `MechanicalConfiguration.ts`: Defines `PITCH_MODULE_PX = 2.5`, 4 interchangeable gear specs (`small` 12T `r=15px`, `medium` 24T `r=30px`, `large` 36T `r=45px`, `heavy` 48T `r=60px`), drive baseline (`60 RPM CW`, `12` simulated torque units, `90%` mesh efficiency), `(45, 75, 90) px` Broken Transmission geometry, initial conserved 6-gear allocation, and 4 progressive hints.
@@ -44,8 +44,8 @@ Ember Hypsometer separates deterministic Canvas simulation from React UI overlay
    - `CollisionManager` (`CollisionSystem` facade) enforces room boundaries (`x: 68..1210`, `floorY: 595`, `minY: 56`), full solid obstacles, one-way elevated platforms, and `ensureSafePosition()` anti-trapping guarantees.
    - `InteractionManager` (`InteractionSystem` adapter) manages all 8 `FORGE_WORKSTATIONS`, priority + distance + availability proximity scoring (ensuring operational stations outrank unavailable fixtures beneath them while preserving `Q` cycling and clean floor/workbench reachability), remote inspection (mouse / `Prev` / `Next`) vs range-gated physical activation (`E` / `Space`).
    - `InputManager` ignores key-hold repeats (`event.repeat`) on single-press actions (`E`, `Q`, `Space`, `Escape`, `F3`), suppresses browser `F3` search popups, and clears held keys on `window.blur`.
-   - `AudioManager` synthesizes Web Audio API airflow-scaled hearth/duct ambience, fire crackles, bellows compress/expand rushes, draft damper clicks, charcoal collect/load thuds, ignition/extinguish bursts, gear placement/removal/engagement/RPM-tick/jam/overload cues, water pours, brass valve clicks, boiling bubble/steam ticks, hypsometer screw clicks, reference chimes, calibration alerts, elevation calculation clicks, parchment rustles, quill-ink record SFX, completion fanfares, and UI/foley cues.
-   - `storage.ts` validates versioned `SaveData` (including clamped `heatState`, optional `airflowState`, `mechanicalState`, `barometricState`, `hypsometerState`, `elevationState` with anti-tamper recomputation backwards-compatible with Phases 2–10 saves, and optional `playerState`) and `GameSettings` in `localStorage`.
+   - `AudioManager` synthesizes Web Audio API airflow-scaled hearth/duct ambience, fire crackles, bellows compress/expand rushes, draft damper clicks, charcoal collect/load thuds, ignition/extinguish bursts, gear placement/removal/engagement/RPM-tick/jam/overload cues, water pours, brass valve clicks, boiling bubble/steam ticks, hypsometer screw clicks, reference chimes, calibration alerts, elevation calculation clicks, parchment rustles, quill-ink record SFX, victory fanfares, star reveal chimes, achievement unlock chimes, Level 2 unlock chimes, and UI/foley cues.
+   - `storage.ts` validates versioned `SaveData` (including clamped `heatState`, optional `airflowState`, `mechanicalState`, `barometricState`, `hypsometerState`, `elevationState`, `performanceState`, `trialState`, and `progressionState` backwards-compatible with Phases 2–11 saves, plus `playerState`) and `GameSettings` in `localStorage`. Client-side validation enforces structural and cross-field consistency (for example stripping fabricated `completedLevelIds` lacking valid `progressionState`) rather than cryptographic security.
 
 ---
 
@@ -157,15 +157,18 @@ h      = 44330 * [1 - (P_kPa / 101.325)^0.190263]
 
 ---
 
-## 8. Range-Gated Equipment & Upcoming Extensions (`src/interaction/`)
+## 8. Range-Gated Equipment, Level 1 Completion & Upcoming Extensions (`src/interaction/`, `src/progression/`)
 
-- **Operational in Phase 11**:
+- **Operational in Phase 12**:
   - `charcoal-storage` (`E` / `Space` nearby collects `+5` charcoal).
   - `cinder-hearth` (`E` / `Space` nearby toggles `FurnaceControlPanel`).
   - `bellows-assembly` (`E` nearby toggles `BellowsControlPanel`; `Space` pumps manually with `0.6s` cooldown when uncoupled; Draft Vent `0–100%` regulates tuyere opening).
   - `coupled-gear-mechanism` (`E` nearby toggles `GearControlPanel`; configures interchangeable gears, operates input crank drive, and engages/disengages automated bellows transmission).
   - `barometric-tubes` (`E` nearby toggles `BarometricTubeControlPanel`; regulates `0–100%` tube heat valves, refills `+100 mL` water from reservoir, monitors Antoine boiling equilibrium, and records calibrated boiling temperatures).
   - `hypsometer-instrument` (`E` nearby toggles `HypsometerControlPanel`; tunes Zero-Point & Scale screws, verifies `Ref A` & `Ref B`, confirms two-point calibration, holds `5.0s` boiling stability on Tubes A–C, and verifies scientific statistical analysis).
-  - `blacksmith-workbench` (`E` nearby toggles `ElevationCalculationPanel`; executes Stages A–F, displays Antoine & ISA calculations, uncertainty bounds, and Scientific Observation Journal).
-- **Upcoming Phases (12–20)**:
-  - `pressure-gauge` remains `unavailable`; Level 2 (`High Ridge Hearth`) remains locked until completion scoring is activated in upcoming phases. Future phases activate mechanisms via `InteractionManager.registerInteractable()`.
+  - `blacksmith-workbench` (`E` nearby toggles `ElevationCalculationPanel`; executes Stages A–F, displays Antoine & ISA calculations, uncertainty bounds, Scientific Observation Journal, and **The Forge Master's Trial** completion checklist & submission).
+- **Progression & Scoring (`src/progression/`)**:
+  - 8 mandatory Level 1 completion gates (`Objectives 1–44`, operational gear train, two-point hypsometer calibration, 3 validated boiling measurements, Stages A–F complete, journal entry logged, error `≤ 300 m`, and Workbench Trial reviews).
+  - Configurable 100-point rubric (`40` Scientific Accuracy, `25` Resource Efficiency, `20` Equipment Management, `10` Objective Completion, `5` Time Efficiency) with proportional category normalization for migrated pre-`0.12.0` saves (`null` unavailable historical metrics), `3★`/`2★`/`1★` rank titles, and 8 permanent achievements.
+- **Upcoming Phases (13–20)**:
+  - `pressure-gauge` remains `unavailable`; **Level 2 (`High Ridge Hearth`)** unlocks visually on the Level Selection map once Level 1 completes, displaying a `"Coming in the Next Development Phase"` notice while blocking scene entry until Phase 13+.

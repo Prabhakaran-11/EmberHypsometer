@@ -67,6 +67,7 @@ export interface BarometricStepEvents {
   readonly becameEmptyTubes: TubeId[];
   readonly allThreeBoilingNow: boolean;
   readonly experimentJustCompleted: boolean;
+  readonly totalEvaporatedStepMl: number;
 }
 
 export class BarometricSimulation {
@@ -185,6 +186,7 @@ export class BarometricSimulation {
       (boilingPointC - this.config.ambientWaterTempC) * this.config.ambientLossPerDegreeC;
     this.lastFurnaceHeatSufficient = heatInput.isLit && testTransfer > steadyAmbientLossAtBp;
 
+    let totalEvaporatedStepMl = 0;
     for (const desc of BAROMETRIC_TUBE_DESCRIPTORS) {
       const tube = this.tubes[desc.id];
       const prevWater = this.inventory.getTubeWaterMl(desc.id);
@@ -203,6 +205,7 @@ export class BarometricSimulation {
 
       if (evaporatedMl > 0) {
         this.inventory.consumeEvaporation(desc.id, evaporatedMl);
+        totalEvaporatedStepMl += evaporatedMl;
       }
 
       const nextWater = this.inventory.getTubeWaterMl(desc.id);
@@ -226,6 +229,7 @@ export class BarometricSimulation {
       becameEmptyTubes,
       allThreeBoilingNow: !prevAllBoiling && holdRes.allThreeBoiling,
       experimentJustCompleted: holdRes.justCompletedExperiment,
+      totalEvaporatedStepMl,
     };
   }
 

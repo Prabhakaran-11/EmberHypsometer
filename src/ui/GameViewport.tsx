@@ -17,6 +17,8 @@ import { LevelSelectModal } from './LevelSelectModal';
 import { MainMenu } from './MainMenu';
 import { SettingsModal } from './SettingsModal';
 
+const defaultHeatSystem = new HeatSystem();
+
 const INITIAL_SNAPSHOT: EngineSnapshot = {
   gameState: 'MAIN_MENU',
   previousState: null,
@@ -31,11 +33,14 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   nearbyDistance: null,
   interactionMessage: null,
   playerPosition: { ...DEFAULT_FORGE_SPAWN },
-  heat: new HeatSystem().getSnapshot(),
+  heat: defaultHeatSystem.getSnapshot(),
   mechanics: new MechanicalSimulation().getSnapshot(),
   barometric: new BarometricSimulation().getSnapshot(),
   hypsometer: new HypsometerInstrument().getSnapshot(),
-  elevation: new HeatSystem().getElevationSnapshot(),
+  elevation: defaultHeatSystem.getElevationSnapshot(),
+  levelCompletion: defaultHeatSystem.getLevelCompletionSnapshot(),
+  completionScreenOpen: false,
+  activeAchievementToast: null,
   furnacePanelOpen: false,
   bellowsPanelOpen: false,
   gearPanelOpen: false,
@@ -175,6 +180,9 @@ export function GameViewport() {
               barometric={snapshot.barometric}
               hypsometer={snapshot.hypsometer}
               elevation={snapshot.elevation}
+              levelCompletion={snapshot.levelCompletion}
+              completionScreenOpen={snapshot.completionScreenOpen}
+              activeAchievementToast={snapshot.activeAchievementToast}
               furnacePanelOpen={snapshot.furnacePanelOpen}
               bellowsPanelOpen={snapshot.bellowsPanelOpen}
               gearPanelOpen={snapshot.gearPanelOpen}
@@ -203,6 +211,19 @@ export function GameViewport() {
               }
               onResetElevationCalculation={() => engine?.resetElevationCalculation()}
               onRequestElevationHint={() => engine?.requestElevationHint()}
+              onReviewTrialJournal={() => engine?.reviewTrialJournal()}
+              onVerifyTrialReadiness={() => engine?.verifyTrialReadiness()}
+              onReviewTrialEfficiency={() => engine?.reviewTrialEfficiency()}
+              onSubmitForgeMastersTrial={() => engine?.submitForgeMastersTrial()}
+              onOpenCompletionScreen={() => engine?.openLevelCompletionScreen()}
+              onCloseCompletionScreen={() => engine?.closeLevelCompletionScreen()}
+              onReplayLevel1={() => engine?.replayLevel1()}
+              onContinueToLevelSelectFromCompletion={() =>
+                engine?.continueToLevelSelectFromCompletion()
+              }
+              onViewJournalFromCompletion={() => engine?.viewJournalFromCompletion()}
+              onStarRevealSfx={(starIndex) => engine?.playStarRevealSfx(starIndex)}
+              onDismissAchievementToast={() => engine?.dismissAchievementNotification()}
               onSelectHypsometerSource={(source) => engine?.selectHypsometerSource(source)}
               onAdjustHypsometerOffset={(offsetC) => engine?.adjustHypsometerOffset(offsetC)}
               onAdjustHypsometerScale={(scaleFactor) => engine?.adjustHypsometerScale(scaleFactor)}

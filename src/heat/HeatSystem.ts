@@ -1,4 +1,5 @@
 import {
+  BAROMETRIC_TUBE_DESCRIPTORS,
   BarometricSystemConfig,
   DEFAULT_BAROMETRIC_CONFIG,
   TubeId,
@@ -36,6 +37,19 @@ import {
   DEFAULT_MECHANICAL_CONFIG,
   MechanicalSystemConfig,
 } from '../mechanics/MechanicalConfiguration';
+import {
+  LEVEL_1_ID,
+  LEVEL_2_ID,
+  LevelProgressionManager,
+  PersistedProgressionState,
+  PersistedTrialState,
+} from '../progression/LevelProgressionManager';
+import {
+  AchievementId,
+  LevelCompletionResult,
+  LevelCompletionSnapshot,
+} from '../progression/LevelResult';
+import { PersistedPerformanceStats } from '../progression/PerformanceTracker';
 import { clamp } from '../utils/math';
 import {
   AirflowBand,
@@ -106,7 +120,13 @@ export type TutorialObjectiveId =
   | 'convert-temp-to-pressure'
   | 'convert-pressure-to-elevation'
   | 'review-elevation-uncertainty'
-  | 'submit-elevation-results';
+  | 'submit-elevation-results'
+  | 'review-observation-journal'
+  | 'verify-trial-readiness'
+  | 'review-resource-efficiency'
+  | 'submit-forge-masters-trial'
+  | 'receive-performance-evaluation'
+  | 'complete-foothill-forge';
 
 export interface TutorialObjectiveSpec {
   readonly id: TutorialObjectiveId;
@@ -380,6 +400,42 @@ export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'Submit verified elevation results',
     hint: 'Complete Stage F by clicking Submit Results to log your survey in the Scientific Observation Journal.',
   },
+  {
+    id: 'review-observation-journal',
+    order: 45,
+    title: 'Review the completed scientific observation journal',
+    hint: 'Open The Forge Master’s Trial at the Blacksmith Workbench and inspect your logged survey entry.',
+  },
+  {
+    id: 'verify-trial-readiness',
+    order: 46,
+    title: 'Verify the final scientific experiment and equipment readiness',
+    hint: 'Confirm gears, hypsometer calibration, and elevation results all pass the readiness checklist.',
+  },
+  {
+    id: 'review-resource-efficiency',
+    order: 47,
+    title: 'Review resource consumption and operational efficiency',
+    hint: 'Inspect your charcoal, water, active time, and safety efficiency ledger in the Trial panel.',
+  },
+  {
+    id: 'submit-forge-masters-trial',
+    order: 48,
+    title: 'Submit the Forge Master’s Trial',
+    hint: 'Confirm final completion at the Blacksmith Workbench to submit The Forge Master’s Trial.',
+  },
+  {
+    id: 'receive-performance-evaluation',
+    order: 49,
+    title: 'Receive the final performance evaluation',
+    hint: 'Review your 100-point scientific evaluation, star rank, and earned achievements.',
+  },
+  {
+    id: 'complete-foothill-forge',
+    order: 50,
+    title: 'Complete Foothill Forge and unlock High Ridge Hearth',
+    hint: 'Level 1 is conquered — High Ridge Hearth is unlocked in Level Selection.',
+  },
 ];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
@@ -480,6 +536,7 @@ export interface HeatStepEvents {
   elevationPuzzleCompleted: boolean;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
+  level1JustCompleted: boolean;
   warning: HeatNotification | null;
 }
 
@@ -495,6 +552,7 @@ export class HeatSystem {
   public readonly barometric: BarometricSimulation;
   public readonly hypsometer: HypsometerInstrument;
   public readonly elevation: ElevationController;
+  public readonly progression: LevelProgressionManager;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
@@ -542,6 +600,7 @@ export class HeatSystem {
     this.barometric = new BarometricSimulation(barometricConfig);
     this.hypsometer = new HypsometerInstrument(hypsometerConfig);
     this.elevation = new ElevationController(elevationConfig);
+    this.progression = new LevelProgressionManager();
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -618,10 +677,10 @@ export class HeatSystem {
       totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'The Height of the Forge Complete'
+        ? 'Foothill Forge Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? 'Foothill Forge elevation calculated and logged in the Scientific Observation Journal.'
+        ? 'The Forge Master’s Trial completed! High Ridge Hearth is unlocked in Level Selection.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
@@ -682,6 +741,62 @@ export class HeatSystem {
     return this.elevation.getSnapshot(this.getReadOnlyElevationInputData());
   }
 
+  private buildProgressionInputs() {
+    const mechSnap = this.mechanics.getSnapshot();
+    const hypsoSnap = this.hypsometer.getSnapshot();
+    const elevSnap = this.getElevationSnapshot();
+    const baroSnap = this.barometric.getSnapshot();
+
+    const remainingCharcoal =
+      this.resources.fuelSystem.getStorageSupply() +
+      this.resources.inventory.getAmount() +
+      this.resources.fuelSystem.getFurnaceFuel();
+
+    const remainingWaterMl =
+      this.barometric.inventory.getReservoirMl() +
+      BAROMETRIC_TUBE_DESCRIPTORS.reduce(
+        (sum, desc) => sum + this.barometric.inventory.getTubeWaterMl(desc.id),
+        0,
+      );
+
+    const hintsUsed =
+      mechSnap.hintLevel + hypsoSnap.hintLevel + elevSnap.hintLevel;
+
+    const prerequisiteObjectiveIds = FOOTHILL_TUTORIAL_OBJECTIVES.slice(0, 44).map(
+      (o) => o.id,
+    );
+
+    return {
+      validationInput: {
+        prerequisiteObjectiveIds,
+        completedObjectiveIds: this.completedObjectiveIds,
+        mechanics: mechSnap,
+        hypsometer: hypsoSnap,
+        elevation: elevSnap,
+      },
+      performanceContext: {
+        remainingCharcoal,
+        remainingWaterMl,
+        elevationErrorM:
+          elevSnap.accuracyAssessment && elevSnap.accuracyAssessment.passed
+            ? elevSnap.accuracyAssessment.absoluteErrorM
+            : null,
+        hintsUsed,
+        completedObjectivesCount: this.completedObjectiveIds.size,
+        totalObjectivesCount: FOOTHILL_TUTORIAL_OBJECTIVES.length,
+      },
+      baroSnap,
+    };
+  }
+
+  public getLevelCompletionSnapshot(): LevelCompletionSnapshot {
+    const { validationInput, performanceContext } = this.buildProgressionInputs();
+    return this.progression.getSnapshot({
+      validationInput,
+      performanceContext,
+    });
+  }
+
   /**
    * Read-only thermal transfer estimation feeding the Phase 9 barometric
    * water columns from the Cinder Hearth.
@@ -731,6 +846,9 @@ export class HeatSystem {
     const outcome = this.resources.collectCharcoal();
     let warning: HeatNotification | null = null;
 
+    if (outcome.transfer.transferred > 0) {
+      this.progression.tracker.recordCharcoalCollected(outcome.transfer.transferred);
+    }
     if (outcome.transfer.reason === 'storage_empty') {
       warning = this.emitWarning('storage_empty', 'warning', outcome.message);
     } else if (outcome.transfer.reason === 'inventory_full') {
@@ -792,6 +910,10 @@ export class HeatSystem {
       };
     }
 
+    this.progression.achievements.unlock(
+      'first-flame',
+      this.progression.tracker.getActiveDurationSeconds(),
+    );
     const obj = this.evaluateObjectives([]);
     return {
       ok: true,
@@ -1180,14 +1302,23 @@ export class HeatSystem {
     const res = this.barometric.recordMeasurement(tubeId);
     let warning: HeatNotification | null = null;
     if (!res.ok) {
+      this.progression.tracker.recordInvalidMeasurementAttempt();
       warning = this.emitWarning('barometric_unstable_reading', 'warning', res.reason, 3.8);
-    } else if (this.barometric.recorder.areAllValid()) {
-      warning = this.emitWarning(
-        'barometric_all_recorded',
-        'success',
-        'All 3 barometric tube boiling measurements recorded cleanly!',
-        4.4,
-      );
+    } else {
+      if (this.barometric.controller.isExperimentCompleted()) {
+        this.progression.achievements.unlock(
+          'steam-scholar',
+          this.progression.tracker.getActiveDurationSeconds(),
+        );
+      }
+      if (this.barometric.recorder.areAllValid()) {
+        warning = this.emitWarning(
+          'barometric_all_recorded',
+          'success',
+          'All 3 barometric tube boiling measurements recorded cleanly!',
+          4.4,
+        );
+      }
     }
     const obj = this.evaluateObjectives([]);
     return {
@@ -1205,6 +1336,12 @@ export class HeatSystem {
       'convert-pressure-to-elevation',
       'review-elevation-uncertainty',
       'submit-elevation-results',
+      'review-observation-journal',
+      'verify-trial-readiness',
+      'review-resource-efficiency',
+      'submit-forge-masters-trial',
+      'receive-performance-evaluation',
+      'complete-foothill-forge',
     ];
     for (const id of elevationIds) {
       this.completedObjectiveIds.delete(id);
@@ -1213,6 +1350,7 @@ export class HeatSystem {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 38;
     }
+    this.progression.invalidateTrialReviewsIfIncomplete();
   }
 
   private handleCalibrationInvalidated(invalidatedIds: ReferenceStandardId[]): void {
@@ -1311,6 +1449,7 @@ export class HeatSystem {
     objectiveCompleted: TutorialObjectiveSpec | null;
   } {
     this.hypsometer.markPanelInspected();
+    this.progression.tracker.recordCalibrationAttempt();
     const res = this.hypsometer.verifyReference(id);
     const warning = res.ok
       ? this.emitWarning(
@@ -1342,6 +1481,14 @@ export class HeatSystem {
   } {
     this.hypsometer.markPanelInspected();
     const res = this.hypsometer.confirmCalibration();
+    if (!res.ok) {
+      this.progression.tracker.recordCalibrationAttempt();
+    } else {
+      this.progression.achievements.unlock(
+        'precision-scientist',
+        this.progression.tracker.getActiveDurationSeconds(),
+      );
+    }
     const warning = res.ok
       ? this.emitWarning(
           'hypsometer_cal_confirmed',
@@ -1371,6 +1518,9 @@ export class HeatSystem {
     objectiveCompleted: TutorialObjectiveSpec | null;
   } {
     const res = this.hypsometer.recordMeasurement();
+    if (!res.ok) {
+      this.progression.tracker.recordInvalidMeasurementAttempt();
+    }
     const warning = res.ok && res.measurement
       ? this.emitWarning(
           `hypsometer_recorded_${res.measurement.tubeId}`,
@@ -1444,10 +1594,17 @@ export class HeatSystem {
       'convert-pressure-to-elevation',
       'review-elevation-uncertainty',
       'submit-elevation-results',
+      'review-observation-journal',
+      'verify-trial-readiness',
+      'review-resource-efficiency',
+      'submit-forge-masters-trial',
+      'receive-performance-evaluation',
+      'complete-foothill-forge',
     ];
     for (const id of resetIds) {
       this.completedObjectiveIds.delete(id);
     }
+    this.progression.invalidateTrialReviewsIfIncomplete();
     if (this.currentObjectiveIndex >= 29) {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 29;
@@ -1628,10 +1785,14 @@ export class HeatSystem {
         3.8,
       );
     } else if (passed) {
+      this.progression.achievements.unlock(
+        'height-seeker',
+        this.progression.tracker.getActiveDurationSeconds(),
+      );
       warning = this.emitWarning(
         'elevation_puzzle_complete',
         'success',
-        `The Height of the Forge solved — ${Math.round(snap.estimatedElevationM ?? 0)} m logged (${snap.accuracyAssessment?.label ?? 'Verified'})!`,
+        `The Height of the Forge solved — ${Math.round(snap.estimatedElevationM ?? 0)} m logged (${snap.accuracyAssessment?.label ?? 'Verified'})! Proceed to The Forge Master’s Trial.`,
         5.2,
       );
     } else {
@@ -1662,8 +1823,156 @@ export class HeatSystem {
     return this.elevation.requestHint();
   }
 
+  public reviewTrialJournal(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const elev = this.getElevationSnapshot();
+    if (!elev.puzzleSolved || elev.journalEntries.length === 0) {
+      const reason = 'Submit a valid elevation survey into the Observation Journal first.';
+      return {
+        ok: false,
+        reason,
+        warning: this.emitWarning('trial_journal_blocked', 'warning', reason, 3.6),
+        objectiveCompleted: null,
+      };
+    }
+    this.progression.markJournalReviewed();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: true,
+      reason: null,
+      warning: this.emitWarning(
+        'trial_journal_reviewed',
+        'info',
+        'Scientific Observation Journal verified for The Forge Master’s Trial.',
+        3.2,
+      ),
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public verifyTrialReadiness(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const { validationInput } = this.buildProgressionInputs();
+    const checklist = this.progression.evaluateChecklist(validationInput);
+    if (!checklist.allCorePrerequisitesMet) {
+      const reason =
+        checklist.blockingReasons[0] ??
+        'Complete all foundational forge & experiment requirements before verifying readiness.';
+      return {
+        ok: false,
+        reason,
+        warning: this.emitWarning('trial_readiness_blocked', 'warning', reason, 4.0),
+        objectiveCompleted: null,
+      };
+    }
+    this.progression.markEquipmentVerified();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: true,
+      reason: null,
+      warning: this.emitWarning(
+        'trial_readiness_verified',
+        'success',
+        'All experiment and coupled equipment readiness checks passed.',
+        3.4,
+      ),
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public reviewTrialEfficiency(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const { validationInput } = this.buildProgressionInputs();
+    const checklist = this.progression.evaluateChecklist(validationInput);
+    if (!checklist.allCorePrerequisitesMet) {
+      const reason = 'Verify experiment and equipment readiness before confirming the efficiency review.';
+      return {
+        ok: false,
+        reason,
+        warning: this.emitWarning('trial_efficiency_blocked', 'warning', reason, 3.6),
+        objectiveCompleted: null,
+      };
+    }
+    this.progression.markEfficiencyReviewed();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: true,
+      reason: null,
+      warning: this.emitWarning(
+        'trial_efficiency_reviewed',
+        'info',
+        'Resource consumption & operational efficiency audit confirmed.',
+        3.2,
+      ),
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public submitForgeMastersTrial(): {
+    ok: boolean;
+    reason: string | null;
+    result: LevelCompletionResult | null;
+    newlyUnlockedAchievements: readonly AchievementId[];
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+    tutorialJustCompleted: boolean;
+  } {
+    const { validationInput, performanceContext } = this.buildProgressionInputs();
+    const outcome = this.progression.submitLevel1Trial({
+      validationInput,
+      performanceContext,
+    });
+    if (!outcome.ok || !outcome.result) {
+      const msg =
+        outcome.reason ??
+        'Complete all Forge Master’s Trial prerequisites before submitting.';
+      return {
+        ok: false,
+        reason: msg,
+        result: null,
+        newlyUnlockedAchievements: [],
+        warning: this.emitWarning('trial_submit_blocked', 'warning', msg, 4.2),
+        objectiveCompleted: null,
+        tutorialJustCompleted: false,
+      };
+    }
+
+    const obj = this.evaluateObjectives([]);
+    const warning = this.emitWarning(
+      'level_1_complete',
+      'success',
+      `Foothill Forge complete (${outcome.result.scoreBreakdown.normalizedScore}/100 · ${outcome.result.stars}★ ${outcome.result.rankTitle})! High Ridge Hearth unlocked!`,
+      5.6,
+    );
+    return {
+      ok: true,
+      reason: null,
+      result: outcome.result,
+      newlyUnlockedAchievements: outcome.newlyUnlockedAchievements,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+      tutorialJustCompleted: obj.tutorialJustCompleted,
+    };
+  }
+
   public step(dt: number, nearbyStationIds: readonly string[] = []): HeatStepEvents {
     const safeDt = Math.max(0, dt);
+
+    if (!this.tutorialCompleted) {
+      this.progression.tracker.addActiveTime(safeDt);
+    }
 
     if (this.warningTimer > 0) {
       this.warningTimer = Math.max(0, this.warningTimer - safeDt);
@@ -1676,6 +1985,16 @@ export class HeatSystem {
     }
 
     const mechEvents = this.mechanics.step(safeDt);
+    if (mechEvents.failureTriggered) {
+      this.progression.tracker.recordGearFailureEvent();
+      this.progression.invalidateTrialReviewsIfIncomplete();
+    }
+    if (mechEvents.puzzleJustSolved) {
+      this.progression.achievements.unlock(
+        'mechanical-mind',
+        this.progression.tracker.getActiveDurationSeconds(),
+      );
+    }
 
     const prevAirEval = this.resources.airflow.getEvaluation();
     const airStep = this.resources.airflow.step(safeDt, mechEvents.automation);
@@ -1686,6 +2005,12 @@ export class HeatSystem {
       fuelConsumptionMultiplier: airEval.fuelConsumptionMultiplier,
       flueCoolingMultiplier: airEval.flueCoolingMultiplier,
     });
+    if (furnaceEvents.fuelConsumed > 0) {
+      this.progression.tracker.recordCharcoalConsumed(furnaceEvents.fuelConsumed);
+    }
+    if (furnaceEvents.enteredOverheating) {
+      this.progression.tracker.recordOverheatEvent();
+    }
 
     const temp = this.resources.thermal.getTemperatureC();
     const isLit = this.resources.furnace.isActive();
@@ -1916,6 +2241,15 @@ export class HeatSystem {
       isLit,
       thermalEfficiency: this.resources.thermal.getThermalEfficiency(),
     });
+    if (barometricEvents.totalEvaporatedStepMl > 0) {
+      this.progression.tracker.recordWaterConsumed(barometricEvents.totalEvaporatedStepMl);
+    }
+    if (barometricEvents.experimentJustCompleted) {
+      this.progression.achievements.unlock(
+        'steam-scholar',
+        this.progression.tracker.getActiveDurationSeconds(),
+      );
+    }
 
     if (barometricEvents.becameEmptyTubes.length > 0 && !warning) {
       const firstId = barometricEvents.becameEmptyTubes[0];
@@ -1999,6 +2333,7 @@ export class HeatSystem {
         objResult.objectiveCompleted?.id === 'submit-elevation-results',
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
+      level1JustCompleted: objResult.objectiveCompleted?.id === 'complete-foothill-forge',
       warning,
     };
   }
@@ -2210,10 +2545,47 @@ export class HeatSystem {
         const elev = this.getElevationSnapshot();
         return elev.sourceValidated && elev.puzzleSolved;
       }
+      case 'review-observation-journal': {
+        const elev = this.getElevationSnapshot();
+        return (
+          elev.sourceValidated &&
+          elev.puzzleSolved &&
+          this.progression.getTrialState().journalReviewed
+        );
+      }
+      case 'verify-trial-readiness': {
+        const { validationInput } = this.buildProgressionInputs();
+        const checklist = this.progression.evaluateChecklist(validationInput);
+        return (
+          checklist.allCorePrerequisitesMet &&
+          this.progression.getTrialState().equipmentVerified
+        );
+      }
+      case 'review-resource-efficiency': {
+        return this.progression.getTrialState().efficiencyReviewed;
+      }
+      case 'submit-forge-masters-trial': {
+        return (
+          this.progression.getTrialState().trialSubmitted &&
+          this.progression.isLevelCompleted(LEVEL_1_ID)
+        );
+      }
+      case 'receive-performance-evaluation': {
+        return (
+          this.progression.getTrialState().evaluationAcknowledged &&
+          this.progression.getLatestLevel1Result() !== null
+        );
+      }
+      case 'complete-foothill-forge': {
+        return (
+          this.progression.isLevelCompleted(LEVEL_1_ID) &&
+          this.progression.isLevelUnlocked(LEVEL_2_ID)
+        );
+      }
     }
   }
 
-  public reset(): void {
+  private resetForgeSimulation(): void {
     this.resources.reset();
     this.mechanics.reset();
     this.barometric.reset();
@@ -2242,6 +2614,16 @@ export class HeatSystem {
     this.optimalAirflowLatched = false;
     this.stableEquilibriumLatched = false;
     this.mechanicalFaultLatchedCode = null;
+  }
+
+  public reset(): void {
+    this.resetForgeSimulation();
+    this.progression.resetAll();
+  }
+
+  public resetForReplay(): void {
+    this.resetForgeSimulation();
+    this.progression.resetForReplay();
   }
 
   public restore(saved: {
@@ -2309,6 +2691,10 @@ export class HeatSystem {
       recordedMeasurements: readonly RecordedHypsometerMeasurement[];
     };
     elevationState?: PersistedElevationState;
+    performanceState?: PersistedPerformanceStats;
+    trialState?: PersistedTrialState;
+    progressionState?: PersistedProgressionState;
+    completedLevelIdsFromRoot?: readonly string[];
   }): void {
     this.resources.restore(saved);
     if (saved.mechanicalState) {
@@ -2341,8 +2727,50 @@ export class HeatSystem {
       ),
     );
 
-    // Anti-tamper validation: revoke elevation objectives whose scientific prerequisites are unmet
+    // Restore performance counters or mark historical stats unavailable for pre-v0.12.0 saves
+    if (saved.performanceState) {
+      this.progression.tracker.restore(saved.performanceState);
+    } else if (this.completedObjectiveIds.size > 0 || saved.tutorialCompleted) {
+      this.progression.tracker.markMigratedFromLegacySave(
+        saved.barometricState?.totalEvaporatedMl ?? null,
+      );
+    } else {
+      this.progression.tracker.reset();
+    }
+
+    // Restore progression, trials, and achievements cleanly
+    this.progression.restore({
+      trial: saved.trialState,
+      progression: saved.progressionState,
+      completedLevelIdsFromRoot: saved.completedLevelIdsFromRoot,
+    });
+
+    // Silently backfill prior milestone achievements on migrated saves without toast spam
+    if (!saved.progressionState) {
+      if (this.completedObjectiveIds.has('ignite-furnace')) {
+        this.progression.achievements.unlock('first-flame', null);
+      }
+      if (this.mechanics.puzzle.isSolved()) {
+        this.progression.achievements.unlock('mechanical-mind', null);
+      }
+      if (this.barometric.controller.isExperimentCompleted()) {
+        this.progression.achievements.unlock('steam-scholar', null);
+      }
+      if (this.hypsometer.calibration.isCalibrationConfirmed()) {
+        this.progression.achievements.unlock('precision-scientist', null);
+      }
+      if (this.getElevationSnapshot().puzzleSolved) {
+        this.progression.achievements.unlock('height-seeker', null);
+      }
+      this.progression.achievements.clearPendingNotifications();
+    }
+
+    // Anti-tamper validation: revoke elevation & trial objectives whose prerequisites are unmet
     const elevSnap = this.getElevationSnapshot();
+    const { validationInput } = this.buildProgressionInputs();
+    const checklist = this.progression.evaluateChecklist(validationInput);
+    const trialState = this.progression.getTrialState();
+
     const validStageGateChecks: Array<[TutorialObjectiveId, boolean]> = [
       ['import-hypsometer-measurements', elevSnap.sourceValidated && elevSnap.stageIndex >= 1],
       [
@@ -2362,6 +2790,22 @@ export class HeatSystem {
         elevSnap.sourceValidated && elevSnap.stageIndex >= 5 && elevSnap.uncertainty !== null,
       ],
       ['submit-elevation-results', elevSnap.sourceValidated && elevSnap.puzzleSolved],
+      ['review-observation-journal', elevSnap.puzzleSolved && trialState.journalReviewed],
+      ['verify-trial-readiness', checklist.allCorePrerequisitesMet && trialState.equipmentVerified],
+      ['review-resource-efficiency', trialState.efficiencyReviewed],
+      [
+        'submit-forge-masters-trial',
+        trialState.trialSubmitted && this.progression.isLevelCompleted(LEVEL_1_ID),
+      ],
+      [
+        'receive-performance-evaluation',
+        trialState.evaluationAcknowledged && this.progression.getLatestLevel1Result() !== null,
+      ],
+      [
+        'complete-foothill-forge',
+        this.progression.isLevelCompleted(LEVEL_1_ID) &&
+          this.progression.isLevelUnlocked(LEVEL_2_ID),
+      ],
     ];
     let elevationTampered = false;
     for (const [objId, condMet] of validStageGateChecks) {
@@ -2381,8 +2825,10 @@ export class HeatSystem {
       this.completedObjectiveIds.has('complete-hypsometer-analysis');
     const hasElevationObjectivesDone =
       this.completedObjectiveIds.has('submit-elevation-results');
+    const hasTrialObjectivesDone =
+      this.completedObjectiveIds.has('complete-foothill-forge');
 
-    // Preserve Phase 6 saves (Obj 8), Phase 7 saves (Obj 14), Phase 8 saves (Obj 22), Phase 9 saves (Obj 28), and Phase 10 saves (Obj 37)
+    // Preserve Phase 6 (Obj 8), Phase 7 (Obj 14), Phase 8 (Obj 22), Phase 9 (Obj 28), Phase 10 (Obj 37), and Phase 11 (Obj 45) saves
     const wasPhase6CompletedSave =
       saved.tutorialCompleted &&
       !hasAirflowObjectivesDone &&
@@ -2403,6 +2849,11 @@ export class HeatSystem {
       saved.tutorialCompleted &&
       !hasElevationObjectivesDone &&
       saved.elevationState === undefined;
+    const wasPhase11CompletedSave =
+      saved.tutorialCompleted &&
+      hasElevationObjectivesDone &&
+      !hasTrialObjectivesDone &&
+      saved.trialState === undefined;
 
     if (wasPhase6CompletedSave) {
       this.tutorialCompleted = false;
@@ -2419,7 +2870,13 @@ export class HeatSystem {
     } else if (wasPhase10CompletedSave) {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 36;
-    } else if (elevationTampered || (saved.tutorialCompleted && !hasElevationObjectivesDone)) {
+    } else if (wasPhase11CompletedSave) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 44;
+    } else if (
+      elevationTampered ||
+      (saved.tutorialCompleted && !hasTrialObjectivesDone)
+    ) {
       this.tutorialCompleted = false;
       const firstIncompleteIdx = FOOTHILL_TUTORIAL_OBJECTIVES.findIndex(
         (spec) => !this.completedObjectiveIds.has(spec.id),
@@ -2427,7 +2884,7 @@ export class HeatSystem {
       this.currentObjectiveIndex =
         firstIncompleteIdx >= 0
           ? firstIncompleteIdx
-          : Math.min(36, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1);
+          : Math.min(44, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1);
     } else {
       this.tutorialCompleted = Boolean(saved.tutorialCompleted);
       this.currentObjectiveIndex = this.tutorialCompleted

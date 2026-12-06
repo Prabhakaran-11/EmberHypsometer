@@ -57,10 +57,10 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 11 Hearth, Gears, Barometric Tubes, Hypsometer &amp; Elevation Calculation
+            Available Now · Phase 12 Complete Level 1 Trial, Scoring &amp; Progression
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Fire the Cinder Hearth, automate Bellows via Coupled Gears, and boil all 3 Barometric Tubes. Open the Brass Hypsometer (<span className="font-mono-tabular text-stone-100">E</span>) to calibrate against <span className="font-mono-tabular text-stone-100">0.0°C</span> and <span className="font-mono-tabular text-stone-100">100.0°C</span> standards (<span className="font-mono-tabular text-stone-100">±0.3°C</span>) and record Tubes A, B, and C. Finally, open the Blacksmith Workbench (<span className="font-mono-tabular text-stone-100">E</span>) to run the Antoine &amp; Standard Atmosphere elevation calculation, review propagated uncertainty, and submit your survey to the Scientific Observation Journal.
+            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Fire the Cinder Hearth, automate Bellows via Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer (<span className="font-mono-tabular text-stone-100">0.0°C</span> &amp; <span className="font-mono-tabular text-stone-100">100.0°C</span> standards within <span className="font-mono-tabular text-stone-100">±0.3°C</span>), and compute site elevation at the Blacksmith Workbench (<span className="font-mono-tabular text-stone-100">E</span>). Once your survey is verified, complete <strong className="text-amber-200">The Forge Master&apos;s Trial</strong> to earn a 100-point performance score, star rating, permanent achievements, and unlock Level 2 (High Ridge Hearth).
           </p>
         </section>
 
@@ -69,7 +69,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 12–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 13–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

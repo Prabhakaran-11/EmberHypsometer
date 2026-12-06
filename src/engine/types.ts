@@ -4,6 +4,10 @@ import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
+import {
+  LevelCompletionSnapshot,
+  UnlockedAchievementEvent,
+} from '../progression/LevelResult';
 import { ScaledViewport } from '../rendering/CanvasScaler';
 import { GameSettings, SaveData, SavedPlayerState } from '../utils/storage';
 
@@ -39,6 +43,9 @@ export interface EngineSnapshot {
   barometric: BarometricSimulationSnapshot;
   hypsometer: HypsometerSnapshot;
   elevation: ElevationCalculationSnapshot;
+  levelCompletion: LevelCompletionSnapshot;
+  completionScreenOpen: boolean;
+  activeAchievementToast: UnlockedAchievementEvent | null;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;

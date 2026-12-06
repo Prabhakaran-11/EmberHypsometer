@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 11 of 20 — Elevation Calculation System (Completed & Validated)
-- **Version**: `0.11.0`
+- **Current Milestone**: Phase 12 of 20 — Level 1 Completion System (Completed & Validated)
+- **Version**: `0.12.0`
 
 ## Core Architecture
 
@@ -16,7 +16,7 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows, gear, barometric & hypsometer calibration SFX
+├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows, gear, barometric, hypsometer, victory & achievement SFX
 ├── barometric/   # Barometric Tube simulation: BarometricConfiguration, AtmosphericPressureModel, BoilingPointModel, WaterInventory, HeatTransferSystem, SteamSystem, BarometricTube, MeasurementRecorder, TubeController, BarometricSimulation
 ├── elevation/    # Elevation Calculation simulation: ElevationConfiguration, ElevationState, AtmosphericPressureCalculator, ElevationCalculator, UncertaintyCalculator, ElevationAccuracyEvaluator, ScientificObservationJournal, ElevationController
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
@@ -28,31 +28,31 @@ src/
 ├── mechanics/    # Coupled Gear simulation: MechanicalConfiguration, Gear, GearInventory, GearSlot, GearMesh, GearTrain, MechanicalDrive, TransmissionSystem, GearPuzzleController, BellowsDriveAdapter, MechanicalSimulation
 ├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, PipeAssembly, CharcoalStorage, Workbench & pooled particles
 ├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
+├── progression/  # Phase 12 progression: LevelResult, AchievementRegistry, AchievementManager, PerformanceTracker, PerformanceScoreCalculator, StarRatingSystem, LevelCompletionValidator, LevelProgressionManager
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
 ├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire, airflow, gear drive, boiling columns, workbench hypsometer & elevation ledger)
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel, BarometricTubeControlPanel, HypsometerControlPanel, ElevationCalculationPanel
-└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState, mechanicalState, barometricState, hypsometerState & elevationState)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel, BarometricTubeControlPanel, HypsometerControlPanel, ElevationCalculationPanel, LevelCompletionScreen, PerformanceSummary, StarRatingDisplay, AchievementNotification
+└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState, mechanicalState, barometricState, hypsometerState, elevationState, performanceState, trialState & progressionState)
 ```
 
-See `docs/ARCHITECTURE.md` for thermal, airflow, simplified mechanical transmission, Antoine barometric boiling, two-point linear hypsometer calibration, and Standard Atmosphere elevation calculation formulas, conservation invariants, failure states, and extension patterns.
+See `docs/ARCHITECTURE.md` for thermal, airflow, simplified mechanical transmission, Antoine barometric boiling, two-point linear hypsometer calibration, Standard Atmosphere elevation calculation formulas, and Phase 12 scoring/progression rules.
 
-## Phase 11 Controls
+## Phase 12 Controls
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
 - **Jump**: `W` or `Up Arrow` (jump onto the Charcoal Storage bunker to reach the overhead **Bellows Assembly** or onto Blacksmith Workbench beside the **Barometric Tubes**, **Hypsometer Instrument** & **Elevation Calculation Station**)
-- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Gear Control Panel** at **Coupled Gear Mechanism**, toggles **Barometric Tube Controls** at **Barometric Tubes**, toggles **Hypsometer Controls** at **Hypsometer Instrument**, toggles the **Elevation Calculation Station** at **Blacksmith Workbench**, or inspects non-operational fixtures
+- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Gear Control Panel** at **Coupled Gear Mechanism**, toggles **Barometric Tube Controls** at **Barometric Tubes**, toggles **Hypsometer Controls** at **Hypsometer Instrument**, toggles the **Elevation Calculation & Trial Station** at **Blacksmith Workbench**, or inspects non-operational fixtures
 - **Pump Bellows / Activate Mechanism**: `Space` — pumps the **Bellows Assembly** manually (`0.6s` cycle cooldown) when manual mode is active (blocked with clear notice while gear-driven automation is engaged)
-- **Gear, Barometric, Hypsometer & Elevation Controls**: Click-to-select/drag gears in `GearControlPanel`; adjust `0–100%` heat valves & refill (`+100 mL`) in `BarometricTubeControlPanel`; calibrate Zero-Point & Scale screws, verify Ref A/B, and record Tubes A–C in `HypsometerControlPanel`; then advance **Stages A–E** (`Calculate`), inspect uncertainty bounds, and **Submit Results** (Stage F) into the **Scientific Observation Journal** in `ElevationCalculationPanel`
+- **Gear, Barometric, Hypsometer & Workbench Trial Controls**: Configure gears in `GearControlPanel`; adjust `0–100%` heat valves & refill (`+100 mL`) in `BarometricTubeControlPanel`; calibrate Zero-Point & Scale screws, verify Ref A/B, and record Tubes A–C in `HypsometerControlPanel`; advance **Stages A–F** and complete **The Forge Master's Trial** reviews & submission in `ElevationCalculationPanel`
 - **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
-- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Gear/Barometric/Hypsometer/Elevation/Equipment panel first, then pauses simulation)
+- **Close Panel / Pause**: `Escape` (closes active completion screen or equipment modal first, then pauses simulation)
 - **Toggle Collision Debug Mode**: `F3` (displays player AABB, solid/platform hitboxes, trigger zones, interaction zones, distance, and FPS)
 
-## Phase 11 Features
+## Phase 12 Features
 
-- **Empirical Elevation Calculation Engine (`src/elevation/`)**: Computes atmospheric pressure exclusively from the player's validated Hypsometer boiling-point measurements via the reused Antoine equation (`P_mmHg = 10^(8.07131 − 1730.63 / (233.426 + T))`, `P_kPa = P_mmHg × 0.133322`), then applies the International Standard Atmosphere (ISA) troposphere equation (`h = 44330 × [1 − (P / 101.325)^0.190263]`) with full double precision internally and display-only rounding.
-- **Hidden Reference Elevation & Accuracy Scoring**: Derives Foothill Forge's `~659 m` (`~660 m` nominal) reference elevation dynamically from configured `93.65 kPa` atmospheric pressure (`levelRegistry.ts`), keeping it strictly hidden before Stage F submission. Evaluates submissions against configurable accuracy thresholds (`≤ 100 m` Excellent, `≤ 200 m` Good, `≤ 300 m` Acceptable, `> 300 m` Recalibration Required).
-- **Uncertainty Propagation & Non-CI Safeguards**: Propagates Hypsometer thermal uncertainty (`T − u` and `T + u`) through Antoine and ISA formulas, explicitly sorting minimum and maximum plausible elevations (`T − u` yields higher altitude) while documenting that bounds illustrate measurement spread rather than guaranteed statistical confidence intervals.
-- **Blacksmith Workbench Elevation Panel & Puzzle *"The Height of the Forge"* (`Objectives 37–44`)**: Adds parchment-and-brass `ElevationCalculationPanel` with a medieval mountain/altimeter SVG diagram, strict non-skippable **Stages A–F**, formula toggle, progressive hints, Scientific Observation Journal (capped at 12 entries), upstream calibration-invalidation clearing, Phase 10→11 save migration, and anti-tamper persistence (`SavedElevationState`), leaving Level 1 uncompleted and Level 2 locked for upcoming phases.
+- **The Forge Master's Trial (`Objectives 45–50`) & 8-Gate Completion Validation**: Extends Foothill Forge to **50 objectives**, requiring verified Objectives 1–44, operational coupled gears, two-point hypsometer calibration, 3 analyzed boiling measurements, completed Stages A–F, logged Scientific Observation Journal record within `±300 m` tolerance, and Workbench Trial reviews without forcing the furnace to remain lit post-experiment.
+- **Authoritative Performance Tracking, 100-Point Scoring & Star Rating**: Records active gameplay duration (excluding menu, paused, intro, hidden-tab, and post-completion time), charcoal collected/consumed, water consumed, edge-triggered overheat/gear-failure events, invalid measurements, calibration attempts, hints, and elevation accuracy (`40 + 25 + 20 + 10 + 5 = 100 pts`). Migrated pre-`0.12.0` saves mark missing historical counters `Unavailable` (`null`) and normalize across verifiable categories. Awards `3★` (*Master of the Forge*, `90–100`), `2★` (*Skilled Artificer*, `70–89`), or `1★` (*Apprentice Scientist*, `<70`).
+- **8 Permanent Achievements & Level 2 Unlocking**: Tracks non-duplicating permanent unlocks (`First Flame`, `Mechanical Mind`, `Steam Scholar`, `Precision Scientist`, `Height Seeker`, `Forge Master`, `Scientific Excellence`, `Master Artificer`) with toast notifications, preserves best Level 1 score/stars/accuracy across replays, unlocks **Level 2: High Ridge Hearth** in `LevelSelectModal.tsx` with a `"Coming in the Next Development Phase"` guard blocking entry until Phase 13+, and validates client-side save consistency.
 
 ## Development & Verification
 

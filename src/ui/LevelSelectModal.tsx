@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { PLAYABLE_LEVELS } from '../levels/levelRegistry';
+import { ACHIEVEMENT_REGISTRY } from '../progression/AchievementRegistry';
+import { LEVEL_2_COMING_SOON_NOTICE } from '../progression/LevelProgressionManager';
 import { SaveData } from '../utils/storage';
 
 interface LevelSelectModalProps {
@@ -16,7 +18,11 @@ export function LevelSelectModal({
   onButtonHover,
 }: LevelSelectModalProps) {
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const completedIds = saveData?.completedLevelIds ?? [];
+  const progression = saveData?.progressionState;
+  const completedIds = progression?.completedLevelIds ?? saveData?.completedLevelIds ?? [];
+  const unlockedIds = progression?.unlockedLevelIds ?? [PLAYABLE_LEVELS[0].id];
+  const bestResults = progression?.bestLevelResults ?? {};
+  const unlockedAchCount = progression?.unlockedAchievements?.length ?? 0;
 
   return (
     <div
@@ -31,7 +37,7 @@ export function LevelSelectModal({
         <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-1.5 w-3 h-3 border-b-2 border-l-2 border-[#D48349]/80" />
         <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-3 h-3 border-b-2 border-r-2 border-[#D48349]/80" />
 
-        <header className="flex items-center justify-between gap-4 border-b border-stone-800 pb-4">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800 pb-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-[#D48349] font-semibold">
               Expedition Dispatch
@@ -40,23 +46,37 @@ export function LevelSelectModal({
               Level Selection
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            onMouseEnter={onButtonHover}
-            className="min-h-[40px] px-4 py-2 bg-[#1D1815] hover:bg-[#2A221D] border border-stone-700 hover:border-[#B86B35]/70 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-          >
-            Back
-          </button>
+
+          <div className="flex items-center gap-3">
+            {unlockedAchCount > 0 && (
+              <span className="font-mono-tabular text-xs px-2.5 py-1 border border-[#8C6239]/70 bg-[#1B140E] text-amber-200">
+                Achievements: {unlockedAchCount}/{ACHIEVEMENT_REGISTRY.length}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              onMouseEnter={onButtonHover}
+              className="min-h-[40px] px-4 py-2 bg-[#1D1815] hover:bg-[#2A221D] border border-stone-700 hover:border-[#B86B35]/70 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              Back
+            </button>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {PLAYABLE_LEVELS.map((level) => {
+            const isLevel1 = level.order === 1;
             const isCompleted = completedIds.includes(level.id);
-            const isUnlocked = level.order === 1 || completedIds.includes(PLAYABLE_LEVELS[0].id);
+            const isUnlocked =
+              isLevel1 ||
+              (completedIds.includes(PLAYABLE_LEVELS[0].id) && unlockedIds.includes(level.id));
+            const best = bestResults[level.id] ?? null;
+            const isPlayableNow = isLevel1;
+
             const imgFailed = Boolean(failedImages[level.id]);
             const foothillSolved = Boolean(saveData?.heatState?.elevationState?.puzzleSolved);
-            const hideFoothillTarget = level.id === 'level-01-foothill-forge' && !foothillSolved;
+            const hideFoothillTarget = level.id === 'level-01-foothill-forge' && !foothillSolved && !isCompleted;
             const elevationText = hideFoothillTarget
               ? 'Surveyed in Forge'
               : `${level.elevationMeters} m`;
@@ -67,8 +87,12 @@ export function LevelSelectModal({
             const statusLabel = isCompleted
               ? 'Completed'
               : isUnlocked
-                ? 'Available'
+                ? isPlayableNow
+                  ? 'Available'
+                  : 'Unlocked · Coming Soon'
                 : 'Locked · Complete Level 1 first';
+
+            const canLaunch = isUnlocked && isPlayableNow;
 
             return (
               <article
@@ -107,6 +131,12 @@ export function LevelSelectModal({
                       aria-hidden="true"
                       className="absolute inset-0 bg-gradient-to-t from-[#171310] via-transparent to-black/35"
                     />
+                    {best && (
+                      <div className="absolute top-2.5 right-2.5 px-2.5 py-1 bg-[#120D09]/92 border border-[#E3A857] font-mono-tabular text-xs font-bold text-amber-300">
+                        {'★'.repeat(best.bestStars)}
+                        {'☆'.repeat(3 - best.bestStars)} · {best.bestScore}/100
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-4 sm:p-5 space-y-3">
@@ -127,6 +157,34 @@ export function LevelSelectModal({
                     <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
                       {level.description}
                     </p>
+
+                    {best && (
+                      <div className="border border-[#8C6239]/60 bg-[#120E0B] p-2.5 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display font-bold text-amber-200">
+                            Best Rank: {best.bestRankTitle}
+                          </span>
+                          <span className="font-mono-tabular text-emerald-300 font-semibold">
+                            {best.bestScore}/100
+                          </span>
+                        </div>
+                        <div className="font-mono-tabular text-[11px] text-stone-400 flex flex-wrap gap-x-2">
+                          <span>Accuracy: {best.bestAccuracyLabel ?? 'Verified'}</span>
+                          {best.bestElevationErrorM !== null && (
+                            <span>· Best Error: ±{best.bestElevationErrorM.toFixed(1)} m</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {!isLevel1 && isUnlocked && (
+                      <div className="border border-amber-500/55 bg-[#20160D] px-3 py-2 text-xs text-amber-200">
+                        <strong className="font-mono-tabular uppercase tracking-wider block text-[10px] text-amber-300">
+                          Coming in the Next Development Phase
+                        </strong>
+                        <span>{LEVEL_2_COMING_SOON_NOTICE}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -145,16 +203,24 @@ export function LevelSelectModal({
 
                   <button
                     type="button"
-                    disabled={!isUnlocked}
-                    onClick={() => onSelectLevel(level.id)}
-                    onMouseEnter={isUnlocked ? onButtonHover : undefined}
+                    disabled={!canLaunch}
+                    onClick={() => {
+                      if (canLaunch) onSelectLevel(level.id);
+                    }}
+                    onMouseEnter={canLaunch ? onButtonHover : undefined}
                     className={`min-h-[40px] px-4 py-2 text-xs font-semibold tracking-wider uppercase transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
-                      isUnlocked
+                      canLaunch
                         ? 'bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 cursor-pointer'
                         : 'bg-[#1A1715] border border-stone-800 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    {isUnlocked ? 'Enter Forge' : 'Locked'}
+                    {canLaunch
+                      ? isCompleted
+                        ? 'Replay Level 1'
+                        : 'Enter Forge'
+                      : isUnlocked
+                        ? 'Coming Soon'
+                        : 'Locked'}
                   </button>
                 </div>
               </article>
@@ -163,7 +229,9 @@ export function LevelSelectModal({
         </div>
 
         <footer className="flex items-center justify-between gap-4 border-t border-stone-800 pt-3 text-xs text-stone-400">
-          <span>Level 1 (Foothill Forge) includes full Phase 11 Hearth, Gear, Barometric, Hypsometer, and Elevation Calculation gameplay; Level 2 remains locked for upcoming phases.</span>
+          <span>
+            Complete The Forge Master&apos;s Trial in Level 1 (Foothill Forge) to earn your star rating, unlock achievements, and open the High Ridge Hearth route for the next development phase.
+          </span>
         </footer>
       </div>
     </div>

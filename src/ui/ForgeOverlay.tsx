@@ -13,12 +13,18 @@ import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
 import { formatDirectionLabel } from '../mechanics/Gear';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
+import {
+  LevelCompletionSnapshot,
+  UnlockedAchievementEvent,
+} from '../progression/LevelResult';
+import { AchievementNotification } from './AchievementNotification';
 import { BarometricTubeControlPanel } from './BarometricTubeControlPanel';
 import { BellowsControlPanel } from './BellowsControlPanel';
 import { ElevationCalculationPanel } from './ElevationCalculationPanel';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
 import { HypsometerControlPanel } from './HypsometerControlPanel';
+import { LevelCompletionScreen } from './LevelCompletionScreen';
 
 interface ForgeOverlayProps {
   gameState: GameState;
@@ -36,6 +42,9 @@ interface ForgeOverlayProps {
   barometric: BarometricSimulationSnapshot;
   hypsometer: HypsometerSnapshot;
   elevation: ElevationCalculationSnapshot;
+  levelCompletion: LevelCompletionSnapshot;
+  completionScreenOpen: boolean;
+  activeAchievementToast: UnlockedAchievementEvent | null;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;
@@ -62,6 +71,17 @@ interface ForgeOverlayProps {
   onSubmitElevationResults: (experimentName?: string) => void;
   onResetElevationCalculation: () => void;
   onRequestElevationHint: () => void;
+  onReviewTrialJournal: () => void;
+  onVerifyTrialReadiness: () => void;
+  onReviewTrialEfficiency: () => void;
+  onSubmitForgeMastersTrial: () => void;
+  onOpenCompletionScreen: () => void;
+  onCloseCompletionScreen: () => void;
+  onReplayLevel1: () => void;
+  onContinueToLevelSelectFromCompletion: () => void;
+  onViewJournalFromCompletion: () => void;
+  onStarRevealSfx: (starIndex: number) => void;
+  onDismissAchievementToast: () => void;
   onSelectHypsometerSource: (source: HypsometerProbeSource) => void;
   onAdjustHypsometerOffset: (offsetC: number) => void;
   onAdjustHypsometerScale: (scaleFactor: number) => void;
@@ -115,6 +135,9 @@ export function ForgeOverlay({
   barometric,
   hypsometer,
   elevation,
+  levelCompletion,
+  completionScreenOpen,
+  activeAchievementToast,
   furnacePanelOpen,
   bellowsPanelOpen,
   gearPanelOpen,
@@ -141,6 +164,17 @@ export function ForgeOverlay({
   onSubmitElevationResults,
   onResetElevationCalculation,
   onRequestElevationHint,
+  onReviewTrialJournal,
+  onVerifyTrialReadiness,
+  onReviewTrialEfficiency,
+  onSubmitForgeMastersTrial,
+  onOpenCompletionScreen,
+  onCloseCompletionScreen,
+  onReplayLevel1,
+  onContinueToLevelSelectFromCompletion,
+  onViewJournalFromCompletion,
+  onStarRevealSfx,
+  onDismissAchievementToast,
   onSelectHypsometerSource,
   onAdjustHypsometerOffset,
   onAdjustHypsometerScale,
@@ -610,6 +644,19 @@ export function ForgeOverlay({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
+            {levelCompletion.result && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenCompletionScreen();
+                }}
+                onMouseEnter={onButtonHover}
+                className="min-h-[36px] px-2.5 py-1 bg-[#281C11]/95 hover:bg-[#3A2717] border border-[#E3A857] text-amber-200 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                Trial Report ({levelCompletion.result.stars}★)
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
@@ -662,7 +709,9 @@ export function ForgeOverlay({
           <div className="bg-[#110E0C]/86 border border-[#8C6239]/50 px-3 py-1.5 text-xs flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="font-mono-tabular font-semibold text-[#D48349]">
               {heat.tutorialCompleted
-                ? 'Forge Calibration Complete'
+                ? levelCompletion.result
+                  ? 'Level 1 Complete'
+                  : 'Forge Calibration Complete'
                 : `Objective ${heat.objectiveIndex + 1}/${heat.totalObjectives}`}
             </span>
             <span aria-hidden="true" className="text-stone-600">·</span>
@@ -881,10 +930,11 @@ export function ForgeOverlay({
       )}
 
       {/* Elevation Calculation Control Panel (opened by pressing E near Blacksmith Workbench) */}
-      {elevationPanelOpen && !isPaused && !showLevelIntro && (
+      {elevationPanelOpen && !isPaused && !showLevelIntro && !completionScreenOpen && (
         <ElevationCalculationPanel
           elevation={elevation}
           hypsometer={hypsometer}
+          levelCompletion={levelCompletion}
           isInRange={isWorkbenchInRange}
           reducedMotion={reducedMotion}
           onImportMeasurements={onImportElevationMeasurements}
@@ -896,6 +946,11 @@ export function ForgeOverlay({
           onSubmitResults={onSubmitElevationResults}
           onResetCalculation={onResetElevationCalculation}
           onRequestHint={onRequestElevationHint}
+          onReviewTrialJournal={onReviewTrialJournal}
+          onVerifyTrialReadiness={onVerifyTrialReadiness}
+          onReviewTrialEfficiency={onReviewTrialEfficiency}
+          onSubmitForgeMastersTrial={onSubmitForgeMastersTrial}
+          onOpenCompletionReport={onOpenCompletionScreen}
           onClose={onCloseElevationPanel}
           onButtonHover={onButtonHover}
         />
@@ -1174,6 +1229,34 @@ export function ForgeOverlay({
             </div>
           </div>
         </div>
+      )}
+      {/* Achievement Unlock Notification Toast */}
+      {activeAchievementToast && (
+        <div className="pointer-events-none absolute top-16 right-4 z-40 max-w-sm w-full flex justify-end">
+          <AchievementNotification
+            achievement={activeAchievementToast}
+            reducedMotion={reducedMotion}
+            onDismiss={onDismissAchievementToast}
+          />
+        </div>
+      )}
+
+      {/* Level 1 Completion Evaluation Screen */}
+      {completionScreenOpen && levelCompletion.result && !isPaused && (
+        <LevelCompletionScreen
+          result={levelCompletion.result}
+          unlockedAchievementCount={levelCompletion.unlockedAchievementCount}
+          totalAchievementCount={levelCompletion.totalAchievementCount}
+          level2Notice={levelCompletion.level2Notice}
+          reducedMotion={reducedMotion}
+          onContinueToLevelSelect={onContinueToLevelSelectFromCompletion}
+          onReplayLevel={onReplayLevel1}
+          onViewJournal={onViewJournalFromCompletion}
+          onReturnToMenu={onReturnToMenu}
+          onClose={onCloseCompletionScreen}
+          onStarReveal={onStarRevealSfx}
+          onButtonHover={onButtonHover}
+        />
       )}
     </div>
   );

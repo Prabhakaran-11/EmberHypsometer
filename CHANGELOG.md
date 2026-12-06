@@ -2,6 +2,21 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.12.0] - Phase 12: Level 1 Completion System
+
+### Added
+- **Level 1 Progression, Tracking & Evaluation Engine (`src/progression/`)**: Added `LevelResult.ts`, `AchievementRegistry.ts`, `AchievementManager.ts`, `PerformanceTracker.ts`, `PerformanceScoreCalculator.ts`, `StarRatingSystem.ts`, `LevelCompletionValidator.ts`, and `LevelProgressionManager.ts`. Implemented **The Forge Master's Trial** (`Objectives 45–50`, bringing Level 1 to **50 objectives** total) with 8 completion gates (Objectives 1–44, operational gear mechanism, two-point hypsometer calibration, 3 validated boiling measurements, all 6 elevation stages, logged journal survey, error `≤ 300 m`, and Workbench trial reviews) while allowing the furnace to cool after valid submission.
+- **Authoritative Telemetry, 100-Point Scoring & Star Rating**: Wired `FurnaceController`, `BarometricSimulation`, `HeatSystem`, and `GameEngine` to track active duration (excluding main menu, paused, intro, hidden-tab, and post-completion time), charcoal collected/consumed, water consumed, edge-triggered overheat/gear-failure counts, invalid measurement attempts, calibration attempts, hints, and elevation error. Configurable 100-point rubric (`40` Scientific Accuracy, `25` Resource Efficiency, `20` Equipment Management, `10` Objective Completion, `5` Time Efficiency) automatically normalizes across available categories when pre-`0.12.0` migrated saves have `Unavailable` (`null`) historical counters. Awards `3★` (*Master of the Forge*, `90–100`), `2★` (*Skilled Artificer*, `70–89`), or `1★` (*Apprentice Scientist*, `< 70`).
+- **8 Permanent Achievements & Level 2 Unlocking**: Added non-duplicating permanent achievement unlocks (`first-flame`, `mechanical-mind`, `steam-scholar`, `precision-scientist`, `height-seeker`, `forge-master`, `scientific-excellence`, `master-artificer`) with silent backfill on migrated saves and `AchievementNotification.tsx` toasts; unlocked **Level 2: High Ridge Hearth** visually upon Level 1 completion with a `"Coming in the Next Development Phase"` disabled badge in `LevelSelectModal.tsx` and a `GameEngine.selectLevel` entry guard.
+- **Ceremonial Completion UI & Audio (`src/ui/`, `AudioManager.ts`)**: Added `LevelCompletionScreen.tsx`, `PerformanceSummary.tsx`, `StarRatingDisplay.tsx`, `AchievementNotification.tsx`, and Section V (*The Forge Master's Trial*) inside `ElevationCalculationPanel.tsx`; updated `ForgeOverlay.tsx`, `GameViewport.tsx`, `HowToPlayModal.tsx`, `constants.ts` (`0.12.0`), and `AudioManager.ts` (victory chord, sequential star reveal chimes, achievement chime, and Level 2 unlock fanfare).
+- **Replay Preservation & Client-Side Save Consistency (`storage.ts`, `HeatSystem.ts`)**: Added `performanceState`, `trialState`, and `progressionState` persistence, bumped `currentObjectiveIndex` clamp to `49`, preserved `completedLevelIds`, `unlockedLevelIds`, `bestLevelResults`, and `unlockedAchievements` on Level 1 replay (`resetForReplay`), migrated Phase 11 completed saves cleanly to Objective 45, and validated client-side save consistency (rejecting fabricated `completedLevelIds` lacking valid `progressionState`).
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified ISA reference math (`93.65 kPa → ~659.4 m`; `97.8°C → 93.603 kPa → 663.58 m`, error `+4.17 m`), full 50-objective Level 1 simulation playthrough (`97/100`, `3★` *Master of the Forge*, `8/8` achievements, `60.4 u` charcoal, `404 mL` water, Level 2 unlocked), post-completion active-time freeze, broken-gear completion rejection, single edge-triggered overheat/gear-jam counting, Phase 11 save migration with partial metric normalization & silent milestone backfill, tampered `completedLevelIds` stripping, and replay preservation via Node + esbuild verification assertions.
+- Live browser DOM/canvas visual rendering and Web Audio speaker output were not executed in this headless container because no browser binary is installed.
+
 ## [0.11.0] - Phase 11: Elevation Calculation System
 
 ### Added

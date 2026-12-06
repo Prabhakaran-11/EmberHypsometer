@@ -15,10 +15,12 @@ import {
   ElevationCalculationStage,
 } from '../elevation/ElevationState';
 import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
+import { LevelCompletionSnapshot } from '../progression/LevelResult';
 
 interface ElevationCalculationPanelProps {
   elevation: ElevationCalculationSnapshot;
   hypsometer: HypsometerSnapshot;
+  levelCompletion: LevelCompletionSnapshot;
   isInRange: boolean;
   reducedMotion: boolean;
   onImportMeasurements: () => void;
@@ -30,6 +32,11 @@ interface ElevationCalculationPanelProps {
   onSubmitResults: (experimentName?: string) => void;
   onResetCalculation: () => void;
   onRequestHint: () => void;
+  onReviewTrialJournal: () => void;
+  onVerifyTrialReadiness: () => void;
+  onReviewTrialEfficiency: () => void;
+  onSubmitForgeMastersTrial: () => void;
+  onOpenCompletionReport: () => void;
   onClose: () => void;
   onButtonHover: () => void;
 }
@@ -138,6 +145,7 @@ function getAccuracySealColors(category: ElevationAccuracyCategory): {
 export function ElevationCalculationPanel({
   elevation,
   hypsometer,
+  levelCompletion,
   isInRange,
   reducedMotion,
   onImportMeasurements,
@@ -149,6 +157,11 @@ export function ElevationCalculationPanel({
   onSubmitResults,
   onResetCalculation,
   onRequestHint,
+  onReviewTrialJournal,
+  onVerifyTrialReadiness,
+  onReviewTrialEfficiency,
+  onSubmitForgeMastersTrial,
+  onOpenCompletionReport,
   onClose,
   onButtonHover,
 }: ElevationCalculationPanelProps) {
@@ -1009,6 +1022,217 @@ export function ElevationCalculationPanel({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Section V: The Forge Master's Trial (Level 1 Finale) */}
+          <div className="bg-gradient-to-b from-[#1D150E] to-[#130E0A] border-2 border-[#C88A4B]/80 p-3.5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#8C6239]/55 pb-2">
+              <div>
+                <p className="font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
+                  Level 1 Final Challenge
+                </p>
+                <h3 className="font-display text-sm sm:text-base font-bold text-amber-100">
+                  V. The Forge Master&apos;s Trial
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono-tabular text-[11px] px-2 py-0.5 border border-[#8C6239]/80 bg-[#241910] text-amber-200">
+                  Live Score Preview: {levelCompletion.liveScorePreview.normalizedScore}/100
+                </span>
+                {levelCompletion.result && (
+                  <span className="font-mono-tabular text-[11px] px-2 py-0.5 border border-emerald-600/80 bg-emerald-950/60 text-emerald-200 font-bold">
+                    {levelCompletion.result.stars}★ Certified
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* 3 Sequential Trial Review Actions (Objectives 45–47) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={
+                  !isInRange ||
+                  levelCompletion.trial.journalReviewed ||
+                  elevation.journalCount === 0
+                }
+                onClick={onReviewTrialJournal}
+                onMouseEnter={onButtonHover}
+                className={`p-2 border text-left transition-colors ${
+                  levelCompletion.trial.journalReviewed
+                    ? 'border-emerald-600/75 bg-emerald-950/35 text-emerald-200'
+                    : isInRange && elevation.journalCount > 0
+                      ? 'border-[#E3A857] bg-[#2D1F13] hover:bg-[#3A2819] text-amber-100 cursor-pointer'
+                      : 'border-stone-800 bg-[#120E0B] text-stone-500 cursor-not-allowed'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400`}
+              >
+                <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider">
+                  <span>Step 1 · Obj 45</span>
+                  <span>{levelCompletion.trial.journalReviewed ? 'Done' : 'Action'}</span>
+                </div>
+                <div className="font-semibold mt-0.5">Confirm Journal Reviewed</div>
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  !isInRange ||
+                  !levelCompletion.trial.journalReviewed ||
+                  levelCompletion.trial.equipmentVerified
+                }
+                onClick={onVerifyTrialReadiness}
+                onMouseEnter={onButtonHover}
+                className={`p-2 border text-left transition-colors ${
+                  levelCompletion.trial.equipmentVerified
+                    ? 'border-emerald-600/75 bg-emerald-950/35 text-emerald-200'
+                    : isInRange && levelCompletion.trial.journalReviewed
+                      ? 'border-[#E3A857] bg-[#2D1F13] hover:bg-[#3A2819] text-amber-100 cursor-pointer'
+                      : 'border-stone-800 bg-[#120E0B] text-stone-500 cursor-not-allowed'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400`}
+              >
+                <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider">
+                  <span>Step 2 · Obj 46</span>
+                  <span>{levelCompletion.trial.equipmentVerified ? 'Verified' : 'Action'}</span>
+                </div>
+                <div className="font-semibold mt-0.5">Verify Trial Readiness</div>
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  !isInRange ||
+                  !levelCompletion.trial.equipmentVerified ||
+                  levelCompletion.trial.efficiencyReviewed
+                }
+                onClick={onReviewTrialEfficiency}
+                onMouseEnter={onButtonHover}
+                className={`p-2 border text-left transition-colors ${
+                  levelCompletion.trial.efficiencyReviewed
+                    ? 'border-emerald-600/75 bg-emerald-950/35 text-emerald-200'
+                    : isInRange && levelCompletion.trial.equipmentVerified
+                      ? 'border-[#E3A857] bg-[#2D1F13] hover:bg-[#3A2819] text-amber-100 cursor-pointer'
+                      : 'border-stone-800 bg-[#120E0B] text-stone-500 cursor-not-allowed'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400`}
+              >
+                <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider">
+                  <span>Step 3 · Obj 47</span>
+                  <span>{levelCompletion.trial.efficiencyReviewed ? 'Audited' : 'Action'}</span>
+                </div>
+                <div className="font-semibold mt-0.5">Confirm Efficiency Audit</div>
+              </button>
+            </div>
+
+            {/* 8-Gate Readiness Checklist */}
+            <div className="bg-[#110D0A] border border-stone-800 p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-stone-300">
+                  Trial Completion Gates (
+                  {levelCompletion.checklist.gates.filter((g) => g.passed).length}/
+                  {levelCompletion.checklist.gates.length})
+                </span>
+                <span
+                  className={`font-mono-tabular text-[11px] font-semibold ${
+                    levelCompletion.checklist.readyForTrialSubmission
+                      ? 'text-emerald-300'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {levelCompletion.checklist.readyForTrialSubmission
+                    ? 'All Gates Satisfied'
+                    : levelCompletion.checklist.blockingReasons[0] ?? 'Prerequisites Pending'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {levelCompletion.checklist.gates.map((gate) => (
+                  <div
+                    key={gate.id}
+                    title={gate.detail}
+                    className={`px-2 py-1 border flex items-center justify-between gap-2 ${
+                      gate.passed
+                        ? 'border-emerald-700/55 bg-emerald-950/25 text-emerald-200'
+                        : 'border-stone-800 bg-[#17120E] text-stone-400'
+                    }`}
+                  >
+                    <span className="truncate">{gate.label}</span>
+                    <span className="font-mono-tabular text-[10px] font-bold shrink-0">
+                      {gate.passed ? 'PASS' : 'PENDING'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Resource Efficiency Preview */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-tabular text-[11px]">
+              <div className="bg-[#110D0A] border border-stone-800 p-2">
+                <span className="text-stone-400 block">Charcoal Used</span>
+                <strong className="text-stone-100">
+                  {levelCompletion.metrics.totalCharcoalConsumed !== null
+                    ? `${levelCompletion.metrics.totalCharcoalConsumed.toFixed(1)} u`
+                    : 'Unavailable'}
+                </strong>
+              </div>
+              <div className="bg-[#110D0A] border border-stone-800 p-2">
+                <span className="text-stone-400 block">Water Used</span>
+                <strong className="text-stone-100">
+                  {levelCompletion.metrics.totalWaterConsumedMl !== null
+                    ? `${Math.round(levelCompletion.metrics.totalWaterConsumedMl)} mL`
+                    : 'Unavailable'}
+                </strong>
+              </div>
+              <div className="bg-[#110D0A] border border-stone-800 p-2">
+                <span className="text-stone-400 block">Faults (Heat/Gear)</span>
+                <strong className="text-stone-100">
+                  {levelCompletion.metrics.furnaceOverheatEvents ?? '—'} /{' '}
+                  {levelCompletion.metrics.gearFailureEvents ?? '—'}
+                </strong>
+              </div>
+              <div className="bg-[#110D0A] border border-stone-800 p-2">
+                <span className="text-stone-400 block">Elevation Error</span>
+                <strong className="text-amber-300">
+                  {levelCompletion.metrics.elevationErrorM !== null
+                    ? `±${levelCompletion.metrics.elevationErrorM.toFixed(1)} m`
+                    : 'Pending'}
+                </strong>
+              </div>
+            </div>
+
+            {/* Primary Trial Submission / Report Button */}
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {levelCompletion.result && (
+                <button
+                  type="button"
+                  onClick={onOpenCompletionReport}
+                  onMouseEnter={onButtonHover}
+                  className="min-h-[40px] px-4 py-2 bg-[#221912] hover:bg-[#312319] border border-[#E3A857] text-amber-200 text-xs font-bold uppercase tracking-wider cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                >
+                  View Performance Evaluation Report
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  !isInRange ||
+                  !levelCompletion.checklist.readyForTrialSubmission ||
+                  levelCompletion.trial.trialSubmitted
+                }
+                onClick={onSubmitForgeMastersTrial}
+                onMouseEnter={onButtonHover}
+                className={`min-h-[42px] px-5 py-2 border text-xs font-bold uppercase tracking-wider transition-colors ${
+                  levelCompletion.trial.trialSubmitted
+                    ? 'border-emerald-600/80 bg-emerald-950/50 text-emerald-200 cursor-default'
+                    : isInRange && levelCompletion.checklist.readyForTrialSubmission
+                      ? 'bg-[#D95B16] hover:bg-[#EA6A22] border-[#F59E0B] text-stone-950 cursor-pointer'
+                      : 'bg-[#151210] border-stone-800 text-stone-500 cursor-not-allowed'
+                } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400`}
+              >
+                {levelCompletion.trial.trialSubmitted
+                  ? "Forge Master's Trial Completed"
+                  : "Submit Forge Master's Trial"}
+              </button>
+            </div>
           </div>
         </div>
       </div>

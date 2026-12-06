@@ -1317,6 +1317,106 @@ export class AudioManager {
     this.playTransmissionSuccess();
   }
 
+  public playLevelCompleteVictory(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const chord = [293.66, 369.99, 440, 587.33, 739.99];
+    for (let i = 0; i < chord.length; i++) {
+      const start = now + i * 0.085;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = i >= 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(chord[i], start);
+      const peak = clamp(this.settings.sfxVolume * (i === chord.length - 1 ? 0.14 : 0.095), 0, 0.24);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + (i === chord.length - 1 ? 0.72 : 0.42));
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.76);
+    }
+  }
+
+  public playStarReveal(starIndex: number): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const baseFreqs = [587.33, 739.99, 880];
+    const idx = Math.max(0, Math.min(baseFreqs.length - 1, Math.floor(starIndex) - 1));
+    const freq = baseFreqs[idx];
+    const now = this.context.currentTime;
+
+    const osc = this.context.createOscillator();
+    const overtone = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    overtone.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    overtone.frequency.setValueAtTime(freq * 2, now);
+
+    const peak = clamp(this.settings.sfxVolume * 0.11, 0, 0.2);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+
+    osc.connect(gain);
+    overtone.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    overtone.start(now);
+    osc.stop(now + 0.36);
+    overtone.stop(now + 0.36);
+  }
+
+  public playAchievementUnlock(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [659.25, 987.77];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.095;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.17);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.3);
+    }
+  }
+
+  public playLevelUnlock(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [293.66, 440, 587.33];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.11;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.18);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.34);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    }
+  }
+
   private maybePlayTubeBubbling(): void {
     if (
       !this.context ||
