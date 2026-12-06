@@ -21,6 +21,16 @@ import {
   INITIAL_PUZZLE_GEARS,
 } from '../mechanics/MechanicalConfiguration';
 import {
+  DEFAULT_ELEVATION_CONFIG,
+  ELEVATION_PUZZLE_HINTS,
+} from '../elevation/ElevationConfiguration';
+import {
+  ElevationAccuracyCategory,
+  ElevationCalculationStage,
+  ImportedTubeReading,
+  ScientificJournalEntry,
+} from '../elevation/ElevationState';
+import {
   GAME_VERSION,
   SAVE_SCHEMA_VERSION,
   SETTINGS_SCHEMA_VERSION,
@@ -96,6 +106,18 @@ export interface SavedHypsometerState {
   recordedMeasurements: RecordedHypsometerMeasurement[];
 }
 
+export interface SavedElevationState {
+  stage: ElevationCalculationStage;
+  panelInspected: boolean;
+  puzzleSolved: boolean;
+  hintLevel: number;
+  sourceSignature: string | null;
+  importedMeasurements: readonly ImportedTubeReading[];
+  uncertaintyC: number | null;
+  stdDevC: number | null;
+  journalEntries: readonly ScientificJournalEntry[];
+}
+
 export interface SavedHeatState {
   playerCharcoal: number;
   storageCharcoal: number;
@@ -111,6 +133,7 @@ export interface SavedHeatState {
   mechanicalState?: SavedMechanicalState;
   barometricState?: SavedBarometricState;
   hypsometerState?: SavedHypsometerState;
+  elevationState?: SavedElevationState;
 }
 
 export interface GameSettings {
@@ -588,6 +611,178 @@ function parseSavedHypsometerState(
   };
 }
 
+const VALID_ELEVATION_STAGES = new Set<ElevationCalculationStage>([
+  'idle',
+  'measurements_imported',
+  'mean_calculated',
+  'pressure_calculated',
+  'elevation_calculated',
+  'uncertainty_reviewed',
+  'submitted',
+]);
+
+const VALID_ELEVATION_CATEGORIES = new Set<ElevationAccuracyCategory>([
+  'excellent',
+  'good',
+  'acceptable',
+  'recalibration_required',
+]);
+
+function parseSavedElevationState(
+  raw: unknown,
+): { valid: boolean; value?: SavedElevationState } {
+  if (raw === undefined) {
+    // Phase 2-10 saves without elevationState remain valid
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<SavedElevationState>;
+  if (
+    typeof c.stage !== 'string' ||
+    !VALID_ELEVATION_STAGES.has(c.stage as ElevationCalculationStage) ||
+    typeof c.panelInspected !== 'boolean' ||
+    typeof c.puzzleSolved !== 'boolean' ||
+    !Array.isArray(c.importedMeasurements) ||
+    !Array.isArray(c.journalEntries)
+  ) {
+    return { valid: false };
+  }
+
+  const seenTubes = new Set<TubeId>();
+  const cleanMeasurements: ImportedTubeReading[] = [];
+  for (const item of c.importedMeasurements) {
+    if (!item || typeof item !== 'object') {
+      return { valid: false };
+    }
+    const r = item as Partial<ImportedTubeReading>;
+    if (
+      !isValidTubeId(r.tubeId) ||
+      seenTubes.has(r.tubeId) ||
+      typeof r.shortLabel !== 'string' ||
+      typeof r.tubeName !== 'string' ||
+      typeof r.correctedTempC !== 'number' ||
+      !Number.isFinite(r.correctedTempC)
+    ) {
+      return { valid: false };
+    }
+    seenTubes.add(r.tubeId);
+    cleanMeasurements.push({
+      tubeId: r.tubeId,
+      shortLabel: r.shortLabel,
+      tubeName: r.tubeName,
+      correctedTempC: clamp(r.correctedTempC, 0, 150),
+    });
+  }
+
+  const cleanJournal: ScientificJournalEntry[] = [];
+  for (const item of c.journalEntries.slice(0, DEFAULT_ELEVATION_CONFIG.maxJournalEntries)) {
+    if (!item || typeof item !== 'object') {
+      return { valid: false };
+    }
+    const j = item as Partial<ScientificJournalEntry>;
+    if (
+      typeof j.id !== 'string' ||
+      typeof j.entryNumber !== 'number' ||
+      !Number.isFinite(j.entryNumber) ||
+      typeof j.experimentName !== 'string' ||
+      !Array.isArray(j.tubeReadings) ||
+      typeof j.meanBoilingTempC !== 'number' ||
+      !Number.isFinite(j.meanBoilingTempC) ||
+      typeof j.estimatedPressureKpa !== 'number' ||
+      !Number.isFinite(j.estimatedPressureKpa) ||
+      typeof j.estimatedPressureMmHg !== 'number' ||
+      !Number.isFinite(j.estimatedPressureMmHg) ||
+      typeof j.estimatedElevationM !== 'number' ||
+      !Number.isFinite(j.estimatedElevationM) ||
+      typeof j.minElevationM !== 'number' ||
+      !Number.isFinite(j.minElevationM) ||
+      typeof j.maxElevationM !== 'number' ||
+      !Number.isFinite(j.maxElevationM) ||
+      typeof j.approximateUncertaintyM !== 'number' ||
+      !Number.isFinite(j.approximateUncertaintyM) ||
+      typeof j.accuracyCategory !== 'string' ||
+      !VALID_ELEVATION_CATEGORIES.has(j.accuracyCategory as ElevationAccuracyCategory)
+    ) {
+      return { valid: false };
+    }
+
+    const journalReadings: ImportedTubeReading[] = [];
+    for (const tr of j.tubeReadings.slice(0, 3)) {
+      if (
+        !tr ||
+        typeof tr !== 'object' ||
+        !isValidTubeId(tr.tubeId) ||
+        typeof tr.correctedTempC !== 'number' ||
+        !Number.isFinite(tr.correctedTempC)
+      ) {
+        return { valid: false };
+      }
+      journalReadings.push({
+        tubeId: tr.tubeId,
+        shortLabel: typeof tr.shortLabel === 'string' ? tr.shortLabel : tr.tubeId.toUpperCase(),
+        tubeName: typeof tr.tubeName === 'string' ? tr.tubeName : tr.tubeId,
+        correctedTempC: clamp(tr.correctedTempC, 0, 150),
+      });
+    }
+
+    cleanJournal.push({
+      id: j.id,
+      entryNumber: Math.max(1, Math.floor(j.entryNumber)),
+      experimentName: j.experimentName.slice(0, 64),
+      tubeReadings: journalReadings,
+      calibrationStatusLabel:
+        typeof j.calibrationStatusLabel === 'string'
+          ? j.calibrationStatusLabel
+          : 'Two-Point Verified',
+      meanBoilingTempC: j.meanBoilingTempC,
+      stdDevC: typeof j.stdDevC === 'number' && Number.isFinite(j.stdDevC) ? Math.max(0, j.stdDevC) : 0,
+      uncertaintyC:
+        typeof j.uncertaintyC === 'number' && Number.isFinite(j.uncertaintyC)
+          ? Math.max(0, j.uncertaintyC)
+          : 0.1,
+      estimatedPressureKpa: j.estimatedPressureKpa,
+      estimatedPressureMmHg: j.estimatedPressureMmHg,
+      estimatedElevationM: j.estimatedElevationM,
+      minElevationM: Math.min(j.minElevationM, j.maxElevationM),
+      maxElevationM: Math.max(j.minElevationM, j.maxElevationM),
+      approximateUncertaintyM: Math.max(0, j.approximateUncertaintyM),
+      accuracyCategory: j.accuracyCategory,
+      accuracyLabel: typeof j.accuracyLabel === 'string' ? j.accuracyLabel : j.accuracyCategory,
+      completed: Boolean(j.completed),
+      recordedAtSeconds:
+        typeof j.recordedAtSeconds === 'number' && Number.isFinite(j.recordedAtSeconds)
+          ? Math.max(0, j.recordedAtSeconds)
+          : 0,
+    });
+  }
+
+  return {
+    valid: true,
+    value: {
+      stage: c.stage as ElevationCalculationStage,
+      panelInspected: c.panelInspected,
+      puzzleSolved: c.puzzleSolved,
+      hintLevel:
+        typeof c.hintLevel === 'number' && Number.isFinite(c.hintLevel)
+          ? clamp(Math.floor(c.hintLevel), 0, ELEVATION_PUZZLE_HINTS.length)
+          : 0,
+      sourceSignature: typeof c.sourceSignature === 'string' ? c.sourceSignature : null,
+      importedMeasurements: cleanMeasurements,
+      uncertaintyC:
+        typeof c.uncertaintyC === 'number' && Number.isFinite(c.uncertaintyC)
+          ? Math.max(0, c.uncertaintyC)
+          : null,
+      stdDevC:
+        typeof c.stdDevC === 'number' && Number.isFinite(c.stdDevC)
+          ? Math.max(0, c.stdDevC)
+          : null,
+      journalEntries: cleanJournal,
+    },
+  };
+}
+
 function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
@@ -644,6 +839,11 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
+  const elevationCheck = parseSavedElevationState(candidate.elevationState);
+  if (!elevationCheck.valid) {
+    return { valid: false };
+  }
+
   const clampedFuel = clamp(
     candidate.furnaceFuel,
     0,
@@ -671,7 +871,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       ),
       isLit: Boolean(candidate.isLit && clampedFuel > 0),
       operatingState: candidate.operatingState,
-      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 35),
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 43),
       completedObjectiveIds: completedIds,
       targetHoldSeconds: clamp(
         candidate.targetHoldSeconds,
@@ -683,6 +883,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       mechanicalState: mechCheck.value,
       barometricState: barometricCheck.value,
       hypsometerState: hypsometerCheck.value,
+      elevationState: elevationCheck.value,
     },
   };
 }
@@ -845,6 +1046,18 @@ export function createNewSaveData(
                 ...heatState.hypsometerState,
                 recordedMeasurements: heatState.hypsometerState.recordedMeasurements.map((m) => ({
                   ...m,
+                })),
+              }
+            : undefined,
+          elevationState: heatState.elevationState
+            ? {
+                ...heatState.elevationState,
+                importedMeasurements: heatState.elevationState.importedMeasurements.map((r) => ({
+                  ...r,
+                })),
+                journalEntries: heatState.elevationState.journalEntries.map((j) => ({
+                  ...j,
+                  tubeReadings: j.tubeReadings.map((tr) => ({ ...tr })),
                 })),
               }
             : undefined,

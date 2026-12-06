@@ -1,4 +1,5 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { ElevationCalculationSnapshot } from '../elevation/ElevationState';
 import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { clamp } from '../utils/math';
 import { GameObject } from './GameObject';
@@ -14,6 +15,7 @@ export class Workbench implements GameObject {
   private elapsedTime = 0;
   private reducedMotion = false;
   private hypsometerSnapshot: HypsometerSnapshot | null = null;
+  private elevationSnapshot: ElevationCalculationSnapshot | null = null;
 
   constructor(x = 535, y = 432, width = 395, height = 164) {
     this.x = x;
@@ -27,10 +29,12 @@ export class Workbench implements GameObject {
     elapsedTime: number,
     reducedMotion = false,
     hypsometerSnapshot?: HypsometerSnapshot,
+    elevationSnapshot?: ElevationCalculationSnapshot,
   ): void {
     this.elapsedTime = elapsedTime;
     this.reducedMotion = reducedMotion;
     this.hypsometerSnapshot = hypsometerSnapshot ?? null;
+    this.elevationSnapshot = elevationSnapshot ?? null;
   }
 
   public render(ctx: CanvasRenderingContext2D): void {
@@ -95,16 +99,67 @@ export class Workbench implements GameObject {
     ctx.strokeStyle = FORGE_PALETTE.copper;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(x + width - 64, y - 14, 14, 0, Math.PI * 2);
+    ctx.arc(x + width - 44, y - 14, 13, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(x + width - 56, y - 12, 11, 0, Math.PI * 2);
+    ctx.arc(x + width - 36, y - 12, 10, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Parchment Elevation Calculation Ledger & inkwell on right-center bench surface
+    this.renderScientificLedger(ctx, x + 266, y);
 
     // Precision Hypsometer Instrument mounted prominently on center copper plate (x: 668..794, y: 288..440)
     this.renderHypsometerInstrument(ctx, 731, y);
 
     ctx.restore();
+  }
+
+  private renderScientificLedger(
+    ctx: CanvasRenderingContext2D,
+    ledgerX: number,
+    benchTopY: number,
+  ): void {
+    const elev = this.elevationSnapshot;
+    const isSolved = Boolean(elev?.puzzleSolved);
+    const hasProgress = (elev?.stageIndex ?? 0) > 0;
+
+    // Angled leather & parchment ledger resting on oak benchtop
+    ctx.fillStyle = '#3B281B';
+    ctx.fillRect(ledgerX, benchTopY - 9, 70, 9);
+    ctx.fillStyle = '#EBD9B4';
+    ctx.fillRect(ledgerX + 5, benchTopY - 12, 60, 5);
+    ctx.strokeStyle = isSolved
+      ? '#34D399'
+      : hasProgress
+        ? FORGE_PALETTE.glowingAmber
+        : FORGE_PALETTE.bronzeLight;
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(ledgerX + 3, benchTopY - 11, 64, 7);
+
+    // Brass inkwell + upright quill beside ledger
+    ctx.fillStyle = FORGE_PALETTE.antiqueBronze;
+    ctx.fillRect(ledgerX + 74, benchTopY - 14, 14, 14);
+    ctx.strokeStyle = '#F5E7CE';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ledgerX + 81, benchTopY - 14);
+    ctx.quadraticCurveTo(ledgerX + 89, benchTopY - 30, ledgerX + 96, benchTopY - 36);
+    ctx.stroke();
+
+    // Subtle status beacon on ledger corner
+    if (elev) {
+      const pulse = this.reducedMotion ? 0.85 : 0.65 + 0.35 * Math.sin(this.elapsedTime * 3.1);
+      ctx.fillStyle = isSolved
+        ? `rgba(52, 211, 153, ${pulse.toFixed(2)})`
+        : hasProgress
+          ? `rgba(251, 191, 36, ${pulse.toFixed(2)})`
+          : elev.sourceValidated
+            ? `rgba(245, 158, 11, ${pulse.toFixed(2)})`
+            : 'rgba(180, 125, 75, 0.55)';
+      ctx.beginPath();
+      ctx.arc(ledgerX + 8, benchTopY - 14, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   private renderHypsometerInstrument(

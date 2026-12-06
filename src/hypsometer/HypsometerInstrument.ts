@@ -334,11 +334,14 @@ export class HypsometerInstrument {
   }
 
   public getReadOnlyElevationInputData(): ReadOnlyElevationInputData {
-    const analysis = this.analyzer.analyze(this.validator.getRecordedMeasurements());
+    const records = this.validator.getRecordedMeasurements();
+    const analysis = this.analyzer.analyze(records);
     return this.analyzer.buildElevationInputData(
       analysis,
       this.lastAtmosphericPressureKpa,
       this.analysisCompleted,
+      records,
+      this.calibration.isCalibrationConfirmed(),
     );
   }
 
@@ -457,6 +460,8 @@ export class HypsometerInstrument {
         analysis,
         this.lastAtmosphericPressureKpa,
         this.analysisCompleted,
+        recordedMeasurements,
+        calibrationConfirmed,
       ),
     };
   }

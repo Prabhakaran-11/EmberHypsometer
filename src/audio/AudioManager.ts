@@ -1236,6 +1236,87 @@ export class AudioManager {
     this.playTransmissionSuccess();
   }
 
+  public playCalculationStepClick(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(860, now + 0.036);
+    const peak = clamp(this.settings.sfxVolume * 0.065, 0, 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  public playParchmentRustle(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.14);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1450, now);
+    filter.Q.setValueAtTime(0.9, now);
+
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.065, 0, 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playJournalQuillWrite(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [480, 620, 740];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.06;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.12, start + 0.045);
+      const peak = clamp(this.settings.sfxVolume * 0.05, 0, 0.11);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.06);
+    }
+  }
+
+  public playElevationPuzzleSuccess(): void {
+    this.playTransmissionSuccess();
+  }
+
   private maybePlayTubeBubbling(): void {
     if (
       !this.context ||

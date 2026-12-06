@@ -19,6 +19,15 @@ import {
   RecordedHypsometerMeasurement,
 } from '../hypsometer/HypsometerState';
 import {
+  DEFAULT_ELEVATION_CONFIG,
+  ElevationConfig,
+} from '../elevation/ElevationConfiguration';
+import {
+  ElevationController,
+  PersistedElevationState,
+} from '../elevation/ElevationController';
+import { ElevationCalculationSnapshot } from '../elevation/ElevationState';
+import {
   MechanicalFailureCode,
   MechanicalSimulation,
   ReadOnlyMechanicalTelemetry,
@@ -89,7 +98,15 @@ export type TutorialObjectiveId =
   | 'measure-barometric-tube-a'
   | 'measure-barometric-tube-b'
   | 'measure-barometric-tube-c'
-  | 'complete-hypsometer-analysis';
+  | 'complete-hypsometer-analysis'
+  | 'approach-elevation-workbench'
+  | 'inspect-elevation-station'
+  | 'import-hypsometer-measurements'
+  | 'calculate-mean-boiling-temp'
+  | 'convert-temp-to-pressure'
+  | 'convert-pressure-to-elevation'
+  | 'review-elevation-uncertainty'
+  | 'submit-elevation-results';
 
 export interface TutorialObjectiveSpec {
   readonly id: TutorialObjectiveId;
@@ -315,6 +332,54 @@ export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'Complete the scientific measurement analysis',
     hint: 'Inspect the 3 consistent tube readings, mean boiling temperature, and uncertainty, then click Complete Analysis.',
   },
+  {
+    id: 'approach-elevation-workbench',
+    order: 37,
+    title: 'Approach the Elevation Calculation Workbench',
+    hint: 'Walk to the Blacksmith Workbench calculation station below the barometric apparatus.',
+  },
+  {
+    id: 'inspect-elevation-station',
+    order: 38,
+    title: 'Open the Elevation Calculation Station',
+    hint: 'Press E at the Blacksmith Workbench (or cycle with Q) to inspect the Elevation Station.',
+  },
+  {
+    id: 'import-hypsometer-measurements',
+    order: 39,
+    title: 'Import 3 validated boiling measurements',
+    hint: 'Click Calculate: Import Readings (Stage A) to transfer Tube A, B, and C measurements.',
+  },
+  {
+    id: 'calculate-mean-boiling-temp',
+    order: 40,
+    title: 'Calculate the mean boiling temperature',
+    hint: 'Run Stage B to compute the mean boiling point and spread from your 3 tube readings.',
+  },
+  {
+    id: 'convert-temp-to-pressure',
+    order: 41,
+    title: 'Convert temperature to atmospheric pressure',
+    hint: 'Run Stage C to apply the Antoine equation and convert boiling temperature into kPa.',
+  },
+  {
+    id: 'convert-pressure-to-elevation',
+    order: 42,
+    title: 'Convert pressure into estimated elevation',
+    hint: 'Run Stage D to compute estimated elevation above sea level using the Standard Atmosphere equation.',
+  },
+  {
+    id: 'review-elevation-uncertainty',
+    order: 43,
+    title: 'Review elevation measurement uncertainty',
+    hint: 'Run Stage E to evaluate the lower and upper plausible elevation bounds.',
+  },
+  {
+    id: 'submit-elevation-results',
+    order: 44,
+    title: 'Submit verified elevation results',
+    hint: 'Complete Stage F by clicking Submit Results to log your survey in the Scientific Observation Journal.',
+  },
 ];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
@@ -411,6 +476,8 @@ export interface HeatStepEvents {
   barometricExperimentCompleted: boolean;
   hypsometerStabilityReached: boolean;
   hypsometerPuzzleCompleted: boolean;
+  elevationInvalidated: boolean;
+  elevationPuzzleCompleted: boolean;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
   warning: HeatNotification | null;
@@ -422,10 +489,12 @@ export class HeatSystem {
   public readonly mechanicalConfig: MechanicalSystemConfig;
   public readonly barometricConfig: BarometricSystemConfig;
   public readonly hypsometerConfig: HypsometerConfig;
+  public readonly elevationConfig: ElevationConfig;
   public readonly resources: ResourceManager;
   public readonly mechanics: MechanicalSimulation;
   public readonly barometric: BarometricSimulation;
   public readonly hypsometer: HypsometerInstrument;
+  public readonly elevation: ElevationController;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
@@ -460,16 +529,19 @@ export class HeatSystem {
     mechanicalConfig: MechanicalSystemConfig = DEFAULT_MECHANICAL_CONFIG,
     barometricConfig: BarometricSystemConfig = DEFAULT_BAROMETRIC_CONFIG,
     hypsometerConfig: HypsometerConfig = DEFAULT_HYPSOMETER_CONFIG,
+    elevationConfig: ElevationConfig = DEFAULT_ELEVATION_CONFIG,
   ) {
     this.config = config;
     this.airflowConfig = airflowConfig;
     this.mechanicalConfig = mechanicalConfig;
     this.barometricConfig = barometricConfig;
     this.hypsometerConfig = hypsometerConfig;
+    this.elevationConfig = elevationConfig;
     this.resources = new ResourceManager(config, airflowConfig);
     this.mechanics = new MechanicalSimulation(mechanicalConfig);
     this.barometric = new BarometricSimulation(barometricConfig);
     this.hypsometer = new HypsometerInstrument(hypsometerConfig);
+    this.elevation = new ElevationController(elevationConfig);
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -546,10 +618,10 @@ export class HeatSystem {
       totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'Hypsometer Calibration & Analysis Complete'
+        ? 'The Height of the Forge Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? 'Hypsometer calibrated and all 3 barometric boiling temperatures scientifically verified. Elevation calculations arrive in Phase 11+.'
+        ? 'Foothill Forge elevation calculated and logged in the Scientific Observation Journal.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
@@ -604,6 +676,10 @@ export class HeatSystem {
 
   public getReadOnlyElevationInputData(): ReadOnlyElevationInputData {
     return this.hypsometer.getReadOnlyElevationInputData();
+  }
+
+  public getElevationSnapshot(): ElevationCalculationSnapshot {
+    return this.elevation.getSnapshot(this.getReadOnlyElevationInputData());
   }
 
   /**
@@ -1121,6 +1197,24 @@ export class HeatSystem {
     };
   }
 
+  private clearElevationProgressObjectives(): void {
+    const elevationIds: TutorialObjectiveId[] = [
+      'import-hypsometer-measurements',
+      'calculate-mean-boiling-temp',
+      'convert-temp-to-pressure',
+      'convert-pressure-to-elevation',
+      'review-elevation-uncertainty',
+      'submit-elevation-results',
+    ];
+    for (const id of elevationIds) {
+      this.completedObjectiveIds.delete(id);
+    }
+    if (this.currentObjectiveIndex >= 38) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 38;
+    }
+  }
+
   private handleCalibrationInvalidated(invalidatedIds: ReferenceStandardId[]): void {
     const snap = this.hypsometer.getSnapshot();
     if (!snap.refAVerified) {
@@ -1130,6 +1224,9 @@ export class HeatSystem {
       this.completedObjectiveIds.delete('calibrate-upper-reference');
     }
     this.completedObjectiveIds.delete('verify-calibration-standards');
+    if (this.elevation.invalidateIfSourceChanged(this.getReadOnlyElevationInputData())) {
+      this.clearElevationProgressObjectives();
+    }
     if (this.currentObjectiveIndex >= 29) {
       this.tutorialCompleted = false;
       if (!snap.refAVerified && invalidatedIds.includes('ref-a')) {
@@ -1332,6 +1429,7 @@ export class HeatSystem {
     objectiveCompleted: TutorialObjectiveSpec | null;
   } {
     this.hypsometer.resetCalibration();
+    this.elevation.invalidateIfSourceChanged(this.getReadOnlyElevationInputData());
     const resetIds: TutorialObjectiveId[] = [
       'calibrate-zero-reference',
       'calibrate-upper-reference',
@@ -1340,6 +1438,12 @@ export class HeatSystem {
       'measure-barometric-tube-b',
       'measure-barometric-tube-c',
       'complete-hypsometer-analysis',
+      'import-hypsometer-measurements',
+      'calculate-mean-boiling-temp',
+      'convert-temp-to-pressure',
+      'convert-pressure-to-elevation',
+      'review-elevation-uncertainty',
+      'submit-elevation-results',
     ];
     for (const id of resetIds) {
       this.completedObjectiveIds.delete(id);
@@ -1351,7 +1455,7 @@ export class HeatSystem {
     const warning = this.emitWarning(
       'hypsometer_reset',
       'info',
-      'Hypsometer calibration and measurement records reset.',
+      'Hypsometer calibration, measurement records, and dependent elevation calculations reset.',
       3.4,
     );
     const obj = this.evaluateObjectives([]);
@@ -1365,7 +1469,200 @@ export class HeatSystem {
     return this.hypsometer.requestHint();
   }
 
-  public step(dt: number, nearbyStationIds: readonly string[]): HeatStepEvents {
+  public markElevationPanelInspected(): TutorialObjectiveSpec | null {
+    this.elevation.markPanelInspected();
+    return this.evaluateObjectives([]).objectiveCompleted;
+  }
+
+  public importElevationMeasurements(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.elevation.markPanelInspected();
+    const res = this.elevation.importMeasurements(this.getReadOnlyElevationInputData());
+    const warning = res.ok
+      ? this.emitWarning(
+          'elevation_stage_a',
+          'info',
+          'Imported 3 validated tube readings — ready to calculate mean boiling point.',
+          3.2,
+        )
+      : this.emitWarning(
+          'elevation_import_blocked',
+          'warning',
+          res.reason ?? 'Validated Hypsometer readings required.',
+          3.8,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public calculateElevationMean(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.elevation.calculateMeanTemperature();
+    const warning = !res.ok
+      ? this.emitWarning('elevation_stage_b_blocked', 'warning', res.reason ?? 'Complete Stage A first.', 3.6)
+      : null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public calculateElevationPressure(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.elevation.calculateAtmosphericPressure();
+    const warning = !res.ok
+      ? this.emitWarning('elevation_stage_c_blocked', 'warning', res.reason ?? 'Complete Stage B first.', 3.6)
+      : null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public calculateElevationEstimate(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.elevation.calculateElevation();
+    const warning = !res.ok
+      ? this.emitWarning('elevation_stage_d_blocked', 'warning', res.reason ?? 'Complete Stage C first.', 3.6)
+      : null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public reviewElevationUncertainty(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.elevation.reviewUncertainty();
+    const warning = !res.ok
+      ? this.emitWarning('elevation_stage_e_blocked', 'warning', res.reason ?? 'Complete Stage D first.', 3.6)
+      : null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public calculateNextElevationStage(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.elevation.markPanelInspected();
+    const res = this.elevation.calculateNextStage(this.getReadOnlyElevationInputData());
+    const warning = !res.ok
+      ? this.emitWarning(
+          'elevation_next_blocked',
+          'warning',
+          res.reason ?? 'Unable to advance elevation calculation stage.',
+          3.6,
+        )
+      : null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public submitElevationResults(experimentName?: string): {
+    ok: boolean;
+    passed: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+    tutorialJustCompleted: boolean;
+  } {
+    const res = this.elevation.submitResults(
+      this.getReadOnlyElevationInputData(),
+      experimentName,
+    );
+    const snap = this.getElevationSnapshot();
+    const passed = Boolean(res.ok && snap.puzzleSolved);
+    let warning: HeatNotification | null = null;
+    if (!res.ok) {
+      warning = this.emitWarning(
+        'elevation_submit_blocked',
+        'warning',
+        res.reason ?? 'Complete Stages A–E before submitting.',
+        3.8,
+      );
+    } else if (passed) {
+      warning = this.emitWarning(
+        'elevation_puzzle_complete',
+        'success',
+        `The Height of the Forge solved — ${Math.round(snap.estimatedElevationM ?? 0)} m logged (${snap.accuracyAssessment?.label ?? 'Verified'})!`,
+        5.2,
+      );
+    } else {
+      warning = this.emitWarning(
+        'elevation_recalibration_needed',
+        'critical',
+        snap.accuracyAssessment?.feedbackText ??
+          'Error exceeds 300 m — recalibrate the Hypsometer and repeat.',
+        5.0,
+      );
+    }
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      passed,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+      tutorialJustCompleted: obj.tutorialJustCompleted,
+    };
+  }
+
+  public resetElevationCalculation(): void {
+    this.elevation.resetCurrentCalculation();
+  }
+
+  public requestElevationHint(): { hintLevel: number; hintText: string } {
+    return this.elevation.requestHint();
+  }
+
+  public step(dt: number, nearbyStationIds: readonly string[] = []): HeatStepEvents {
     const safeDt = Math.max(0, dt);
 
     if (this.warningTimer > 0) {
@@ -1665,6 +1962,22 @@ export class HeatSystem {
       );
     }
 
+    this.elevation.step(safeDt);
+    const elevationInvalidated = this.elevation.invalidateIfSourceChanged(
+      this.getReadOnlyElevationInputData(),
+    );
+    if (elevationInvalidated) {
+      this.clearElevationProgressObjectives();
+      if (!warning) {
+        warning = this.emitWarning(
+          'elevation_invalidated',
+          'warning',
+          'Source measurements or calibration changed — dependent elevation results invalidated.',
+          4.2,
+        );
+      }
+    }
+
     const objResult = this.evaluateObjectives(nearbyStationIds);
     return {
       fuelDepletedNow: furnaceEvents.fuelDepletedNow,
@@ -1681,6 +1994,9 @@ export class HeatSystem {
       hypsometerStabilityReached: hypsometerEvents.tubeStabilityJustReached,
       hypsometerPuzzleCompleted:
         objResult.objectiveCompleted?.id === 'complete-hypsometer-analysis',
+      elevationInvalidated,
+      elevationPuzzleCompleted:
+        objResult.objectiveCompleted?.id === 'submit-elevation-results',
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
       warning,
@@ -1860,6 +2176,40 @@ export class HeatSystem {
         return this.hypsometer.validator.hasRecordedTube('tube-right');
       case 'complete-hypsometer-analysis':
         return this.hypsometer.getSnapshot().analysisCompleted;
+      case 'approach-elevation-workbench': {
+        const elev = this.getElevationSnapshot();
+        return nearbyStationIds.includes('blacksmith-workbench') || elev.panelInspected;
+      }
+      case 'inspect-elevation-station':
+        return this.getElevationSnapshot().panelInspected;
+      case 'import-hypsometer-measurements': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.stageIndex >= 1;
+      }
+      case 'calculate-mean-boiling-temp': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.stageIndex >= 2 && elev.meanBoilingTempC !== null;
+      }
+      case 'convert-temp-to-pressure': {
+        const elev = this.getElevationSnapshot();
+        return (
+          elev.sourceValidated &&
+          elev.stageIndex >= 3 &&
+          elev.calculatedPressureKpa !== null
+        );
+      }
+      case 'convert-pressure-to-elevation': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.stageIndex >= 4 && elev.estimatedElevationM !== null;
+      }
+      case 'review-elevation-uncertainty': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.stageIndex >= 5 && elev.uncertainty !== null;
+      }
+      case 'submit-elevation-results': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.puzzleSolved;
+      }
     }
   }
 
@@ -1868,6 +2218,7 @@ export class HeatSystem {
     this.mechanics.reset();
     this.barometric.reset();
     this.hypsometer.reset();
+    this.elevation.reset();
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
@@ -1945,7 +2296,7 @@ export class HeatSystem {
         recordedAtSeconds: number | null;
       }>;
     };
-    hypsometerState?: {
+      hypsometerState?: {
       activeSource: HypsometerProbeSource;
       estimatedOffsetC: number;
       estimatedScaleFactor: number;
@@ -1957,6 +2308,7 @@ export class HeatSystem {
       hintLevel: number;
       recordedMeasurements: readonly RecordedHypsometerMeasurement[];
     };
+    elevationState?: PersistedElevationState;
   }): void {
     this.resources.restore(saved);
     if (saved.mechanicalState) {
@@ -1981,12 +2333,43 @@ export class HeatSystem {
     } else {
       this.hypsometer.reset();
     }
+    this.elevation.restore(saved.elevationState, this.getReadOnlyElevationInputData());
 
     this.completedObjectiveIds = new Set(
       saved.completedObjectiveIds.filter((id) =>
         FOOTHILL_TUTORIAL_OBJECTIVES.some((spec) => spec.id === id),
       ),
     );
+
+    // Anti-tamper validation: revoke elevation objectives whose scientific prerequisites are unmet
+    const elevSnap = this.getElevationSnapshot();
+    const validStageGateChecks: Array<[TutorialObjectiveId, boolean]> = [
+      ['import-hypsometer-measurements', elevSnap.sourceValidated && elevSnap.stageIndex >= 1],
+      [
+        'calculate-mean-boiling-temp',
+        elevSnap.sourceValidated && elevSnap.stageIndex >= 2 && elevSnap.meanBoilingTempC !== null,
+      ],
+      [
+        'convert-temp-to-pressure',
+        elevSnap.sourceValidated && elevSnap.stageIndex >= 3 && elevSnap.calculatedPressureKpa !== null,
+      ],
+      [
+        'convert-pressure-to-elevation',
+        elevSnap.sourceValidated && elevSnap.stageIndex >= 4 && elevSnap.estimatedElevationM !== null,
+      ],
+      [
+        'review-elevation-uncertainty',
+        elevSnap.sourceValidated && elevSnap.stageIndex >= 5 && elevSnap.uncertainty !== null,
+      ],
+      ['submit-elevation-results', elevSnap.sourceValidated && elevSnap.puzzleSolved],
+    ];
+    let elevationTampered = false;
+    for (const [objId, condMet] of validStageGateChecks) {
+      if (this.completedObjectiveIds.has(objId) && !condMet) {
+        this.completedObjectiveIds.delete(objId);
+        elevationTampered = true;
+      }
+    }
 
     const hasAirflowObjectivesDone =
       this.completedObjectiveIds.has('maintain-optimal-hearth-equilibrium');
@@ -1996,8 +2379,10 @@ export class HeatSystem {
       this.completedObjectiveIds.has('record-tube-measurements');
     const hasHypsometerObjectivesDone =
       this.completedObjectiveIds.has('complete-hypsometer-analysis');
+    const hasElevationObjectivesDone =
+      this.completedObjectiveIds.has('submit-elevation-results');
 
-    // Preserve Phase 6 saves (Obj 8), Phase 7 saves (Obj 14), Phase 8 saves (Obj 22), and Phase 9 saves (Obj 28)
+    // Preserve Phase 6 saves (Obj 8), Phase 7 saves (Obj 14), Phase 8 saves (Obj 22), Phase 9 saves (Obj 28), and Phase 10 saves (Obj 37)
     const wasPhase6CompletedSave =
       saved.tutorialCompleted &&
       !hasAirflowObjectivesDone &&
@@ -2014,6 +2399,10 @@ export class HeatSystem {
       saved.tutorialCompleted &&
       !hasHypsometerObjectivesDone &&
       saved.hypsometerState === undefined;
+    const wasPhase10CompletedSave =
+      saved.tutorialCompleted &&
+      !hasElevationObjectivesDone &&
+      saved.elevationState === undefined;
 
     if (wasPhase6CompletedSave) {
       this.tutorialCompleted = false;
@@ -2027,6 +2416,18 @@ export class HeatSystem {
     } else if (wasPhase9CompletedSave) {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 27;
+    } else if (wasPhase10CompletedSave) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 36;
+    } else if (elevationTampered || (saved.tutorialCompleted && !hasElevationObjectivesDone)) {
+      this.tutorialCompleted = false;
+      const firstIncompleteIdx = FOOTHILL_TUTORIAL_OBJECTIVES.findIndex(
+        (spec) => !this.completedObjectiveIds.has(spec.id),
+      );
+      this.currentObjectiveIndex =
+        firstIncompleteIdx >= 0
+          ? firstIncompleteIdx
+          : Math.min(36, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1);
     } else {
       this.tutorialCompleted = Boolean(saved.tutorialCompleted);
       this.currentObjectiveIndex = this.tutorialCompleted

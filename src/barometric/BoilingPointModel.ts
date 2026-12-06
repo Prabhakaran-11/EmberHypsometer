@@ -13,10 +13,29 @@ import { clamp } from '../utils/math';
  * - 70 kPa      -> ~90.0°C  (89.95°C)
  * - 60 kPa      -> ~86.0°C  (85.94°C)
  */
-const ANTOINE_A = 8.07131;
-const ANTOINE_B = 1730.63;
-const ANTOINE_C = 233.426;
-const KPA_TO_MMHG = 7.500616827;
+export const ANTOINE_A = 8.07131;
+export const ANTOINE_B = 1730.63;
+export const ANTOINE_C = 233.426;
+export const KPA_TO_MMHG = 7.500616827;
+export const MMHG_TO_KPA = 0.133322;
+
+/**
+ * Inverse Antoine equation for pure water:
+ *   P_mmHg = 10^(A - B / (C + T))
+ */
+export function calculateVaporPressureMmHg(tempC: number): number {
+  const safeTempC = clamp(Number.isFinite(tempC) ? tempC : 100, 1, 130);
+  const exponent = ANTOINE_A - ANTOINE_B / (ANTOINE_C + safeTempC);
+  return Math.pow(10, exponent);
+}
+
+/**
+ * Vapor pressure in kilopascals:
+ *   P_kPa = P_mmHg * 0.133322
+ */
+export function calculateVaporPressureKpa(tempC: number): number {
+  return calculateVaporPressureMmHg(tempC) * MMHG_TO_KPA;
+}
 
 export class BoilingPointModel {
   public calculateBoilingPointC(pressureKpa: number): number {
@@ -29,6 +48,14 @@ export class BoilingPointModel {
     const denom = Math.max(0.5, ANTOINE_A - Math.log10(pressureMmHg));
     const boilingC = ANTOINE_B / denom - ANTOINE_C;
     return clamp(boilingC, 40, 125);
+  }
+
+  public calculateVaporPressureMmHg(tempC: number): number {
+    return calculateVaporPressureMmHg(tempC);
+  }
+
+  public calculateVaporPressureKpa(tempC: number): number {
+    return calculateVaporPressureKpa(tempC);
   }
 
   public getPressureRatioToSeaLevel(pressureKpa: number): number {

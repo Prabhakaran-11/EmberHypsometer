@@ -68,6 +68,9 @@ export interface ReadOnlyElevationInputData {
   readonly measurementCount: number;
   readonly atmosphericPressureKpa: number;
   readonly uncertaintyC: number | null;
+  readonly stdDevC?: number | null;
+  readonly tubeMeasurements?: readonly RecordedHypsometerMeasurement[];
+  readonly calibrationConfirmed?: boolean;
 }
 
 export interface HypsometerSnapshot {

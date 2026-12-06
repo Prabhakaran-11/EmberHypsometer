@@ -793,7 +793,7 @@ export function HypsometerControlPanel({
                 }`}
               >
                 {hypsometer.analysis.consistent
-                  ? 'Consistent · Ready for Elevation (Phase 11+)'
+                  ? 'Consistent · Ready for Elevation Workbench'
                   : hypsometer.analysis.summaryText}
               </span>
             </div>

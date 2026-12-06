@@ -77,9 +77,11 @@ const STATION_METADATA: Record<
     archetype: 'calibration_node',
   },
   'blacksmith-workbench': {
-    purpose: 'Provides heavy oak tooling surface for anvil work and brass instrument setup.',
-    availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 10 — tool crafting & adjustments arrive in later phases.',
+    purpose:
+      'Scientific calculation station converting validated Hypsometer temperatures into atmospheric pressure, elevation estimates, uncertainty bounds, and journal records.',
+    availability: 'operational',
+    availabilityNote:
+      'Operational — press E nearby to open the Elevation Calculation Station (Stages A–F & Scientific Journal).',
     archetype: 'station',
   },
   'coupled-gear-mechanism': {
@@ -185,6 +187,20 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
       },
       maxDistance: 56,
       anchor: { x: 730, y: station.y + station.height * 0.65 },
+    };
+  }
+  if (station.id === 'blacksmith-workbench') {
+    return {
+      id: `zone:${station.id}`,
+      interactableId: station.id,
+      bounds: {
+        x: station.x - 20,
+        y: station.y - 12,
+        width: station.width + 40,
+        height: station.height + 24,
+      },
+      maxDistance: 56,
+      anchor: { x: station.x + 290, y: station.y + 88 },
     };
   }
   return {

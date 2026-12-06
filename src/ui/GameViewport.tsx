@@ -35,11 +35,13 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   mechanics: new MechanicalSimulation().getSnapshot(),
   barometric: new BarometricSimulation().getSnapshot(),
   hypsometer: new HypsometerInstrument().getSnapshot(),
+  elevation: new HeatSystem().getElevationSnapshot(),
   furnacePanelOpen: false,
   bellowsPanelOpen: false,
   gearPanelOpen: false,
   barometricPanelOpen: false,
   hypsometerPanelOpen: false,
+  elevationPanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -172,11 +174,13 @@ export function GameViewport() {
               mechanics={snapshot.mechanics}
               barometric={snapshot.barometric}
               hypsometer={snapshot.hypsometer}
+              elevation={snapshot.elevation}
               furnacePanelOpen={snapshot.furnacePanelOpen}
               bellowsPanelOpen={snapshot.bellowsPanelOpen}
               gearPanelOpen={snapshot.gearPanelOpen}
               barometricPanelOpen={snapshot.barometricPanelOpen}
               hypsometerPanelOpen={snapshot.hypsometerPanelOpen}
+              elevationPanelOpen={snapshot.elevationPanelOpen}
               reducedMotion={snapshot.settings.reducedMotion}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
@@ -187,6 +191,18 @@ export function GameViewport() {
               onCloseGearPanel={() => engine?.closeGearPanel()}
               onCloseBarometricPanel={() => engine?.closeBarometricPanel()}
               onCloseHypsometerPanel={() => engine?.closeHypsometerPanel()}
+              onCloseElevationPanel={() => engine?.closeElevationPanel()}
+              onImportElevationMeasurements={() => engine?.importElevationMeasurements()}
+              onCalculateElevationMean={() => engine?.calculateElevationMean()}
+              onCalculateElevationPressure={() => engine?.calculateElevationPressure()}
+              onCalculateElevationEstimate={() => engine?.calculateElevationEstimate()}
+              onReviewElevationUncertainty={() => engine?.reviewElevationUncertainty()}
+              onCalculateNextElevationStage={() => engine?.calculateNextElevationStage()}
+              onSubmitElevationResults={(experimentName) =>
+                engine?.submitElevationResults(experimentName)
+              }
+              onResetElevationCalculation={() => engine?.resetElevationCalculation()}
+              onRequestElevationHint={() => engine?.requestElevationHint()}
               onSelectHypsometerSource={(source) => engine?.selectHypsometerSource(source)}
               onAdjustHypsometerOffset={(offsetC) => engine?.adjustHypsometerOffset(offsetC)}
               onAdjustHypsometerScale={(scaleFactor) => engine?.adjustHypsometerScale(scaleFactor)}

@@ -1,6 +1,12 @@
 import foothillPreview from '../assets/images/level_foothill_forge_1796570051224.jpg';
 import highRidgePreview from '../assets/images/level_high_ridge_hearth_1796570052238.jpg';
+import { DEFAULT_BAROMETRIC_CONFIG } from '../barometric/BarometricConfiguration';
+import { calculateReferenceElevationFromPressure } from '../elevation/ElevationCalculator';
 import { LevelConfig, StationPlacement } from './levelTypes';
+
+const FOOTHILL_REFERENCE_ELEVATION_M = Math.round(
+  calculateReferenceElevationFromPressure(DEFAULT_BAROMETRIC_CONFIG.atmosphericPressureKpa),
+);
 
 export const FORGE_WORKSTATIONS: readonly StationPlacement[] = [
   {
@@ -85,10 +91,11 @@ export const FORGE_WORKSTATIONS: readonly StationPlacement[] = [
   {
     id: 'blacksmith-workbench',
     label: 'Blacksmith Workbench',
-    shortRole: 'Artificer Tool Bench',
+    shortRole: 'Scientific Calculation Station',
     description:
-      'Thick oiled oak workbench fitted with an iron bench anvil, smithing hammer, tongs, and brass calipers.',
-    plannedMechanicsNote: 'Active mechanics (tool staging & instrument adjustments) arrive in later phases.',
+      'Thick oiled oak workbench fitted with an iron bench anvil, smithing hammer, brass dividers, and an engraved parchment elevation calculation ledger.',
+    plannedMechanicsNote:
+      'Active mechanics (6-stage Antoine & ISA elevation calculation, uncertainty analysis & scientific journal) calibrated.',
     priority: 1,
     x: 535,
     y: 432,
@@ -116,7 +123,7 @@ export const FORGE_PREVIEW_CONFIG: LevelConfig = {
   name: 'Foothill Forge',
   shortTitle: 'Foothill Forge',
   difficulty: 'Standard',
-  elevationMeters: 650,
+  elevationMeters: FOOTHILL_REFERENCE_ELEVATION_M,
   ambientBoilingPointC: 97.8,
   hearthBaseIntensity: 0.85,
   introTagline: 'A sheltered stone workshop housing the cinder-hearth and brass instrumentation.',
@@ -133,7 +140,7 @@ export const PLAYABLE_LEVELS: readonly LevelConfig[] = [
     name: 'Level 1: Foothill Forge',
     shortTitle: 'Foothill Forge',
     difficulty: 'Standard',
-    elevationMeters: 650,
+    elevationMeters: FOOTHILL_REFERENCE_ELEVATION_M,
     ambientBoilingPointC: 97.8,
     hearthBaseIntensity: 0.84,
     introTagline: 'Stoke the valley hearth and inspect the barometric instrumentation.',

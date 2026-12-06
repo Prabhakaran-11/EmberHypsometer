@@ -2,6 +2,21 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.11.0] - Phase 11: Elevation Calculation System
+
+### Added
+- **Elevation Calculation Engine (`src/elevation/`)**: Added `ElevationConfiguration.ts`, `ElevationState.ts`, `AtmosphericPressureCalculator.ts`, `ElevationCalculator.ts`, `UncertaintyCalculator.ts`, `ElevationAccuracyEvaluator.ts`, `ScientificObservationJournal.ts`, and `ElevationController.ts`. Implemented empirical 6-stage calculation strictly from validated Hypsometer boiling-point measurements (`ReadOnlyElevationInputData`, never from hidden pressure): Antoine vapor pressure (`P_mmHg = 10^(8.07131 − 1730.63 / (233.426 + T))`, `P_kPa = P_mmHg × 0.133322`), ISA standard-atmosphere elevation (`h = 44330 × [1 − (P / 101.325)^0.190263]`), full internal floating-point precision, and range/non-finite input validation.
+- **Hidden Foothill Forge Reference Elevation & Accuracy Scoring**: Computed Foothill Forge's reference elevation (`~659.4 m`, `~660 m` nominal) directly from `93.65 kPa` in `levelRegistry.ts` and kept it strictly hidden in `ElevationCalculationSnapshot`, `ForgeOverlay.tsx`, and `LevelSelectModal.tsx` until Stage F submission. Added configurable accuracy thresholds (`≤ 100 m` Excellent, `≤ 200 m` Good, `≤ 300 m` Acceptable, `> 300 m` Recalibration Required) and automatic invalidation when upstream Hypsometer calibration or measurements change.
+- **Uncertainty Propagation & Scientific Observation Journal**: Propagated thermal uncertainty (`T − u` and `T + u`) through Antoine and ISA formulas with explicit sorting (`minElevationM <= maxElevationM`) since lower boiling temperature corresponds to higher elevation, clear spread disclaimers (not statistical confidence intervals), and a bounded 12-entry `ScientificObservationJournal`.
+- **Blacksmith Workbench Elevation Panel (`ElevationCalculationPanel.tsx`) & Puzzle *"The Height of the Forge"* (`Objectives 37–44`)**: Transformed `blacksmith-workbench` into an operational parchment/brass/copper/dark-wood scientific station featuring a medieval mountain cross-section & altimeter dial SVG, non-skippable **Stages A–F**, toggleable formula derivations, progressive hints, observation journal records, and post-submission accuracy seals. Extended `HeatSystem` to **44 objectives** (`37–44`), keeping Level 1 uncompleted and Level 2 locked.
+- **Synchronized Canvas, Interaction, Audio & Persistence**: Updated `Workbench.ts` with a live leather/parchment ledger, brass inkwell, quill, and stage indicator; marked `blacksmith-workbench` `operational` in `InteractionManager.ts`; added calculation click, parchment rustle, quill-ink record, and completion fanfare SFX in `AudioManager.ts`; bumped `constants.ts` to `0.11.0`; and added anti-tamper `SavedElevationState` persistence & Phase 10→11 save migration in `storage.ts`.
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified Antoine (`100°C → ~101.34 kPa`, `97.81°C → ~93.65 kPa`) and ISA (`101.325 kPa → 0 m`, `93.65 kPa → ~659.4 m`) math, no hidden-pressure shortcut, pre-submission reference elevation secrecy, sorted uncertainty propagation bounds & non-CI disclaimer, configurable accuracy thresholds & recalibration gating, strict Stage A–F sequencing, bounded 12-entry journal, upstream calibration invalidation propagation, full Objectives `1–44` simulation playthrough (`97.8°C → 93.60 kPa → 663.6 m`, `4.2 m` error, Excellent), Phase 10→11 save migration & anti-tamper restore rejection, `completedLevelIds` staying empty, `InteractionManager` workbench reachability, and `AudioManager` Phase 11 cues via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, live DOM input dispatch, and Web Audio speaker playback tests could not be run in this container because no browser binary is installed.
+
 ## [0.10.0] - Phase 10: Hypsometer Calibration System
 
 ### Added

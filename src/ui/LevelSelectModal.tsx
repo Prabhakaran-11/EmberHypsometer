@@ -55,6 +55,14 @@ export function LevelSelectModal({
             const isCompleted = completedIds.includes(level.id);
             const isUnlocked = level.order === 1 || completedIds.includes(PLAYABLE_LEVELS[0].id);
             const imgFailed = Boolean(failedImages[level.id]);
+            const foothillSolved = Boolean(saveData?.heatState?.elevationState?.puzzleSolved);
+            const hideFoothillTarget = level.id === 'level-01-foothill-forge' && !foothillSolved;
+            const elevationText = hideFoothillTarget
+              ? 'Surveyed in Forge'
+              : `${level.elevationMeters} m`;
+            const boilingText = hideFoothillTarget
+              ? 'Measured in Forge'
+              : `${level.ambientBoilingPointC} °C`;
 
             const statusLabel = isCompleted
               ? 'Completed'
@@ -91,7 +99,7 @@ export function LevelSelectModal({
                           {level.shortTitle}
                         </span>
                         <span className="font-mono-tabular text-xs text-stone-400 mt-1">
-                          {level.elevationMeters} m · {level.ambientBoilingPointC} °C
+                          {elevationText} · {boilingText}
                         </span>
                       </div>
                     )}
@@ -109,7 +117,7 @@ export function LevelSelectModal({
                       <span aria-hidden="true">·</span>
                       <span>Difficulty: {level.difficulty}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono-tabular">{level.elevationMeters} m</span>
+                      <span className="font-mono-tabular">{elevationText}</span>
                     </div>
 
                     <h3 className="font-display text-xl font-bold text-stone-50">
@@ -155,7 +163,7 @@ export function LevelSelectModal({
         </div>
 
         <footer className="flex items-center justify-between gap-4 border-t border-stone-800 pt-3 text-xs text-stone-400">
-          <span>Both levels open into the Phase 2 Forge Preview while puzzle systems are built in upcoming phases.</span>
+          <span>Level 1 (Foothill Forge) includes full Phase 11 Hearth, Gear, Barometric, Hypsometer, and Elevation Calculation gameplay; Level 2 remains locked for upcoming phases.</span>
         </footer>
       </div>
     </div>

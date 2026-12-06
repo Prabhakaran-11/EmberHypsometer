@@ -81,19 +81,30 @@ export class MeasurementAnalyzer {
     analysis: MeasurementAnalysisResult,
     atmosphericPressureKpa: number,
     analysisCompleted: boolean,
+    tubeMeasurements: readonly RecordedHypsometerMeasurement[] = [],
+    calibrationConfirmed = true,
   ): ReadOnlyElevationInputData {
     const validated =
       analysisCompleted &&
+      calibrationConfirmed &&
       analysis.count === 3 &&
       analysis.consistent &&
       analysis.meanTempC !== null;
 
+    const fullPrecisionMean =
+      validated && tubeMeasurements.length === 3
+        ? tubeMeasurements.reduce((acc, m) => acc + m.correctedTempC, 0) / 3
+        : analysis.meanTempC;
+
     return {
       validated,
-      meanBoilingTempC: validated ? analysis.meanTempC : null,
+      meanBoilingTempC: validated ? fullPrecisionMean : null,
       measurementCount: analysis.count,
-      atmosphericPressureKpa: Math.round(atmosphericPressureKpa * 100) / 100,
+      atmosphericPressureKpa,
       uncertaintyC: validated ? analysis.uncertaintyC : null,
+      stdDevC: validated ? analysis.stdDevC : null,
+      tubeMeasurements: tubeMeasurements.map((m) => ({ ...m })),
+      calibrationConfirmed,
     };
   }
 }

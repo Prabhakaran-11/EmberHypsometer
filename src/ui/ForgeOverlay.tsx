@@ -1,5 +1,6 @@
 import { TubeId } from '../barometric/BarometricConfiguration';
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
+import { ElevationCalculationSnapshot } from '../elevation/ElevationState';
 import { GameState } from '../engine/types';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import {
@@ -14,6 +15,7 @@ import { formatDirectionLabel } from '../mechanics/Gear';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import { BarometricTubeControlPanel } from './BarometricTubeControlPanel';
 import { BellowsControlPanel } from './BellowsControlPanel';
+import { ElevationCalculationPanel } from './ElevationCalculationPanel';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
 import { HypsometerControlPanel } from './HypsometerControlPanel';
@@ -33,11 +35,13 @@ interface ForgeOverlayProps {
   mechanics: MechanicalSimulationSnapshot;
   barometric: BarometricSimulationSnapshot;
   hypsometer: HypsometerSnapshot;
+  elevation: ElevationCalculationSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;
   barometricPanelOpen: boolean;
   hypsometerPanelOpen: boolean;
+  elevationPanelOpen: boolean;
   reducedMotion: boolean;
   debugEnabled: boolean;
   muted: boolean;
@@ -48,6 +52,16 @@ interface ForgeOverlayProps {
   onCloseGearPanel: () => void;
   onCloseBarometricPanel: () => void;
   onCloseHypsometerPanel: () => void;
+  onCloseElevationPanel: () => void;
+  onImportElevationMeasurements: () => void;
+  onCalculateElevationMean: () => void;
+  onCalculateElevationPressure: () => void;
+  onCalculateElevationEstimate: () => void;
+  onReviewElevationUncertainty: () => void;
+  onCalculateNextElevationStage: () => void;
+  onSubmitElevationResults: (experimentName?: string) => void;
+  onResetElevationCalculation: () => void;
+  onRequestElevationHint: () => void;
   onSelectHypsometerSource: (source: HypsometerProbeSource) => void;
   onAdjustHypsometerOffset: (offsetC: number) => void;
   onAdjustHypsometerScale: (scaleFactor: number) => void;
@@ -100,11 +114,13 @@ export function ForgeOverlay({
   mechanics,
   barometric,
   hypsometer,
+  elevation,
   furnacePanelOpen,
   bellowsPanelOpen,
   gearPanelOpen,
   barometricPanelOpen,
   hypsometerPanelOpen,
+  elevationPanelOpen,
   reducedMotion,
   debugEnabled,
   muted,
@@ -115,6 +131,16 @@ export function ForgeOverlay({
   onCloseGearPanel,
   onCloseBarometricPanel,
   onCloseHypsometerPanel,
+  onCloseElevationPanel,
+  onImportElevationMeasurements,
+  onCalculateElevationMean,
+  onCalculateElevationPressure,
+  onCalculateElevationEstimate,
+  onReviewElevationUncertainty,
+  onCalculateNextElevationStage,
+  onSubmitElevationResults,
+  onResetElevationCalculation,
+  onRequestElevationHint,
   onSelectHypsometerSource,
   onAdjustHypsometerOffset,
   onAdjustHypsometerScale,
@@ -165,6 +191,8 @@ export function ForgeOverlay({
   const isGearsInRange = nearbyStationIds.includes('coupled-gear-mechanism');
   const isBarometricInRange = nearbyStationIds.includes('barometric-tubes');
   const isHypsometerInRange = nearbyStationIds.includes('hypsometer-instrument');
+  const isWorkbenchInRange = nearbyStationIds.includes('blacksmith-workbench');
+  const hideFoothillTarget = level.id === 'level-01-foothill-forge' && !elevation.puzzleSolved;
   const selectedBarometricTube =
     barometric.tubes.find((t) => t.id === barometric.selectedTubeId) ?? barometric.tubes[0];
 
@@ -308,6 +336,16 @@ export function ForgeOverlay({
     }
     if (stationId === 'hypsometer-instrument') {
       return `Hypsometer: ${hypsometer.operatingStateLabel} · Cal: ${hypsometer.calibrationStatusLabel} · Source: ${hypsometer.activeSourceLabel} · Corrected: ${hypsometer.correctedReadingC.toFixed(1)}°C (Raw ${hypsometer.rawReadingC.toFixed(1)}°C) · Recorded: ${hypsometer.recordedCount}/3${inRange ? ' · Press E to Calibrate Hypsometer' : ' · Approach workbench hypsometer to calibrate'}`;
+    }
+    if (stationId === 'blacksmith-workbench') {
+      const elevText =
+        elevation.estimatedElevationM !== null
+          ? `Est ${Math.round(elevation.estimatedElevationM)} m`
+          : 'Unsurveyed';
+      const accText = elevation.accuracyAssessment
+        ? ` · ${elevation.accuracyAssessment.label}`
+        : '';
+      return `Workbench: ${elevation.stageLabel} · ${elevText}${accText} · Journal ${elevation.journalCount} entries${inRange ? ' · Press E for Elevation Station' : ' · Approach workbench to calculate elevation'}`;
     }
     return null;
   };
@@ -530,6 +568,43 @@ export function ForgeOverlay({
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className={hypsometer.allThreeTubesRecorded ? 'text-emerald-300' : 'text-stone-300'}>
                 {hypsometer.recordedCount}/3
+              </span>
+            </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden xl:inline">|</span>
+
+            {/* Elevation Calculation Telemetry */}
+            <div
+              className="flex items-center gap-1.5 font-mono-tabular"
+              title="Blacksmith Workbench Elevation Calculation Stage, Estimate, and Accuracy."
+            >
+              <span className="text-stone-400">Elev</span>
+              <strong
+                className={
+                  elevation.puzzleSolved
+                    ? 'text-emerald-300'
+                    : elevation.estimatedElevationM !== null
+                      ? 'text-amber-300'
+                      : 'text-stone-300'
+                }
+              >
+                {elevation.estimatedElevationM !== null
+                  ? `${Math.round(elevation.estimatedElevationM)} m`
+                  : 'Unsurveyed'}
+              </strong>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span
+                className={
+                  elevation.accuracyAssessment
+                    ? elevation.accuracyAssessment.passed
+                      ? 'text-emerald-300'
+                      : 'text-red-300'
+                    : 'text-stone-400'
+                }
+              >
+                {elevation.accuracyAssessment
+                  ? elevation.accuracyAssessment.label
+                  : `Stage ${elevation.stageIndex}/6`}
               </span>
             </div>
           </div>
@@ -805,6 +880,27 @@ export function ForgeOverlay({
         />
       )}
 
+      {/* Elevation Calculation Control Panel (opened by pressing E near Blacksmith Workbench) */}
+      {elevationPanelOpen && !isPaused && !showLevelIntro && (
+        <ElevationCalculationPanel
+          elevation={elevation}
+          hypsometer={hypsometer}
+          isInRange={isWorkbenchInRange}
+          reducedMotion={reducedMotion}
+          onImportMeasurements={onImportElevationMeasurements}
+          onCalculateMean={onCalculateElevationMean}
+          onCalculatePressure={onCalculateElevationPressure}
+          onCalculateElevation={onCalculateElevationEstimate}
+          onReviewUncertainty={onReviewElevationUncertainty}
+          onCalculateNextStage={onCalculateNextElevationStage}
+          onSubmitResults={onSubmitElevationResults}
+          onResetCalculation={onResetElevationCalculation}
+          onRequestHint={onRequestElevationHint}
+          onClose={onCloseElevationPanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
       {/* Bottom Floor Equipment Information & Controls Panel (sits below y=595) */}
       <section
         aria-label="Equipment Information Panel"
@@ -879,7 +975,9 @@ export function ForgeOverlay({
                             ? 'Press E to Operate Barometric Tubes'
                             : nearbyStation.id === 'hypsometer-instrument'
                               ? 'Press E to Calibrate Hypsometer'
-                              : 'Press E to Inspect'}
+                              : nearbyStation.id === 'blacksmith-workbench'
+                                ? 'Press E to Open Elevation Station'
+                                : 'Press E to Inspect'}
                 </span>
                 {nearbyStationIds.length > 1 && (
                   <>
@@ -898,19 +996,19 @@ export function ForgeOverlay({
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Gears, Tubes & Hypsometer'}
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Gears, Tubes, Hypsometer & Workbench'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Heat the Hearth, boil all 3 Barometric Tubes, and calibrate the Brass Hypsometer'}
+                  : 'Boil all 3 Barometric Tubes, calibrate the Hypsometer, and calculate site elevation at the Workbench'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
+            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer / Workbench · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
           </p>
         </div>
 
@@ -984,7 +1082,14 @@ export function ForgeOverlay({
 
             <div className="space-y-2">
               <p className="font-mono-tabular text-xs uppercase tracking-[0.22em] text-[#D48349] font-semibold">
-                Level 0{level.order} · {level.elevationMeters} m Elevation · {level.ambientBoilingPointC} °C Boiling Point
+                Level 0{level.order} ·{' '}
+                {hideFoothillTarget
+                  ? 'Elevation Unsurveyed'
+                  : `${level.elevationMeters} m Elevation`}{' '}
+                ·{' '}
+                {hideFoothillTarget
+                  ? 'Boiling Point Discovered in Forge'
+                  : `${level.ambientBoilingPointC} °C Boiling Point`}
               </p>
               <h2 id="level-intro-title" className="font-display text-2xl sm:text-3xl font-bold text-stone-50">
                 {level.shortTitle}
@@ -993,7 +1098,7 @@ export function ForgeOverlay({
                 {level.introTagline}
               </p>
               <p className="text-xs text-stone-400">
-                Gather charcoal, fire the Cinder Hearth, regulate Bellows &amp; Draft Vent airflow (60–80%), and repair the Coupled Gear Mechanism to automate bellows operation at 850–950°C.
+                Gather charcoal, fire the Cinder Hearth, regulate Bellows &amp; Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer, and calculate the forge&apos;s elevation at the Blacksmith Workbench.
               </p>
             </div>
 
