@@ -1,3 +1,5 @@
+import { DEFAULT_AIRFLOW_CONFIG } from '../heat/AirflowConfiguration';
+import { BellowsCyclePhase, isValidBellowsCyclePhase } from '../heat/AirflowState';
 import { FurnaceOperatingState, isValidFurnaceOperatingState } from '../heat/FurnaceState';
 import { DEFAULT_HEAT_CONFIG } from '../heat/HeatConfiguration';
 import {
@@ -17,6 +19,19 @@ export interface SavedPlayerState {
   facing: PlayerFacing;
 }
 
+export interface SavedAirflowState {
+  generatedAirflowPct: number;
+  draftOpeningPct: number;
+  normalizedPressure: number;
+  bellowsPhase: BellowsCyclePhase;
+  pumpCooldownRemaining: number;
+  pumpCount: number;
+  draftAdjusted?: boolean;
+  optimalAirflowHoldSeconds?: number;
+  equilibriumHoldSeconds?: number;
+  bellowsOperated?: boolean;
+}
+
 export interface SavedHeatState {
   playerCharcoal: number;
   storageCharcoal: number;
@@ -28,6 +43,7 @@ export interface SavedHeatState {
   completedObjectiveIds: string[];
   targetHoldSeconds: number;
   tutorialCompleted: boolean;
+  airflowState?: SavedAirflowState;
 }
 
 export interface GameSettings {
@@ -129,6 +145,58 @@ function parseSavedPlayerState(raw: unknown): { valid: boolean; value?: SavedPla
   };
 }
 
+function parseSavedAirflowState(raw: unknown): { valid: boolean; value?: SavedAirflowState } {
+  if (raw === undefined) {
+    // Phase 6 saves without airflowState remain valid and fall back to Phase 7 defaults
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<SavedAirflowState>;
+  if (
+    typeof c.generatedAirflowPct !== 'number' ||
+    !Number.isFinite(c.generatedAirflowPct) ||
+    typeof c.draftOpeningPct !== 'number' ||
+    !Number.isFinite(c.draftOpeningPct) ||
+    typeof c.normalizedPressure !== 'number' ||
+    !Number.isFinite(c.normalizedPressure) ||
+    !isValidBellowsCyclePhase(c.bellowsPhase) ||
+    typeof c.pumpCooldownRemaining !== 'number' ||
+    !Number.isFinite(c.pumpCooldownRemaining) ||
+    typeof c.pumpCount !== 'number' ||
+    !Number.isFinite(c.pumpCount)
+  ) {
+    return { valid: false };
+  }
+
+  return {
+    valid: true,
+    value: {
+      generatedAirflowPct: clamp(c.generatedAirflowPct, 0, DEFAULT_AIRFLOW_CONFIG.maxAirflowPct),
+      draftOpeningPct: Math.round(clamp(c.draftOpeningPct, 0, 100)),
+      normalizedPressure: clamp(c.normalizedPressure, 0, 1),
+      bellowsPhase: c.bellowsPhase,
+      pumpCooldownRemaining: clamp(
+        c.pumpCooldownRemaining,
+        0,
+        DEFAULT_AIRFLOW_CONFIG.pumpCooldownSeconds,
+      ),
+      pumpCount: Math.max(0, Math.floor(c.pumpCount)),
+      draftAdjusted: typeof c.draftAdjusted === 'boolean' ? c.draftAdjusted : false,
+      optimalAirflowHoldSeconds:
+        typeof c.optimalAirflowHoldSeconds === 'number' && Number.isFinite(c.optimalAirflowHoldSeconds)
+          ? clamp(c.optimalAirflowHoldSeconds, 0, DEFAULT_AIRFLOW_CONFIG.optimalAirflowHoldSeconds)
+          : 0,
+      equilibriumHoldSeconds:
+        typeof c.equilibriumHoldSeconds === 'number' && Number.isFinite(c.equilibriumHoldSeconds)
+          ? clamp(c.equilibriumHoldSeconds, 0, DEFAULT_AIRFLOW_CONFIG.equilibriumHoldSeconds)
+          : 0,
+      bellowsOperated: typeof c.bellowsOperated === 'boolean' ? c.bellowsOperated : false,
+    },
+  };
+}
+
 function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
@@ -165,6 +233,11 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
+  const airflowCheck = parseSavedAirflowState(candidate.airflowState);
+  if (!airflowCheck.valid) {
+    return { valid: false };
+  }
+
   const clampedFuel = clamp(
     candidate.furnaceFuel,
     0,
@@ -192,7 +265,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       ),
       isLit: Boolean(candidate.isLit && clampedFuel > 0),
       operatingState: candidate.operatingState,
-      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 6),
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 12),
       completedObjectiveIds: completedIds,
       targetHoldSeconds: clamp(
         candidate.targetHoldSeconds,
@@ -200,6 +273,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
         DEFAULT_HEAT_CONFIG.targetHoldDurationSeconds,
       ),
       tutorialCompleted: candidate.tutorialCompleted,
+      airflowState: airflowCheck.value,
     },
   };
 }
@@ -344,6 +418,7 @@ export function createNewSaveData(
       ? {
           ...heatState,
           completedObjectiveIds: [...heatState.completedObjectiveIds],
+          airflowState: heatState.airflowState ? { ...heatState.airflowState } : undefined,
         }
       : undefined,
     updatedAt: new Date().toISOString(),

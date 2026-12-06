@@ -60,6 +60,7 @@ export class GameEngine {
   private interactionMessage: string | null = null;
   private interactionMessageTimer = 0;
   private furnacePanelOpen = false;
+  private bellowsPanelOpen = false;
   private autoSaveElapsed = 0;
   private hudSyncElapsed = 0;
   private lastHudSyncKey = '';
@@ -123,6 +124,7 @@ export class GameEngine {
 
   private buildSavedHeatState(): SavedHeatState {
     const snap = this.heatSystem.getSnapshot();
+    const airflow = this.heatSystem.resources.airflow;
     return {
       playerCharcoal: snap.playerCharcoal,
       storageCharcoal: snap.storageCharcoal,
@@ -134,6 +136,21 @@ export class GameEngine {
       completedObjectiveIds: [...snap.completedObjectiveIds],
       targetHoldSeconds: snap.targetHoldSeconds,
       tutorialCompleted: snap.tutorialCompleted,
+      airflowState: {
+        generatedAirflowPct: snap.generatedAirflowPct,
+        draftOpeningPct: snap.draftOpeningPct,
+        normalizedPressure: snap.normalizedAirPressure,
+        bellowsPhase: snap.bellowsPhase,
+        pumpCooldownRemaining: snap.pumpCooldownRemaining,
+        pumpCount: snap.pumpCount,
+        draftAdjusted: airflow.draft.hasBeenAdjusted(),
+        optimalAirflowHoldSeconds: snap.optimalAirflowHoldSeconds,
+        equilibriumHoldSeconds: snap.equilibriumHoldSeconds,
+        bellowsOperated:
+          snap.pumpCount > 0 ||
+          airflow.draft.hasBeenAdjusted() ||
+          snap.objectiveIndex > 8,
+      },
     };
   }
 
@@ -186,6 +203,7 @@ export class GameEngine {
       playerPosition,
       heat,
       furnacePanelOpen: this.furnacePanelOpen,
+      bellowsPanelOpen: this.bellowsPanelOpen,
       debugEnabled: this.debugEnabled,
       fps: Math.round(this.fps),
       hasSaveData: this.saveData !== null,
@@ -199,6 +217,9 @@ export class GameEngine {
               ? {
                   ...this.saveData.heatState,
                   completedObjectiveIds: [...this.saveData.heatState.completedObjectiveIds],
+                  airflowState: this.saveData.heatState.airflowState
+                    ? { ...this.saveData.heatState.airflowState }
+                    : undefined,
                 }
               : undefined,
           }
@@ -226,6 +247,9 @@ export class GameEngine {
     this.interactionMessageTimer = 0;
     if (stationId !== 'cinder-hearth' && this.furnacePanelOpen) {
       this.furnacePanelOpen = false;
+    }
+    if (stationId !== 'bellows-assembly' && this.bellowsPanelOpen) {
+      this.bellowsPanelOpen = false;
     }
     this.forgePreviewScene.setSelectedStationId(stationId);
     if (stationId) {
@@ -295,8 +319,14 @@ export class GameEngine {
     }
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     this.furnacePanelOpen = false;
+    this.bellowsPanelOpen = false;
     const heatSnap = this.heatSystem.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
+    this.audio.setAirflowAudioState(
+      heatSnap.effectiveAirflowPct,
+      heatSnap.draftOpeningPct,
+      heatSnap.airflowBand,
+    );
 
     this.stateManager.setState('FORGE_PREVIEW');
     this.audio.setSimulationState(true, false);
@@ -333,12 +363,18 @@ export class GameEngine {
     this.physics.reset();
     this.heatSystem.reset();
     this.furnacePanelOpen = false;
+    this.bellowsPanelOpen = false;
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
     this.syncNearbyFromScene();
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     const heatSnap = this.heatSystem.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
+    this.audio.setAirflowAudioState(
+      heatSnap.effectiveAirflowPct,
+      heatSnap.draftOpeningPct,
+      heatSnap.airflowBand,
+    );
 
     const freshSave = createNewSaveData(
       levelId,
@@ -436,6 +472,7 @@ export class GameEngine {
     this.physics.reset();
     this.heatSystem.reset();
     this.furnacePanelOpen = false;
+    this.bellowsPanelOpen = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.interactionMessage = null;
@@ -448,6 +485,11 @@ export class GameEngine {
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     const heatSnap = this.heatSystem.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
+    this.audio.setAirflowAudioState(
+      heatSnap.effectiveAirflowPct,
+      heatSnap.draftOpeningPct,
+      heatSnap.airflowBand,
+    );
     this.persistActivePlayerState();
 
     this.showLevelIntro = true;
@@ -461,6 +503,7 @@ export class GameEngine {
     this.audio.playUiClick();
     this.physics.reset();
     this.furnacePanelOpen = false;
+    this.bellowsPanelOpen = false;
     this.showLevelIntro = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
@@ -519,6 +562,74 @@ export class GameEngine {
     if (!this.furnacePanelOpen) return;
     this.furnacePanelOpen = false;
     this.audio.playPanelClose();
+    this.notify();
+  }
+
+  public closeBellowsPanel(): void {
+    if (!this.bellowsPanelOpen) return;
+    this.bellowsPanelOpen = false;
+    this.audio.playPanelClose();
+    this.notify();
+  }
+
+  public pumpBellows(): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    if (!this.forgePreviewScene.isStationInRange('bellows-assembly')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage('Out of range — jump onto Charcoal Storage to operate the Bellows.');
+      this.notify();
+      return;
+    }
+
+    const res = this.heatSystem.pumpBellows();
+    const snap = this.heatSystem.getSnapshot();
+    this.audio.setAirflowAudioState(
+      snap.effectiveAirflowPct,
+      snap.draftOpeningPct,
+      snap.airflowBand,
+    );
+
+    if (res.pumped) {
+      this.audio.playBellowsCompress();
+      this.forgePreviewScene.triggerBellowsPumpVisual();
+      if (snap.airflowBand === 'excessive') {
+        this.audio.playExcessiveAirflowWarning();
+      }
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message);
+    this.notify();
+  }
+
+  public setDraftOpening(nextPct: number): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    if (!this.forgePreviewScene.isStationInRange('bellows-assembly')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage('Out of range — approach the Bellows Assembly to adjust the draft vent.');
+      this.notify();
+      return;
+    }
+
+    const res = this.heatSystem.setDraftOpeningPct(nextPct);
+    const snap = this.heatSystem.getSnapshot();
+    this.audio.setAirflowAudioState(
+      snap.effectiveAirflowPct,
+      snap.draftOpeningPct,
+      snap.airflowBand,
+    );
+    if (res.changed) {
+      this.audio.playDraftVentMove();
+      this.persistActivePlayerState();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message, 3.2);
     this.notify();
   }
 
@@ -637,9 +748,12 @@ export class GameEngine {
     this.notify();
   }
 
-  private handleOperationalStationAction(stationId: string): void {
+  private handleOperationalStationAction(stationId: string, viaActivateKey = false): void {
     if (stationId === 'charcoal-storage') {
       this.selectedStationId = stationId;
+      this.forgePreviewScene.setSelectedStationId(stationId);
+      this.furnacePanelOpen = false;
+      this.bellowsPanelOpen = false;
       this.collectCharcoalAtStorage();
       return;
     }
@@ -652,8 +766,45 @@ export class GameEngine {
         return;
       }
       this.selectedStationId = stationId;
+      this.forgePreviewScene.setSelectedStationId(stationId);
+      this.bellowsPanelOpen = false;
       this.furnacePanelOpen = !this.furnacePanelOpen;
       if (this.furnacePanelOpen) {
+        this.audio.playPanelOpen();
+      } else {
+        this.audio.playPanelClose();
+      }
+      this.notify();
+      return;
+    }
+
+    if (stationId === 'bellows-assembly') {
+      if (!this.forgePreviewScene.isStationInRange('bellows-assembly')) {
+        this.audio.playMechanismBlocked();
+        this.setTransientMessage('Out of range — approach the Bellows Assembly to operate airflow.');
+        this.notify();
+        return;
+      }
+      this.selectedStationId = stationId;
+      this.forgePreviewScene.setSelectedStationId(stationId);
+      this.furnacePanelOpen = false;
+      this.heatSystem.markBellowsOperated();
+      const objRes = this.heatSystem.evaluateObjectives(this.nearbyStationIds);
+      if (objRes.objectiveCompleted) {
+        this.audio.playObjectiveComplete();
+      }
+
+      if (viaActivateKey) {
+        if (!this.bellowsPanelOpen) {
+          this.bellowsPanelOpen = true;
+          this.audio.playPanelOpen();
+        }
+        this.pumpBellows();
+        return;
+      }
+
+      this.bellowsPanelOpen = !this.bellowsPanelOpen;
+      if (this.bellowsPanelOpen) {
         this.audio.playPanelOpen();
       } else {
         this.audio.playPanelClose();
@@ -666,9 +817,11 @@ export class GameEngine {
     if (
       result.outcome === 'activated' &&
       result.interactable &&
-      (result.interactable.id === 'charcoal-storage' || result.interactable.id === 'cinder-hearth')
+      (result.interactable.id === 'charcoal-storage' ||
+        result.interactable.id === 'cinder-hearth' ||
+        result.interactable.id === 'bellows-assembly')
     ) {
-      this.handleOperationalStationAction(result.interactable.id);
+      this.handleOperationalStationAction(result.interactable.id, true);
       return;
     }
 
@@ -710,6 +863,11 @@ export class GameEngine {
         const heatEvents = this.heatSystem.step(dt, this.nearbyStationIds);
         const heatSnap = this.heatSystem.getSnapshot();
         this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
+        this.audio.setAirflowAudioState(
+          heatSnap.effectiveAirflowPct,
+          heatSnap.draftOpeningPct,
+          heatSnap.airflowBand,
+        );
 
         if (heatEvents.fuelDepletedNow) {
           this.audio.playFuelDepleted();
@@ -717,23 +875,31 @@ export class GameEngine {
         if (heatEvents.enteredOverheating) {
           this.audio.playOverheatWarning();
         }
+        if (heatEvents.enteredExcessiveAirflow) {
+          this.audio.playExcessiveAirflowWarning();
+        }
+        if (heatEvents.enteredExpanding) {
+          this.audio.playBellowsExpand();
+        }
         if (heatEvents.objectiveCompleted) {
           this.audio.playObjectiveComplete();
           if (heatEvents.tutorialJustCompleted) {
             this.setTransientMessage(
-              'Tutorial Complete! Foothill Forge thermal target achieved (850°C held for 10s).',
+              'Tutorial Complete! Hearth stabilized (850–950°C) under Optimal 60–80% airflow.',
               6.0,
             );
           }
         }
 
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.activeWarning?.code ?? ''}`;
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
           (this.hudSyncElapsed >= 0.1 ||
             heatEvents.fuelDepletedNow ||
             heatEvents.enteredOverheating ||
+            heatEvents.enteredExcessiveAirflow ||
+            heatEvents.enteredExpanding ||
             heatEvents.objectiveCompleted !== null)
         ) {
           this.lastHudSyncKey = syncKey;
@@ -780,6 +946,9 @@ export class GameEngine {
               if (stationId !== 'cinder-hearth' && this.furnacePanelOpen) {
                 this.furnacePanelOpen = false;
               }
+              if (stationId !== 'bellows-assembly' && this.bellowsPanelOpen) {
+                this.bellowsPanelOpen = false;
+              }
               if (stationId) {
                 if (prevId === null) {
                   this.audio.playPanelOpen();
@@ -802,6 +971,10 @@ export class GameEngine {
                 this.furnacePanelOpen = false;
                 this.audio.playPanelClose();
               }
+              if (this.bellowsPanelOpen && !eligibleIds.includes('bellows-assembly')) {
+                this.bellowsPanelOpen = false;
+                this.audio.playPanelClose();
+              }
               const objRes = this.heatSystem.evaluateObjectives(eligibleIds);
               if (objRes.objectiveCompleted) {
                 this.audio.playObjectiveComplete();
@@ -811,8 +984,12 @@ export class GameEngine {
           : undefined,
         onPlayerInspect: canControlPlayer
           ? (stationId) => {
-              if (stationId === 'charcoal-storage' || stationId === 'cinder-hearth') {
-                this.handleOperationalStationAction(stationId);
+              if (
+                stationId === 'charcoal-storage' ||
+                stationId === 'cinder-hearth' ||
+                stationId === 'bellows-assembly'
+              ) {
+                this.handleOperationalStationAction(stationId, false);
                 return;
               }
               const prevId = this.selectedStationId;
@@ -877,6 +1054,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.bellowsPanelOpen) {
+          this.closeBellowsPanel();
         } else if (this.furnacePanelOpen) {
           this.closeFurnacePanel();
         } else if (this.selectedStationId !== null) {

@@ -30,6 +30,7 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   playerPosition: { ...DEFAULT_FORGE_SPAWN },
   heat: new HeatSystem().getSnapshot(),
   furnacePanelOpen: false,
+  bellowsPanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -160,11 +161,16 @@ export function GameViewport() {
               interactionMessage={snapshot.interactionMessage}
               heat={snapshot.heat}
               furnacePanelOpen={snapshot.furnacePanelOpen}
+              bellowsPanelOpen={snapshot.bellowsPanelOpen}
+              reducedMotion={snapshot.settings.reducedMotion}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
               onSelectStation={(stationId) => engine?.selectStation(stationId)}
               onCycleNearby={() => engine?.cycleNearbyStation()}
               onCloseFurnacePanel={() => engine?.closeFurnacePanel()}
+              onCloseBellowsPanel={() => engine?.closeBellowsPanel()}
+              onPumpBellows={() => engine?.pumpBellows()}
+              onSetDraftOpening={(nextPct) => engine?.setDraftOpening(nextPct)}
               onLoadCharcoal={() => engine?.loadCharcoalIntoFurnace()}
               onIgniteFurnace={() => engine?.igniteFurnace()}
               onExtinguishFurnace={() => engine?.extinguishFurnace()}

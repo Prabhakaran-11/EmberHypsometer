@@ -11,6 +11,8 @@ export interface ThermalStepInput {
   isBurning: boolean;
   isIgniting: boolean;
   fuelRatio: number;
+  combustionEfficiency?: number;
+  flueCoolingMultiplier?: number;
 }
 
 export interface ThermalStepOutput {
@@ -85,13 +87,19 @@ export class ThermalSimulation {
     const excessAboveAmbient = Math.max(0, prevTemp - this.config.ambientTemperatureC);
 
     if (input.isBurning && input.fuelRatio > 0) {
-      // Fuel-dependent heat generation scaled by configurable thermal efficiency
+      // Fuel-dependent heat generation scaled by thermal & airflow combustion efficiency
       const fuelFactor = 0.84 + 0.28 * clamp(input.fuelRatio, 0, 1);
+      const combustionMult = Number.isFinite(input.combustionEfficiency)
+        ? clamp(input.combustionEfficiency as number, 0.2, 2.0)
+        : 1.0;
+      const flueCoolingMult = Number.isFinite(input.flueCoolingMultiplier)
+        ? clamp(input.flueCoolingMultiplier as number, 0.5, 1.8)
+        : 1.0;
       const ignitionBoost = input.isIgniting ? this.config.ignitionBoostCPerSec : 0;
       const heatGain =
-        (this.config.baseHeatGenerationCPerSec * fuelFactor + ignitionBoost) *
+        (this.config.baseHeatGenerationCPerSec * fuelFactor * combustionMult + ignitionBoost) *
         this.thermalEfficiency;
-      const heatLoss = excessAboveAmbient * this.config.activeCoolingCoefficient;
+      const heatLoss = excessAboveAmbient * this.config.activeCoolingCoefficient * flueCoolingMult;
 
       const dT = heatGain - heatLoss;
       this.temperatureC = clamp(

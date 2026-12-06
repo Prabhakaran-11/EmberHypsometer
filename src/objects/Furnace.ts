@@ -1,4 +1,5 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { AirflowBand } from '../heat/AirflowConfiguration';
 import { FurnaceOperatingState } from '../heat/FurnaceState';
 import { hexToRgba } from '../utils/color';
 import { clamp } from '../utils/math';
@@ -11,6 +12,10 @@ export interface FurnaceThermalVisual {
   operatingState: FurnaceOperatingState;
   isLit: boolean;
   fuelRatio: number;
+  effectiveAirflowPct?: number;
+  airflowBand?: AirflowBand;
+  draftOpeningPct?: number;
+  ductPulse?: number;
 }
 
 export class Furnace implements GameObject {
@@ -30,6 +35,10 @@ export class Furnace implements GameObject {
   private isLit = true;
   private heatFactor = 0.85;
   private fuelRatio = 0.7;
+  private effectiveAirflowPct = 40;
+  private airflowBand: AirflowBand = 'moderate';
+  private draftOpeningPct = 100;
+  private ductPulse = 0;
 
   constructor(x = 92, y = 222, width = 266, height = 374) {
     this.x = x;
@@ -74,6 +83,11 @@ export class Furnace implements GameObject {
       this.thermalState = thermalVisual.operatingState;
       this.isLit = thermalVisual.isLit;
       this.fuelRatio = clamp(thermalVisual.fuelRatio, 0, 1);
+      this.effectiveAirflowPct = clamp(thermalVisual.effectiveAirflowPct ?? 40, 0, 100);
+      this.airflowBand = thermalVisual.airflowBand ?? 'moderate';
+      this.draftOpeningPct = clamp(thermalVisual.draftOpeningPct ?? 100, 0, 100);
+      this.ductPulse = clamp(thermalVisual.ductPulse ?? 0, 0, 1);
+
       const norm = clamp(
         (thermalVisual.temperatureC - thermalVisual.ambientTemperatureC) / 975,
         0,
@@ -86,8 +100,12 @@ export class Furnace implements GameObject {
         return;
       }
 
+      const airflowGlowScale = this.isLit
+        ? clamp(0.72 + (this.effectiveAirflowPct / 100) * 0.45, 0.68, 1.18)
+        : 1.0;
+
       const baseGlow = this.isLit
-        ? clamp(0.24 + norm * 0.82, 0.22, 1.24)
+        ? clamp((0.24 + norm * 0.82) * airflowGlowScale, 0.2, 1.32)
         : clamp(0.04 + norm * 0.68, 0.04, 0.75);
 
       if (reducedMotion) {
@@ -95,11 +113,20 @@ export class Furnace implements GameObject {
         return;
       }
 
-      const flickerScale = this.isLit ? 0.08 + norm * 0.05 : norm * 0.04;
+      const flickerScale = this.isLit
+        ? (0.07 + norm * 0.045) * (0.8 + (this.effectiveAirflowPct / 100) * 0.55)
+        : norm * 0.04;
       const waveA = Math.sin(this.pulsePhase * 2.2) * flickerScale * 0.55;
       const waveB = Math.sin(this.pulsePhase * 5.7 + 1.1) * flickerScale * 0.32;
       const waveC = Math.sin(this.pulsePhase * 9.3 + 0.4) * flickerScale * 0.18;
-      this.glowIntensity = Math.max(0.04, baseGlow + waveA + waveB + waveC + this.flareBoost * (this.isLit ? 0.65 : 0.2));
+      this.glowIntensity = Math.max(
+        0.04,
+        baseGlow +
+          waveA +
+          waveB +
+          waveC +
+          (this.flareBoost + this.ductPulse * 0.25) * (this.isLit ? 0.65 : 0.2),
+      );
       return;
     }
 
@@ -108,6 +135,10 @@ export class Furnace implements GameObject {
     this.isLit = true;
     this.heatFactor = 0.85;
     this.fuelRatio = 0.7;
+    this.effectiveAirflowPct = 40;
+    this.airflowBand = 'moderate';
+    this.draftOpeningPct = 100;
+    this.ductPulse = 0;
 
     if (reducedMotion) {
       this.glowIntensity = 0.86 + this.flareBoost * 0.5;
@@ -325,8 +356,18 @@ export class Furnace implements GameObject {
     ctx.fillRect(x + width - 34, bodyY + 54, 24, 56);
     ctx.fillStyle = FORGE_PALETTE.copper;
     ctx.fillRect(x + width - 10, bodyY + 72, 16, 20);
+    // Movable draft shutter plate height tracks draftOpeningPct
+    const shutterClosedOffset = Math.round((1 - this.draftOpeningPct / 100) * 14);
     ctx.fillStyle = FORGE_PALETTE.bronze;
-    ctx.fillRect(x + width - 26, bodyY + 64, 8, 36);
+    ctx.fillRect(x + width - 26, bodyY + 64 + shutterClosedOffset, 8, 36 - shutterClosedOffset);
+
+    if (this.isLit && this.ductPulse > 0.04 && this.draftOpeningPct > 4) {
+      ctx.fillStyle = hexToRgba(
+        this.airflowBand === 'excessive' ? '#FB923C' : FORGE_PALETTE.glowingAmber,
+        this.ductPulse * 0.42,
+      );
+      ctx.fillRect(x + width - 12, bodyY + 75, 16, 14);
+    }
 
     ctx.restore();
   }
@@ -338,41 +379,49 @@ export class Furnace implements GameObject {
     archW: number,
   ): void {
     const t = this.reducedMotion ? 0.5 : this.pulsePhase;
-    const heatScale = clamp(0.32 + this.heatFactor * 0.82, 0.32, 1.28);
-    const tongues = this.heatFactor < 0.18 ? 3 : 5;
+    const airflowScale = clamp(0.62 + (this.effectiveAirflowPct / 100) * 0.85, 0.58, 1.48);
+    const heatScale = clamp((0.32 + this.heatFactor * 0.78) * airflowScale, 0.28, 1.45);
+    const isExcessiveAir = this.airflowBand === 'excessive';
+    const isInsufficientAir = this.airflowBand === 'insufficient';
+    const tongues = isInsufficientAir && this.heatFactor < 0.25 ? 3 : 5;
     const isOverheating = this.thermalState === 'overheating';
+    const swaySpeedBoost = 1 + (this.effectiveAirflowPct / 100) * 0.65;
 
     for (let i = 0; i < tongues; i++) {
       const spread = (i - (tongues - 1) * 0.5) * (archW * 0.14);
       const sway = this.reducedMotion
         ? 0
-        : Math.sin(t * (3.2 + i * 0.65) + i * 1.4) * (5 + this.heatFactor * 5);
+        : Math.sin(t * (3.2 + i * 0.65) * swaySpeedBoost + i * 1.4) *
+          (4 + this.heatFactor * 4 + (this.effectiveAirflowPct / 100) * 4);
       const heightBoost = this.reducedMotion
         ? 0
-        : Math.cos(t * (4.1 + i * 0.5) + i) * (5 + this.heatFactor * 7);
+        : Math.cos(t * (4.1 + i * 0.5) * swaySpeedBoost + i) *
+          (4 + this.heatFactor * 6 + this.ductPulse * 8);
       const flameH =
-        (46 + (i === 2 ? 18 : (i % 2) * 10) + heightBoost) *
+        (44 + (i === 2 ? 18 : (i % 2) * 10) + heightBoost) *
         heatScale *
-        (0.92 + this.flareBoost * 0.45);
-      const flameW = (13 + (i === 2 ? 7 : 0)) * clamp(0.7 + this.heatFactor * 0.35, 0.7, 1.15);
+        (0.92 + this.flareBoost * 0.45 + this.ductPulse * 0.18);
+      const flameW =
+        (13 + (i === 2 ? 7 : 0)) *
+        clamp(0.7 + this.heatFactor * 0.3 + (this.effectiveAirflowPct / 100) * 0.14, 0.65, 1.22);
 
       const fx = centerX + spread;
       const tipX = fx + sway;
       const tipY = baseY - flameH;
 
       const flameGrad = ctx.createLinearGradient(fx, baseY, tipX, tipY);
-      if (this.heatFactor < 0.22) {
-        flameGrad.addColorStop(0, 'rgba(255, 195, 110, 0.85)');
-        flameGrad.addColorStop(0.5, 'rgba(234, 112, 24, 0.72)');
-        flameGrad.addColorStop(1, 'rgba(180, 58, 12, 0)');
-      } else if (isOverheating) {
-        flameGrad.addColorStop(0, 'rgba(255, 250, 224, 0.98)');
-        flameGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.9)');
-        flameGrad.addColorStop(0.8, 'rgba(239, 68, 68, 0.55)');
+      if (isInsufficientAir && !isOverheating) {
+        flameGrad.addColorStop(0, 'rgba(245, 158, 82, 0.78)');
+        flameGrad.addColorStop(0.5, 'rgba(194, 78, 22, 0.62)');
+        flameGrad.addColorStop(1, 'rgba(120, 38, 12, 0)');
+      } else if (isOverheating || isExcessiveAir) {
+        flameGrad.addColorStop(0, 'rgba(255, 252, 232, 0.98)');
+        flameGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.92)');
+        flameGrad.addColorStop(0.8, 'rgba(239, 68, 68, 0.58)');
         flameGrad.addColorStop(1, 'rgba(185, 28, 28, 0)');
       } else {
-        flameGrad.addColorStop(0, 'rgba(255, 236, 185, 0.92)');
-        flameGrad.addColorStop(0.45, 'rgba(245, 158, 11, 0.8)');
+        flameGrad.addColorStop(0, 'rgba(255, 236, 185, 0.94)');
+        flameGrad.addColorStop(0.45, 'rgba(245, 158, 11, 0.82)');
         flameGrad.addColorStop(1, 'rgba(217, 91, 22, 0)');
       }
 

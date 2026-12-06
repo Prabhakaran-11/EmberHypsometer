@@ -140,12 +140,26 @@ export class PlayerController {
     this.animations.triggerInteract();
   }
 
-  private isUiTextElementFocused(): boolean {
+  private isUiTextInputFocused(): boolean {
     if (typeof document === 'undefined' || !document.activeElement) {
       return false;
     }
-    const tag = document.activeElement.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    const el = document.activeElement;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+      return true;
+    }
+    if (el.tagName === 'INPUT') {
+      return (el as HTMLInputElement).type !== 'range';
+    }
+    return false;
+  }
+
+  private isRangeInputFocused(): boolean {
+    if (typeof document === 'undefined' || !document.activeElement) {
+      return false;
+    }
+    const el = document.activeElement;
+    return el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range';
   }
 
   private isButtonFocused(): boolean {
@@ -161,10 +175,11 @@ export class PlayerController {
     reducedMotion: boolean,
     selectedStationId: string | null = null,
   ): PlayerStepEvents {
-    const blockControls = this.isUiTextElementFocused();
+    const blockTextControls = this.isUiTextInputFocused();
+    const blockDirectionalControls = blockTextControls || this.isRangeInputFocused();
 
     let moveDir = 0;
-    if (!blockControls) {
+    if (!blockDirectionalControls) {
       const moveLeft = input.isKeyDown('KeyA') || input.isKeyDown('ArrowLeft');
       const moveRight = input.isKeyDown('KeyD') || input.isKeyDown('ArrowRight');
       if (moveLeft && !moveRight) moveDir = -1;
@@ -190,7 +205,7 @@ export class PlayerController {
 
     let jumped = false;
     if (
-      !blockControls &&
+      !blockDirectionalControls &&
       this.entity.grounded &&
       (input.wasKeyJustPressed('KeyW') || input.wasKeyJustPressed('ArrowUp'))
     ) {
@@ -249,13 +264,13 @@ export class PlayerController {
     this.prevEligibleCount = eligibleIds.length;
 
     let cycledNearby: Interactable | null = null;
-    if (!blockControls && input.wasKeyJustPressed('KeyQ') && eligibleIds.length > 1) {
+    if (!blockTextControls && input.wasKeyJustPressed('KeyQ') && eligibleIds.length > 1) {
       cycledNearby = this.interactionManager.cycleNearbyTarget();
     }
 
     // One physical interaction per key press (held keys ignored by InputManager)
     let inspectResult: InteractionAttemptResult | null = null;
-    if (!blockControls && input.wasKeyJustPressed('KeyE')) {
+    if (!blockTextControls && input.wasKeyJustPressed('KeyE')) {
       inspectResult = this.interactionManager.attemptInspectNearby();
       if (inspectResult.outcome === 'inspected') {
         this.animations.triggerInspect();
@@ -263,7 +278,7 @@ export class PlayerController {
     }
 
     let activateResult: InteractionAttemptResult | null = null;
-    if (!blockControls && !this.isButtonFocused() && input.wasKeyJustPressed('Space')) {
+    if (!blockTextControls && !this.isButtonFocused() && input.wasKeyJustPressed('Space')) {
       activateResult = this.interactionManager.attemptActivateMechanism(selectedStationId);
       if (activateResult.outcome !== 'none') {
         this.animations.triggerInteract();

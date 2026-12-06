@@ -156,10 +156,33 @@ export class FurnaceController {
     return { ok: true };
   }
 
-  public step(dt: number): FurnaceStepEvents {
+  public getCurrentFuelRatePerSec(fuelConsumptionMultiplier = 1): number {
+    if (!this.isLit || this.fuelSystem.isFurnaceEmpty()) {
+      return 0;
+    }
+    const burnBase = this.ignitingRemaining > 0 ? 0.6 : 1.0;
+    const mult = Number.isFinite(fuelConsumptionMultiplier)
+      ? clamp(fuelConsumptionMultiplier, 0.1, 3.0)
+      : 1.0;
+    return this.config.fuelBurnRatePerSec * burnBase * mult;
+  }
+
+  public step(
+    dt: number,
+    options?: {
+      combustionEfficiency?: number;
+      fuelConsumptionMultiplier?: number;
+      flueCoolingMultiplier?: number;
+    },
+  ): FurnaceStepEvents {
     const safeDt = Math.max(0, dt);
     const prevState = this.operatingState;
     const wasOverheating = prevState === 'overheating';
+    const fuelMult =
+      options?.fuelConsumptionMultiplier !== undefined &&
+      Number.isFinite(options.fuelConsumptionMultiplier)
+        ? clamp(options.fuelConsumptionMultiplier, 0.1, 3.0)
+        : 1.0;
 
     let fuelDepletedNow = false;
     if (this.isLit) {
@@ -167,7 +190,7 @@ export class FurnaceController {
         this.ignitingRemaining = Math.max(0, this.ignitingRemaining - safeDt);
       }
 
-      const burnMultiplier = this.ignitingRemaining > 0 ? 0.6 : 1.0;
+      const burnMultiplier = (this.ignitingRemaining > 0 ? 0.6 : 1.0) * fuelMult;
       const consumeRes = this.fuelSystem.consumeFuel(safeDt, burnMultiplier);
       if (consumeRes.depletedNow || this.fuelSystem.isFurnaceEmpty()) {
         this.isLit = false;
@@ -186,6 +209,8 @@ export class FurnaceController {
       isBurning: this.isLit,
       isIgniting: this.ignitingRemaining > 0,
       fuelRatio: this.fuelSystem.getFurnaceFuelRatio(),
+      combustionEfficiency: options?.combustionEfficiency,
+      flueCoolingMultiplier: options?.flueCoolingMultiplier,
     });
 
     const nextState = this.resolveOperatingState(thermalOut.temperatureC, thermalOut.netRateCPerSec);

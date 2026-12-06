@@ -3,6 +3,7 @@ import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { getStationInteractionMeta } from '../interaction/InteractionManager';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
+import { BellowsControlPanel } from './BellowsControlPanel';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 
 interface ForgeOverlayProps {
@@ -18,11 +19,16 @@ interface ForgeOverlayProps {
   interactionMessage: string | null;
   heat: HeatSystemSnapshot;
   furnacePanelOpen: boolean;
+  bellowsPanelOpen: boolean;
+  reducedMotion: boolean;
   debugEnabled: boolean;
   muted: boolean;
   onSelectStation: (stationId: string | null) => void;
   onCycleNearby: () => void;
   onCloseFurnacePanel: () => void;
+  onCloseBellowsPanel: () => void;
+  onPumpBellows: () => void;
+  onSetDraftOpening: (nextPct: number) => void;
   onLoadCharcoal: () => void;
   onIgniteFurnace: () => void;
   onExtinguishFurnace: () => void;
@@ -49,11 +55,16 @@ export function ForgeOverlay({
   interactionMessage,
   heat,
   furnacePanelOpen,
+  bellowsPanelOpen,
+  reducedMotion,
   debugEnabled,
   muted,
   onSelectStation,
   onCycleNearby,
   onCloseFurnacePanel,
+  onCloseBellowsPanel,
+  onPumpBellows,
+  onSetDraftOpening,
   onLoadCharcoal,
   onIgniteFurnace,
   onExtinguishFurnace,
@@ -76,6 +87,7 @@ export function ForgeOverlay({
 
   const isSelectedInRange = Boolean(selectedStationId && nearbyStationIds.includes(selectedStationId));
   const isHearthInRange = nearbyStationIds.includes('cinder-hearth');
+  const isBellowsInRange = nearbyStationIds.includes('bellows-assembly');
 
   const heatPercent = Math.max(
     0,
@@ -103,6 +115,29 @@ export function ForgeOverlay({
     0,
     Math.min(100, (heat.targetHoldSeconds / Math.max(1, heat.targetHoldDurationSeconds)) * 100),
   );
+  const optimalAirHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (heat.optimalAirflowHoldSeconds / Math.max(1, heat.optimalAirflowHoldDurationSeconds)) * 100,
+    ),
+  );
+  const equilibriumHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (heat.equilibriumHoldSeconds / Math.max(1, heat.equilibriumHoldDurationSeconds)) * 100,
+    ),
+  );
+
+  const airflowToneClass =
+    heat.airflowBand === 'excessive'
+      ? 'text-red-400'
+      : heat.airflowBand === 'optimal'
+        ? 'text-amber-300'
+        : heat.airflowBand === 'insufficient'
+          ? 'text-orange-400'
+          : 'text-stone-200';
 
   const statusToneClass =
     heat.operatingState === 'overheating'
@@ -146,6 +181,9 @@ export function ForgeOverlay({
     }
     if (stationId === 'cinder-hearth') {
       return `Hearth: ${Math.round(heat.temperatureC)}°C (${heat.operatingStateLabel}) · Hopper: ${heat.furnaceFuel.toFixed(1)}/${heat.furnaceFuelCapacity}${inRange ? ' · Press E for Furnace Controls' : ' · Approach hearth to operate'}`;
+    }
+    if (stationId === 'bellows-assembly') {
+      return `Airflow: ${Math.round(heat.effectiveAirflowPct)}% (${heat.airflowBandLabel}) · Draft: ${heat.draftOpeningPct}% · Combustion: ${heat.combustionEfficiency.toFixed(2)}×${inRange ? ' · Press E to Operate Bellows (Space to Pump)' : ' · Jump onto Charcoal Storage to operate'}`;
     }
     return null;
   };
@@ -238,13 +276,43 @@ export function ForgeOverlay({
             <span aria-hidden="true" className="text-stone-700 hidden sm:inline">|</span>
 
             {/* Player Inventory & Storage Supply */}
-            <div className="flex items-center gap-2.5 font-mono-tabular">
+            <div className="flex items-center gap-2 font-mono-tabular">
               <span className="text-stone-300">
                 Carry <strong className="text-amber-200">{heat.playerCharcoal}</strong>/{heat.playerCharcoalCapacity}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-300">
                 Storage <strong className="text-stone-100">{heat.storageCharcoal}</strong>/{heat.storageCharcoalCapacity}
+              </span>
+            </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden lg:inline">|</span>
+
+            {/* Airflow, Combustion Efficiency & Fuel Burn Rate */}
+            <div
+              className="flex items-center gap-2 font-mono-tabular"
+              title="Effective Furnace Airflow = Bellows Output × Draft Vent %. Hold 60–80% Optimal airflow for peak combustion efficiency per charcoal."
+            >
+              <span className="text-stone-400">Air</span>
+              <strong className={airflowToneClass}>
+                {Math.round(heat.effectiveAirflowPct)}%
+              </strong>
+              <span className={`font-sans text-[11px] font-medium ${airflowToneClass}`}>
+                {heat.airflowBandLabel}
+              </span>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span
+                className="text-stone-200"
+                title="Combustion Efficiency multiplier applied to hearth heat generation."
+              >
+                {heat.combustionEfficiency.toFixed(2)}×
+              </span>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span
+                className="text-stone-300"
+                title="Current furnace charcoal burn rate (units per second)."
+              >
+                {heat.fuelConsumptionRatePerSec.toFixed(2)} u/s
               </span>
             </div>
           </div>
@@ -321,6 +389,34 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
+            {!heat.tutorialCompleted && heat.objectiveIndex === 11 && (
+              <>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="font-mono-tabular text-amber-300 font-semibold">
+                  Optimal {heat.optimalAirflowHoldSeconds.toFixed(1)}/{heat.optimalAirflowHoldDurationSeconds.toFixed(1)}s
+                </span>
+                <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                  <span
+                    className="block h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${optimalAirHoldPercent}%` }}
+                  />
+                </span>
+              </>
+            )}
+            {!heat.tutorialCompleted && heat.objectiveIndex === 12 && (
+              <>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="font-mono-tabular text-amber-300 font-semibold">
+                  Equilibrium {heat.equilibriumHoldSeconds.toFixed(1)}/{heat.equilibriumHoldDurationSeconds.toFixed(1)}s
+                </span>
+                <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                  <span
+                    className="block h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${equilibriumHoldPercent}%` }}
+                  />
+                </span>
+              </>
+            )}
             <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
           </div>
 
@@ -358,6 +454,19 @@ export function ForgeOverlay({
           onIgniteFurnace={onIgniteFurnace}
           onExtinguishFurnace={onExtinguishFurnace}
           onClose={onCloseFurnacePanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
+      {/* Bellows Control Panel (opened by pressing E near Bellows Assembly) */}
+      {bellowsPanelOpen && !isPaused && !showLevelIntro && (
+        <BellowsControlPanel
+          heat={heat}
+          isInRange={isBellowsInRange}
+          reducedMotion={reducedMotion}
+          onPumpBellows={onPumpBellows}
+          onSetDraftOpening={onSetDraftOpening}
+          onClose={onCloseBellowsPanel}
           onButtonHover={onButtonHover}
         />
       )}
@@ -424,7 +533,11 @@ export function ForgeOverlay({
                     ? 'Press E to Collect Charcoal (+5)'
                     : nearbyStation.id === 'cinder-hearth'
                       ? 'Press E to Open Furnace Controls'
-                      : 'Press E to Inspect'}
+                      : nearbyStation.id === 'bellows-assembly'
+                        ? bellowsPanelOpen
+                          ? 'Press Space to Pump Bellows'
+                          : 'Press E to Operate Bellows'
+                        : 'Press E to Inspect'}
                 </span>
                 {nearbyStationIds.length > 1 && (
                   <>
@@ -443,19 +556,19 @@ export function ForgeOverlay({
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Cinder Hearth & Charcoal'}
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth & Bellows Airflow'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Collect charcoal at the storage bunker and fire the Cinder Hearth to 850°C'}
+                  : 'Fire the Cinder Hearth and regulate airflow (60–80%) with the Bellows Assembly'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Collect / Hearth Controls · Q Switch Nearby · Space Activate · Esc Close/Pause · F3 Debug
+            A/D or ←/→ Move · W/↑ Jump · E Collect / Controls · Q Switch Nearby · Space Pump / Activate · Esc Close/Pause · F3 Debug
           </p>
         </div>
 
@@ -538,7 +651,7 @@ export function ForgeOverlay({
                 {level.introTagline}
               </p>
               <p className="text-xs text-stone-400">
-                Gather charcoal at the storage bunker with E, load and ignite the Cinder Hearth, and stabilize 850°C for 10 seconds without overheating.
+                Gather charcoal at the storage bunker, ignite the Cinder Hearth, and regulate the overhead Bellows &amp; Draft Vent to stabilize 850–950°C under Optimal 60–80% airflow.
               </p>
             </div>
 

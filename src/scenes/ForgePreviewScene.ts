@@ -120,6 +120,14 @@ export class ForgePreviewScene implements BaseScene {
     this.interactionFeedbackPulse = 1;
   }
 
+  public triggerBellowsPumpVisual(): void {
+    this.bellows.triggerPumpPulse();
+    this.interactionFeedbackPulse = 1;
+    if (this.latestHeat === null || this.latestHeat.isLit || this.latestHeat.normalizedHeat > 0.05) {
+      this.triggerHearthFlare(this.density);
+    }
+  }
+
   public onEnter(): void {
     this.embers.clear();
     this.atmospheric.clear();
@@ -217,6 +225,17 @@ export class ForgePreviewScene implements BaseScene {
           heatSnapshot.furnaceFuelCapacity > 0
             ? heatSnapshot.furnaceFuel / heatSnapshot.furnaceFuelCapacity
             : 0,
+        effectiveAirflowPct: heatSnapshot.effectiveAirflowPct,
+        airflowBand: heatSnapshot.airflowBand,
+        draftOpeningPct: heatSnapshot.draftOpeningPct,
+        ductPulse: heatSnapshot.ductPulse,
+      });
+      this.bellows.update(dt, elapsed, reducedMotion, {
+        compressionRatio: heatSnapshot.bellowsCompressionRatio,
+        phase: heatSnapshot.bellowsPhase,
+        effectiveAirflowPct: heatSnapshot.effectiveAirflowPct,
+        draftOpeningPct: heatSnapshot.draftOpeningPct,
+        ductPulse: heatSnapshot.ductPulse,
       });
       this.charcoalStorage.setFillRatio(
         heatSnapshot.storageCharcoalCapacity > 0
@@ -225,8 +244,8 @@ export class ForgePreviewScene implements BaseScene {
       );
     } else {
       this.furnace.update(dt, elapsed, reducedMotion);
+      this.bellows.update(dt, elapsed, reducedMotion);
     }
-    this.bellows.update(dt, elapsed, reducedMotion);
     this.charcoalStorage.update(dt, elapsed);
     this.pipeAssembly.update(dt, elapsed, reducedMotion);
     this.workbench.update(dt, elapsed, reducedMotion);
@@ -329,11 +348,16 @@ export class ForgePreviewScene implements BaseScene {
     const heatNorm = heatSnapshot ? heatSnapshot.normalizedHeat : 0.7;
     const isLit = heatSnapshot ? heatSnapshot.isLit : true;
     const opState = heatSnapshot ? heatSnapshot.operatingState : 'stable';
+    const effAir = heatSnapshot ? heatSnapshot.effectiveAirflowPct : 40;
+    const airBand = heatSnapshot ? heatSnapshot.airflowBand : 'moderate';
+    const airRatio = effAir / 100;
 
     if (isLit || heatNorm > 0.08) {
-      const emberBase = isLit
-        ? Math.max(0.065, 0.24 - heatNorm * 0.17)
-        : Math.max(0.22, 0.7 - heatNorm * 0.42);
+      const airEmberFactor = isLit ? Math.max(0.58, 1.45 - airRatio * 0.78) : 1.0;
+      const emberBase =
+        (isLit
+          ? Math.max(0.06, 0.24 - heatNorm * 0.16)
+          : Math.max(0.22, 0.7 - heatNorm * 0.42)) * airEmberFactor;
       const emberInterval = emberBase * densityScale;
       this.spawnTimer += dt;
       while (this.spawnTimer >= emberInterval) {
@@ -342,16 +366,25 @@ export class ForgePreviewScene implements BaseScene {
         this.embers.spawn(
           origin.x + randomRange(-42, 46),
           origin.y + randomRange(-12, 10),
-          0.55 + heatNorm * 0.75,
+          0.5 + heatNorm * 0.6 + airRatio * 0.4,
         );
       }
     } else {
       this.spawnTimer = 0;
     }
 
-    if ((isLit && heatNorm > 0.14) || opState === 'overheating') {
+    if ((isLit && (heatNorm > 0.14 || effAir >= 45)) || opState === 'overheating') {
+      const airSparkFactor =
+        airBand === 'excessive'
+          ? 0.56
+          : airBand === 'optimal'
+            ? 0.8
+            : airBand === 'insufficient'
+              ? 2.2
+              : 1.0;
       const sparkBase =
-        opState === 'overheating' ? 0.14 : Math.max(0.2, 0.68 - heatNorm * 0.45);
+        (opState === 'overheating' ? 0.14 : Math.max(0.18, 0.66 - heatNorm * 0.42)) *
+        airSparkFactor;
       const sparkInterval = sparkBase * densityScale;
       this.sparkTimer += dt;
       while (this.sparkTimer >= sparkInterval) {
@@ -360,7 +393,7 @@ export class ForgePreviewScene implements BaseScene {
         this.atmospheric.spawnSpark(
           origin.x + randomRange(-30, 30),
           origin.y + 4,
-          0.6 + heatNorm * 0.6,
+          0.55 + heatNorm * 0.45 + airRatio * 0.45,
         );
       }
     } else {
@@ -383,11 +416,15 @@ export class ForgePreviewScene implements BaseScene {
 
     if (isLit || opState === 'cooling' || opState === 'fuel_depleted') {
       const smokeBase =
-        opState === 'overheating'
+        opState === 'overheating' || airBand === 'excessive'
           ? 0.2
-          : isLit
-            ? Math.max(0.32, 0.64 - heatNorm * 0.3)
-            : 0.52;
+          : isLit && airBand === 'insufficient'
+            ? 0.23
+            : isLit && airBand === 'optimal'
+              ? 0.54
+              : isLit
+                ? Math.max(0.32, 0.64 - heatNorm * 0.3)
+                : 0.52;
       const smokeInterval = smokeBase * densityScale;
       this.smokeTimer += dt;
       while (this.smokeTimer >= smokeInterval) {
@@ -483,7 +520,9 @@ export class ForgePreviewScene implements BaseScene {
           : isOperational
             ? selectedStation.id === 'charcoal-storage'
               ? ` · [E] Collect (${this.latestHeat?.storageCharcoal ?? 0} left)`
-              : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+              : selectedStation.id === 'bellows-assembly'
+                ? ` · [E] Operate Bellows (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
+                : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
             : ' · [Space] Test'
         : ' · Remote Inspection';
 
@@ -507,7 +546,9 @@ export class ForgePreviewScene implements BaseScene {
         const actionTag = isOperational
           ? nearbyPlacement.id === 'charcoal-storage'
             ? ` · [E] Collect (${this.latestHeat?.storageCharcoal ?? 0} left)`
-            : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+            : nearbyPlacement.id === 'bellows-assembly'
+              ? ` · [E] Operate Bellows (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
+              : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
           : ' · [E] Inspect';
         this.renderStationHighlight(
           ctx,

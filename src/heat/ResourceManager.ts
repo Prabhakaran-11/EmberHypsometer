@@ -1,3 +1,6 @@
+import { AirflowSystemConfig, DEFAULT_AIRFLOW_CONFIG } from './AirflowConfiguration';
+import { BellowsCyclePhase } from './AirflowState';
+import { AirflowSystem } from './AirflowSystem';
 import { CharcoalInventory } from './CharcoalInventory';
 import { FuelSystem, FuelTransferOutcome } from './FuelSystem';
 import { FurnaceActionResult, FurnaceController } from './FurnaceController';
@@ -16,8 +19,12 @@ export class ResourceManager {
   public readonly fuelSystem: FuelSystem;
   public readonly thermal: ThermalSimulation;
   public readonly furnace: FurnaceController;
+  public readonly airflow: AirflowSystem;
 
-  constructor(config: HeatSystemConfig = DEFAULT_HEAT_CONFIG) {
+  constructor(
+    config: HeatSystemConfig = DEFAULT_HEAT_CONFIG,
+    airflowConfig: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG,
+  ) {
     this.config = config;
     this.inventory = new CharcoalInventory(
       config.playerInventoryCapacity,
@@ -26,6 +33,7 @@ export class ResourceManager {
     this.fuelSystem = new FuelSystem(config);
     this.thermal = new ThermalSimulation(config);
     this.furnace = new FurnaceController(this.fuelSystem, this.thermal, config);
+    this.airflow = new AirflowSystem(airflowConfig);
   }
 
   public collectCharcoal(): CollectionActionOutcome {
@@ -68,6 +76,7 @@ export class ResourceManager {
     this.fuelSystem.reset();
     this.thermal.reset();
     this.furnace.reset();
+    this.airflow.reset();
   }
 
   public restore(params: {
@@ -77,6 +86,15 @@ export class ResourceManager {
     furnaceTemperatureC: number;
     isLit: boolean;
     operatingState: FurnaceOperatingState;
+    airflowState?: {
+      generatedAirflowPct: number;
+      draftOpeningPct: number;
+      normalizedPressure: number;
+      bellowsPhase: BellowsCyclePhase;
+      pumpCooldownRemaining: number;
+      pumpCount: number;
+      draftAdjusted?: boolean;
+    };
   }): void {
     this.inventory.restore(params.playerCharcoal);
     this.fuelSystem.restore(params.storageCharcoal, params.furnaceFuel);
@@ -85,5 +103,10 @@ export class ResourceManager {
       params.operatingState,
       params.furnaceTemperatureC,
     );
+    if (params.airflowState) {
+      this.airflow.restore(params.airflowState);
+    } else {
+      this.airflow.reset();
+    }
   }
 }

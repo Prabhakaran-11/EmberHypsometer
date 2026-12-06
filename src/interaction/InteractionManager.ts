@@ -52,21 +52,21 @@ const STATION_METADATA: Record<
     archetype: 'charcoal_draft',
   },
   'bellows-assembly': {
-    purpose: 'Pumps pressurized airflow through the tuyere to regulate hearth draft.',
-    availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 6 — manual bellows pumping arrives in later phases.',
+    purpose: 'Pumps pressurized airflow through the tuyere to regulate hearth draft and combustion.',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to open Bellows Controls (Space to pump air).',
     archetype: 'control_lever',
   },
   'barometric-tubes': {
     purpose: 'Displays boiling vapor equilibrium across sealed barometric glass columns.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 6 — vapor equilibrium physics arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 7 — vapor equilibrium physics arrive in later phases.',
     archetype: 'mechanical_valve',
   },
   'pressure-gauge': {
     purpose: 'Indicates manifold steam pressure along the overhead copper conduit.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 6 — live pressure telemetry arrives in later phases.',
+    availabilityNote: 'Unavailable in Phase 7 — live pressure telemetry arrives in later phases.',
     archetype: 'calibration_node',
   },
   'hypsometer-instrument': {
@@ -78,7 +78,7 @@ const STATION_METADATA: Record<
   'blacksmith-workbench': {
     purpose: 'Provides heavy oak tooling surface for anvil work and brass instrument setup.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 6 — tool crafting & adjustments arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 7 — tool crafting & adjustments arrive in later phases.',
     archetype: 'station',
   },
   'coupled-gear-mechanism': {
@@ -110,9 +110,9 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
         x: station.x - 28,
         y: station.y - 20,
         width: station.width + 54,
-        height: station.height + 96,
+        height: station.height + 104,
       },
-      maxDistance: 72,
+      maxDistance: 76,
       anchor: { x: station.x + station.width * 0.5, y: station.y + station.height * 0.58 },
     };
   }

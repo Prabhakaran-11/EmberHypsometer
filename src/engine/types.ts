@@ -32,6 +32,7 @@ export interface EngineSnapshot {
   playerPosition: SavedPlayerState;
   heat: HeatSystemSnapshot;
   furnacePanelOpen: boolean;
+  bellowsPanelOpen: boolean;
   debugEnabled: boolean;
   fps: number;
   hasSaveData: boolean;

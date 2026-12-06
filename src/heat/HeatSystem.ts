@@ -1,5 +1,16 @@
 import { clamp } from '../utils/math';
 import {
+  AirflowBand,
+  AirflowSystemConfig,
+  DEFAULT_AIRFLOW_CONFIG,
+  getAirflowBandLabel,
+} from './AirflowConfiguration';
+import {
+  BellowsCyclePhase,
+  getBellowsPhaseLabel,
+  ReadOnlyAirflowTelemetry,
+} from './AirflowState';
+import {
   BarometricHeatTransferTarget,
   FurnaceOperatingState,
   getFurnaceStateLabel,
@@ -20,7 +31,13 @@ export type TutorialObjectiveId =
   | 'load-charcoal'
   | 'ignite-furnace'
   | 'reach-target-temperature'
-  | 'maintain-target-temperature';
+  | 'maintain-target-temperature'
+  | 'approach-bellows-assembly'
+  | 'operate-bellows'
+  | 'reach-optimal-airflow'
+  | 'adjust-draft-vent'
+  | 'maintain-optimal-airflow'
+  | 'maintain-optimal-hearth-equilibrium';
 
 export interface TutorialObjectiveSpec {
   readonly id: TutorialObjectiveId;
@@ -72,6 +89,42 @@ export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'Maintain 850°C for 10 seconds',
     hint: 'Keep hearth temperature at or above 850°C for 10.0 seconds.',
   },
+  {
+    id: 'approach-bellows-assembly',
+    order: 8,
+    title: 'Approach the Bellows Assembly',
+    hint: 'Jump onto the Charcoal Storage bunker beneath the overhead bellows.',
+  },
+  {
+    id: 'operate-bellows',
+    order: 9,
+    title: 'Operate the bellows',
+    hint: 'Press E to open Bellows Controls, then Space (or Pump) to pump air.',
+  },
+  {
+    id: 'reach-optimal-airflow',
+    order: 10,
+    title: 'Increase effective airflow to Optimal (60–80%)',
+    hint: 'Pump steadily until effective furnace airflow reaches 60–80%.',
+  },
+  {
+    id: 'adjust-draft-vent',
+    order: 11,
+    title: 'Adjust the furnace draft vent',
+    hint: 'Use the Draft Vent control in Bellows Controls to regulate airflow.',
+  },
+  {
+    id: 'maintain-optimal-airflow',
+    order: 12,
+    title: 'Maintain 60–80% airflow for 10 seconds',
+    hint: 'Pump periodically to hold effective airflow between 60% and 80%.',
+  },
+  {
+    id: 'maintain-optimal-hearth-equilibrium',
+    order: 13,
+    title: 'Hold 850–950°C with Optimal airflow for 15 seconds',
+    hint: 'Keep hearth between 850–950°C while maintaining 60–80% effective airflow.',
+  },
 ];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
@@ -102,18 +155,47 @@ export interface HeatSystemSnapshot {
   storageCharcoalCapacity: number;
   thermalEfficiency: number;
   netHeatRateCPerSec: number;
+  fuelConsumptionRatePerSec: number;
+
+  // Phase 7 Airflow & Bellows Telemetry
+  generatedAirflowPct: number;
+  draftOpeningPct: number;
+  effectiveAirflowPct: number;
+  airflowBand: AirflowBand;
+  airflowBandLabel: string;
+  normalizedAirPressure: number;
+  combustionEfficiency: number;
+  fuelConsumptionMultiplier: number;
+  charcoalEfficiencyIndex: number;
+  bellowsPhase: BellowsCyclePhase;
+  bellowsPhaseLabel: string;
+  bellowsCompressionRatio: number;
+  pumpCooldownRemaining: number;
+  pumpCooldownDuration: number;
+  canPumpBellows: boolean;
+  pumpCount: number;
+  ductPulse: number;
+
+  // Furnace button guards
   canLoadCharcoal: boolean;
   loadDisabledReason: string | null;
   canIgnite: boolean;
   igniteDisabledReason: string | null;
   canExtinguish: boolean;
   extinguishDisabledReason: string | null;
+
+  // Tutorial progression
   objectiveIndex: number;
   totalObjectives: number;
+  currentObjectiveId: TutorialObjectiveId;
   currentObjectiveTitle: string;
   currentObjectiveHint: string;
   targetHoldSeconds: number;
   targetHoldDurationSeconds: number;
+  optimalAirflowHoldSeconds: number;
+  optimalAirflowHoldDurationSeconds: number;
+  equilibriumHoldSeconds: number;
+  equilibriumHoldDurationSeconds: number;
   tutorialCompleted: boolean;
   completedObjectiveIds: string[];
   activeWarning: HeatNotification | null;
@@ -122,6 +204,8 @@ export interface HeatSystemSnapshot {
 export interface HeatStepEvents {
   fuelDepletedNow: boolean;
   enteredOverheating: boolean;
+  enteredExcessiveAirflow: boolean;
+  enteredExpanding: boolean;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
   warning: HeatNotification | null;
@@ -129,12 +213,17 @@ export interface HeatStepEvents {
 
 export class HeatSystem {
   public readonly config: HeatSystemConfig;
+  public readonly airflowConfig: AirflowSystemConfig;
   public readonly resources: ResourceManager;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
   private targetHoldSeconds = 0;
+  private optimalAirflowHoldSeconds = 0;
+  private equilibriumHoldSeconds = 0;
+  private bellowsOperated = false;
   private tutorialCompleted = false;
+
   private belowTargetWarned = false;
   private reachedTargetWarned = false;
   private activeWarning: HeatNotification | null = null;
@@ -142,9 +231,21 @@ export class HeatSystem {
   private lastWarningCode: string | null = null;
   private warningCooldown = 0;
 
-  constructor(config: HeatSystemConfig = DEFAULT_HEAT_CONFIG) {
+  // Threshold hysteresis flags to prevent repetitive warning spam
+  private closedDraftLatched = false;
+  private insufficientAirflowLatched = false;
+  private excessiveAirflowLatched = false;
+  private poorCombustionLatched = false;
+  private optimalAirflowLatched = false;
+  private stableEquilibriumLatched = false;
+
+  constructor(
+    config: HeatSystemConfig = DEFAULT_HEAT_CONFIG,
+    airflowConfig: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG,
+  ) {
     this.config = config;
-    this.resources = new ResourceManager(config);
+    this.airflowConfig = airflowConfig;
+    this.resources = new ResourceManager(config, airflowConfig);
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -154,6 +255,13 @@ export class HeatSystem {
     const loadCheck = this.resources.furnace.canLoadCharcoal(this.resources.inventory);
     const igniteCheck = this.resources.furnace.canIgnite();
     const extinguishCheck = this.resources.furnace.canExtinguish();
+    const airEval = this.resources.airflow.getEvaluation();
+    const bellowsPhase = this.resources.airflow.bellows.getPhase();
+    const pumpCooldown = this.resources.airflow.bellows.getCooldownRemaining();
+    const fuelRate = this.resources.furnace.getCurrentFuelRatePerSec(
+      airEval.fuelConsumptionMultiplier,
+    );
+
     const currentSpec =
       FOOTHILL_TUTORIAL_OBJECTIVES[
         Math.min(this.currentObjectiveIndex, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1)
@@ -179,22 +287,49 @@ export class HeatSystem {
       storageCharcoalCapacity: this.config.charcoalStorageCapacity,
       thermalEfficiency: this.resources.thermal.getThermalEfficiency(),
       netHeatRateCPerSec: Math.round(this.resources.thermal.getLastNetRateCPerSec() * 10) / 10,
+      fuelConsumptionRatePerSec: Math.round(fuelRate * 100) / 100,
+
+      generatedAirflowPct: Math.round(this.resources.airflow.getGeneratedAirflowPct() * 10) / 10,
+      draftOpeningPct: this.resources.airflow.getDraftOpeningPct(),
+      effectiveAirflowPct: Math.round(airEval.effectiveAirflowPct * 10) / 10,
+      airflowBand: airEval.band,
+      airflowBandLabel: getAirflowBandLabel(airEval.band),
+      normalizedAirPressure:
+        Math.round(this.resources.airflow.pressure.getNormalizedPressure() * 1000) / 1000,
+      combustionEfficiency: Math.round(airEval.combustionEfficiency * 100) / 100,
+      fuelConsumptionMultiplier: Math.round(airEval.fuelConsumptionMultiplier * 100) / 100,
+      charcoalEfficiencyIndex: Math.round(airEval.charcoalEfficiencyIndex * 100) / 100,
+      bellowsPhase,
+      bellowsPhaseLabel: getBellowsPhaseLabel(bellowsPhase),
+      bellowsCompressionRatio: this.resources.airflow.bellows.getCompressionRatio(),
+      pumpCooldownRemaining: Math.round(pumpCooldown * 100) / 100,
+      pumpCooldownDuration: this.airflowConfig.pumpCooldownSeconds,
+      canPumpBellows: this.resources.airflow.bellows.canPump().allowed,
+      pumpCount: this.resources.airflow.bellows.getPumpCount(),
+      ductPulse: this.resources.airflow.getDuctPulse(),
+
       canLoadCharcoal: loadCheck.allowed,
       loadDisabledReason: loadCheck.reason ?? null,
       canIgnite: igniteCheck.allowed,
       igniteDisabledReason: igniteCheck.reason ?? null,
       canExtinguish: extinguishCheck.allowed,
       extinguishDisabledReason: extinguishCheck.reason ?? null,
+
       objectiveIndex: this.currentObjectiveIndex,
       totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
+      currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'Tutorial Complete — Hearth Calibrated'
+        ? 'Tutorial Complete — Hearth & Airflow Calibrated'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? `Target ${this.config.targetTutorialTemperatureC}°C held for ${this.config.targetHoldDurationSeconds}s. Barometric calibration arrives in later phases.`
+        ? '850–950°C stabilized under Optimal 60–80% airflow. Barometric boiling arrives in later phases.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
+      optimalAirflowHoldSeconds: Math.round(this.optimalAirflowHoldSeconds * 10) / 10,
+      optimalAirflowHoldDurationSeconds: this.airflowConfig.optimalAirflowHoldSeconds,
+      equilibriumHoldSeconds: Math.round(this.equilibriumHoldSeconds * 10) / 10,
+      equilibriumHoldDurationSeconds: this.airflowConfig.equilibriumHoldSeconds,
       tutorialCompleted: this.tutorialCompleted,
       completedObjectiveIds: Array.from(this.completedObjectiveIds),
       activeWarning: this.activeWarning ? { ...this.activeWarning } : null,
@@ -222,9 +357,13 @@ export class HeatSystem {
     };
   }
 
+  public getReadOnlyAirflowTelemetry(): ReadOnlyAirflowTelemetry {
+    return this.resources.airflow.getReadOnlyTelemetry();
+  }
+
   /**
-   * Read-only thermal transfer estimation prepared for Phase 7+ barometric
-   * tube coupling (unused for water boiling in Phase 6).
+   * Read-only thermal transfer estimation prepared for Phase 8+ barometric
+   * tube coupling (unused for water boiling in Phase 7).
    */
   public computeBarometricHeatTransfer(
     manifoldConduitEfficiency = 0.72,
@@ -232,13 +371,16 @@ export class HeatSystem {
     const temp = this.resources.thermal.getTemperatureC();
     const deltaAboveAmbient = Math.max(0, temp - this.config.ambientTemperatureC);
     const eff = clamp(manifoldConduitEfficiency, 0, 1);
-    const receivedThermalWatts = deltaAboveAmbient * eff * this.resources.thermal.getThermalEfficiency();
+    const receivedThermalWatts =
+      deltaAboveAmbient * eff * this.resources.thermal.getThermalEfficiency();
     return {
       manifoldConduitEfficiency: eff,
       ambientLossC: deltaAboveAmbient * (1 - eff),
       receivedThermalWatts: Math.round(receivedThermalWatts * 10) / 10,
       equilibriumReady:
-        this.resources.furnace.isActive() && temp >= this.config.highHeatMaxC && !this.resources.furnace.isOverheating(),
+        this.resources.furnace.isActive() &&
+        temp >= this.config.highHeatMaxC &&
+        !this.resources.furnace.isOverheating(),
     };
   }
 
@@ -255,7 +397,7 @@ export class HeatSystem {
     this.activeWarning = note;
     this.warningTimer = duration;
     this.lastWarningCode = code;
-    this.warningCooldown = 2.0;
+    this.warningCooldown = 3.0;
     return note;
   }
 
@@ -349,6 +491,92 @@ export class HeatSystem {
     return { ok: true, message: 'Cinder Hearth extinguished — chamber cooling gradually.' };
   }
 
+  public markBellowsOperated(): void {
+    this.bellowsOperated = true;
+  }
+
+  public pumpBellows(): {
+    pumped: boolean;
+    effectiveAirflowPct: number;
+    cooldownRemaining: number;
+    message: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.bellowsOperated = true;
+    const res = this.resources.airflow.pump();
+    const evalNow = this.resources.airflow.getEvaluation();
+
+    if (!res.pumped) {
+      return {
+        pumped: false,
+        effectiveAirflowPct: Math.round(evalNow.effectiveAirflowPct * 10) / 10,
+        cooldownRemaining: Math.round(res.cooldownRemaining * 100) / 100,
+        message: `Bellows resetting — wait ${res.cooldownRemaining.toFixed(1)}s before next pump.`,
+        warning: null,
+        objectiveCompleted: null,
+      };
+    }
+
+    let warning: HeatNotification | null = null;
+    if (
+      evalNow.effectiveAirflowPct > this.airflowConfig.excessiveAirflowMinPct &&
+      !this.excessiveAirflowLatched
+    ) {
+      this.excessiveAirflowLatched = true;
+      warning = this.emitWarning(
+        'excessive_airflow',
+        'critical',
+        'Excessive airflow (>80%) — rapid charcoal consumption and overheating risk.',
+        4.6,
+      );
+    }
+
+    const obj = this.evaluateObjectives([]);
+    return {
+      pumped: true,
+      effectiveAirflowPct: Math.round(evalNow.effectiveAirflowPct * 10) / 10,
+      cooldownRemaining: res.cooldownRemaining,
+      message: `Bellows pumped — effective airflow ${Math.round(evalNow.effectiveAirflowPct)}% (${getAirflowBandLabel(evalNow.band)}).`,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public setDraftOpeningPct(nextPct: number): {
+    changed: boolean;
+    draftOpeningPct: number;
+    effectiveAirflowPct: number;
+    message: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.bellowsOperated = true;
+    const res = this.resources.airflow.setDraftOpeningPct(nextPct);
+    const evalNow = this.resources.airflow.getEvaluation();
+
+    let warning: HeatNotification | null = null;
+    if (res.changed && res.draftOpeningPct <= 5 && !this.closedDraftLatched) {
+      this.closedDraftLatched = true;
+      warning = this.emitWarning(
+        'closed_draft',
+        'warning',
+        'Draft vent closed — hearth oxygen cut off, combustion slowed.',
+        4.2,
+      );
+    }
+
+    const obj = this.evaluateObjectives([]);
+    return {
+      changed: res.changed,
+      draftOpeningPct: res.draftOpeningPct,
+      effectiveAirflowPct: Math.round(evalNow.effectiveAirflowPct * 10) / 10,
+      message: `Draft vent set to ${res.draftOpeningPct}% — effective airflow ${Math.round(evalNow.effectiveAirflowPct)}%.`,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
   public step(dt: number, nearbyStationIds: readonly string[]): HeatStepEvents {
     const safeDt = Math.max(0, dt);
 
@@ -362,10 +590,26 @@ export class HeatSystem {
       this.warningCooldown = Math.max(0, this.warningCooldown - safeDt);
     }
 
-    const furnaceEvents = this.resources.furnace.step(safeDt);
+    const prevAirEval = this.resources.airflow.getEvaluation();
+    const airStep = this.resources.airflow.step(safeDt);
+    const airEval = airStep.evaluation;
+
+    const furnaceEvents = this.resources.furnace.step(safeDt, {
+      combustionEfficiency: airEval.combustionEfficiency,
+      fuelConsumptionMultiplier: airEval.fuelConsumptionMultiplier,
+      flueCoolingMultiplier: airEval.flueCoolingMultiplier,
+    });
+
     const temp = this.resources.thermal.getTemperatureC();
+    const isLit = this.resources.furnace.isActive();
+    const effAir = airEval.effectiveAirflowPct;
+    const draftPct = this.resources.airflow.getDraftOpeningPct();
     let warning: HeatNotification | null = null;
 
+    const enteredExcessiveAirflow =
+      prevAirEval.band !== 'excessive' && airEval.band === 'excessive';
+
+    // Threshold hysteresis & prioritized warning emission
     if (furnaceEvents.fuelDepletedNow) {
       warning = this.emitWarning(
         'fuel_depleted',
@@ -377,18 +621,72 @@ export class HeatSystem {
       warning = this.emitWarning(
         'overheating',
         'critical',
-        `Furnace overheating (> ${this.config.optimalHeatMaxC}°C) — extinguish or manage charcoal feed.`,
+        `Furnace overheating (> ${this.config.optimalHeatMaxC}°C) — close draft or extinguish.`,
         5.0,
       );
+    } else if (isLit) {
+      // Hysteresis resets
+      if (draftPct > 12) this.closedDraftLatched = false;
+      if (effAir >= 24) this.insufficientAirflowLatched = false;
+      if (effAir <= 76) this.excessiveAirflowLatched = false;
+      if (airEval.combustionEfficiency >= 0.85) this.poorCombustionLatched = false;
+      if (effAir < 56 || effAir > 84) this.optimalAirflowLatched = false;
+      if (
+        temp < 835 ||
+        temp > 965 ||
+        effAir < this.airflowConfig.optimalAirflowMinPct ||
+        effAir > this.airflowConfig.optimalAirflowMaxPct
+      ) {
+        this.stableEquilibriumLatched = false;
+      }
+
+      if (draftPct <= 5 && !this.closedDraftLatched) {
+        this.closedDraftLatched = true;
+        warning = this.emitWarning(
+          'closed_draft',
+          'warning',
+          'Draft vent closed — hearth oxygen restricted and heat generation reduced.',
+          4.2,
+        );
+      } else if (effAir > this.airflowConfig.excessiveAirflowMinPct && !this.excessiveAirflowLatched) {
+        this.excessiveAirflowLatched = true;
+        warning = this.emitWarning(
+          'excessive_airflow',
+          'critical',
+          `Excessive airflow (${Math.round(effAir)}%) — rapid charcoal consumption (${airEval.fuelConsumptionMultiplier.toFixed(2)}×) and overheating risk.`,
+          4.6,
+        );
+      } else if (effAir < this.airflowConfig.insufficientAirflowMaxPct && !this.insufficientAirflowLatched) {
+        this.insufficientAirflowLatched = true;
+        warning = this.emitWarning(
+          'insufficient_airflow',
+          'warning',
+          'Insufficient airflow (<20%) — open draft or pump bellows for stronger combustion.',
+          4.2,
+        );
+      } else if (
+        airEval.combustionEfficiency < 0.75 &&
+        !this.poorCombustionLatched &&
+        !this.closedDraftLatched &&
+        !this.insufficientAirflowLatched
+      ) {
+        this.poorCombustionLatched = true;
+        warning = this.emitWarning(
+          'poor_combustion',
+          'warning',
+          `Poor combustion efficiency (${airEval.combustionEfficiency.toFixed(2)}×) — increase airflow.`,
+          4.0,
+        );
+      }
     }
 
-    // Target temperature progress & contextual temperature warnings
-    const isTargetStep =
+    // Phase 6 target hold timer (Objectives 6-7)
+    const isPhase6TargetStep =
       !this.tutorialCompleted &&
       (this.currentObjectiveIndex === 5 || this.currentObjectiveIndex === 6);
 
     if (temp >= this.config.targetTutorialTemperatureC) {
-      if (!this.reachedTargetWarned && isTargetStep) {
+      if (!this.reachedTargetWarned && isPhase6TargetStep) {
         this.reachedTargetWarned = true;
         this.belowTargetWarned = false;
         warning =
@@ -406,23 +704,83 @@ export class HeatSystem {
           this.targetHoldSeconds + safeDt,
         );
       }
-    } else {
-      if (this.currentObjectiveIndex === 6 && !this.tutorialCompleted) {
-        if (this.targetHoldSeconds > 0) {
-          this.targetHoldSeconds = Math.max(0, this.targetHoldSeconds - safeDt * 0.4);
-          if (!this.belowTargetWarned) {
-            this.belowTargetWarned = true;
-            this.reachedTargetWarned = false;
-            warning =
-              warning ??
-              this.emitWarning(
-                'below_target',
-                'warning',
-                `Temperature dropped below ${this.config.targetTutorialTemperatureC}°C — stoke or reload charcoal.`,
-                4.2,
-              );
-          }
+    } else if (this.currentObjectiveIndex === 6 && !this.tutorialCompleted) {
+      if (this.targetHoldSeconds > 0) {
+        this.targetHoldSeconds = Math.max(0, this.targetHoldSeconds - safeDt * 0.4);
+        if (!this.belowTargetWarned) {
+          this.belowTargetWarned = true;
+          this.reachedTargetWarned = false;
+          warning =
+            warning ??
+            this.emitWarning(
+              'below_target',
+              'warning',
+              `Temperature dropped below ${this.config.targetTutorialTemperatureC}°C — stoke charcoal or boost airflow.`,
+              4.2,
+            );
         }
+      }
+    }
+
+    // Phase 7 Optimal Airflow & Equilibrium Hold Timers (strict consecutive reset rules)
+    const inOptimalAirflow =
+      effAir >= this.airflowConfig.optimalAirflowMinPct &&
+      effAir <= this.airflowConfig.optimalAirflowMaxPct;
+    const inEquilibriumTemp =
+      temp >= this.airflowConfig.targetHoldTemperatureMinC &&
+      temp <= this.airflowConfig.targetHoldTemperatureMaxC;
+
+    if (inOptimalAirflow && this.currentObjectiveIndex >= 7 && !this.optimalAirflowLatched) {
+      this.optimalAirflowLatched = true;
+      warning =
+        warning ??
+        this.emitWarning(
+          'optimal_airflow',
+          'success',
+          'Optimal airflow achieved (60–80%) — peak charcoal-to-heat efficiency.',
+          3.6,
+        );
+    }
+
+    if (
+      inOptimalAirflow &&
+      inEquilibriumTemp &&
+      isLit &&
+      this.currentObjectiveIndex >= 11 &&
+      !this.stableEquilibriumLatched
+    ) {
+      this.stableEquilibriumLatched = true;
+      warning =
+        warning ??
+        this.emitWarning(
+          'stable_temperature',
+          'success',
+          'Stable temperature (850–950°C) with Optimal airflow — hold steady.',
+          3.8,
+        );
+    }
+
+    if (this.currentObjectiveIndex === 11 && !this.tutorialCompleted) {
+      if (inOptimalAirflow) {
+        this.optimalAirflowHoldSeconds = Math.min(
+          this.airflowConfig.optimalAirflowHoldSeconds,
+          this.optimalAirflowHoldSeconds + safeDt,
+        );
+      } else {
+        // Strict consecutive timer reset when leaving 60-80%
+        this.optimalAirflowHoldSeconds = 0;
+      }
+    }
+
+    if (this.currentObjectiveIndex === 12 && !this.tutorialCompleted) {
+      if (inOptimalAirflow && inEquilibriumTemp) {
+        this.equilibriumHoldSeconds = Math.min(
+          this.airflowConfig.equilibriumHoldSeconds,
+          this.equilibriumHoldSeconds + safeDt,
+        );
+      } else {
+        // Strict consecutive timer reset when temperature or airflow leaves window
+        this.equilibriumHoldSeconds = 0;
       }
     }
 
@@ -430,6 +788,8 @@ export class HeatSystem {
     return {
       fuelDepletedNow: furnaceEvents.fuelDepletedNow,
       enteredOverheating: furnaceEvents.enteredOverheating,
+      enteredExcessiveAirflow,
+      enteredExpanding: airStep.enteredExpanding,
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
       warning,
@@ -484,12 +844,11 @@ export class HeatSystem {
     const fuel = this.resources.fuelSystem.getFurnaceFuel();
     const temp = this.resources.thermal.getTemperatureC();
     const isLit = this.resources.furnace.isActive();
+    const effAir = this.resources.airflow.getEffectiveAirflowPct();
 
     switch (id) {
       case 'approach-charcoal-storage':
-        return (
-          nearbyStationIds.includes('charcoal-storage') || inv > 0 || fuel > 0
-        );
+        return nearbyStationIds.includes('charcoal-storage') || inv > 0 || fuel > 0;
       case 'collect-charcoal':
         return inv > 0 || fuel > 0;
       case 'approach-cinder-hearth':
@@ -502,6 +861,31 @@ export class HeatSystem {
         return temp >= this.config.targetTutorialTemperatureC;
       case 'maintain-target-temperature':
         return this.targetHoldSeconds >= this.config.targetHoldDurationSeconds - 1e-4;
+      case 'approach-bellows-assembly':
+        return nearbyStationIds.includes('bellows-assembly') || this.bellowsOperated;
+      case 'operate-bellows':
+        return (
+          this.bellowsOperated &&
+          (this.resources.airflow.bellows.getPumpCount() > 0 ||
+            this.resources.airflow.draft.hasBeenAdjusted())
+        );
+      case 'reach-optimal-airflow':
+        return (
+          effAir >= this.airflowConfig.optimalAirflowMinPct &&
+          effAir <= this.airflowConfig.optimalAirflowMaxPct
+        );
+      case 'adjust-draft-vent':
+        return this.resources.airflow.draft.hasBeenAdjusted();
+      case 'maintain-optimal-airflow':
+        return (
+          this.optimalAirflowHoldSeconds >=
+          this.airflowConfig.optimalAirflowHoldSeconds - 1e-4
+        );
+      case 'maintain-optimal-hearth-equilibrium':
+        return (
+          this.equilibriumHoldSeconds >=
+          this.airflowConfig.equilibriumHoldSeconds - 1e-4
+        );
     }
   }
 
@@ -510,6 +894,9 @@ export class HeatSystem {
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
+    this.optimalAirflowHoldSeconds = 0;
+    this.equilibriumHoldSeconds = 0;
+    this.bellowsOperated = false;
     this.tutorialCompleted = false;
     this.belowTargetWarned = false;
     this.reachedTargetWarned = false;
@@ -517,6 +904,12 @@ export class HeatSystem {
     this.warningTimer = 0;
     this.lastWarningCode = null;
     this.warningCooldown = 0;
+    this.closedDraftLatched = false;
+    this.insufficientAirflowLatched = false;
+    this.excessiveAirflowLatched = false;
+    this.poorCombustionLatched = false;
+    this.optimalAirflowLatched = false;
+    this.stableEquilibriumLatched = false;
   }
 
   public restore(saved: {
@@ -530,6 +923,18 @@ export class HeatSystem {
     completedObjectiveIds: string[];
     targetHoldSeconds: number;
     tutorialCompleted: boolean;
+    airflowState?: {
+      generatedAirflowPct: number;
+      draftOpeningPct: number;
+      normalizedPressure: number;
+      bellowsPhase: BellowsCyclePhase;
+      pumpCooldownRemaining: number;
+      pumpCount: number;
+      draftAdjusted?: boolean;
+      optimalAirflowHoldSeconds?: number;
+      equilibriumHoldSeconds?: number;
+      bellowsOperated?: boolean;
+    };
   }): void {
     this.resources.restore(saved);
     this.completedObjectiveIds = new Set(
@@ -537,17 +942,56 @@ export class HeatSystem {
         FOOTHILL_TUTORIAL_OBJECTIVES.some((spec) => spec.id === id),
       ),
     );
-    this.tutorialCompleted = Boolean(saved.tutorialCompleted);
-    this.currentObjectiveIndex = this.tutorialCompleted
-      ? FOOTHILL_TUTORIAL_OBJECTIVES.length - 1
-      : clamp(
-          Math.floor(saved.currentObjectiveIndex),
-          0,
-          FOOTHILL_TUTORIAL_OBJECTIVES.length - 1,
-        );
+
+    const hasAirflowObjectivesDone =
+      this.completedObjectiveIds.has('maintain-optimal-hearth-equilibrium');
+    // Preserve Phase 6 saves that had tutorialCompleted=true on Objective 7 by resuming at Objective 8!
+    const wasPhase6CompletedSave =
+      saved.tutorialCompleted &&
+      !hasAirflowObjectivesDone &&
+      saved.airflowState === undefined;
+
+    if (wasPhase6CompletedSave) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 7;
+    } else {
+      this.tutorialCompleted = Boolean(saved.tutorialCompleted);
+      this.currentObjectiveIndex = this.tutorialCompleted
+        ? FOOTHILL_TUTORIAL_OBJECTIVES.length - 1
+        : clamp(
+            Math.floor(saved.currentObjectiveIndex),
+            0,
+            FOOTHILL_TUTORIAL_OBJECTIVES.length - 1,
+          );
+    }
+
     this.targetHoldSeconds = Number.isFinite(saved.targetHoldSeconds)
       ? clamp(saved.targetHoldSeconds, 0, this.config.targetHoldDurationSeconds)
       : 0;
+    this.optimalAirflowHoldSeconds =
+      saved.airflowState?.optimalAirflowHoldSeconds !== undefined &&
+      Number.isFinite(saved.airflowState.optimalAirflowHoldSeconds)
+        ? clamp(
+            saved.airflowState.optimalAirflowHoldSeconds,
+            0,
+            this.airflowConfig.optimalAirflowHoldSeconds,
+          )
+        : 0;
+    this.equilibriumHoldSeconds =
+      saved.airflowState?.equilibriumHoldSeconds !== undefined &&
+      Number.isFinite(saved.airflowState.equilibriumHoldSeconds)
+        ? clamp(
+            saved.airflowState.equilibriumHoldSeconds,
+            0,
+            this.airflowConfig.equilibriumHoldSeconds,
+          )
+        : 0;
+    this.bellowsOperated = Boolean(
+      saved.airflowState?.bellowsOperated ||
+        (saved.airflowState?.pumpCount ?? 0) > 0 ||
+        this.currentObjectiveIndex > 8,
+    );
+
     this.belowTargetWarned = false;
     this.reachedTargetWarned =
       this.resources.thermal.getTemperatureC() >= this.config.targetTutorialTemperatureC;
@@ -555,5 +999,11 @@ export class HeatSystem {
     this.warningTimer = 0;
     this.lastWarningCode = null;
     this.warningCooldown = 0;
+    this.closedDraftLatched = false;
+    this.insufficientAirflowLatched = false;
+    this.excessiveAirflowLatched = false;
+    this.poorCombustionLatched = false;
+    this.optimalAirflowLatched = false;
+    this.stableEquilibriumLatched = false;
   }
 }

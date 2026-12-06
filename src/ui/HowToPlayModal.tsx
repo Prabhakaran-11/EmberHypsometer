@@ -5,10 +5,6 @@ interface HowToPlayModalProps {
 
 const PLANNED_SYSTEMS = [
   {
-    title: 'Airflow & Bellows Control',
-    detail: 'Pump overhead bellows and adjust draft dampers to supply oxygen and modulate combustion intensity.',
-  },
-  {
     title: 'Coupled Mechanical Gears',
     detail: 'Engage bronze gear trains to transmit torque between bellows linkages, valve regulators, and gauges.',
   },
@@ -65,10 +61,10 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 6 Cinder Hearth &amp; Heat Management
+            Available Now · Phase 7 Cinder Hearth, Bellows &amp; Airflow Management
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto workshop platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Approach Charcoal Storage and press <span className="font-mono-tabular text-stone-100">E</span> (or <span className="font-mono-tabular text-stone-100">Space</span>) to collect charcoal (20 carry cap, 100 reserve). Step up to the Cinder Hearth and press <span className="font-mono-tabular text-stone-100">E</span> to open Furnace Controls, load charcoal, ignite combustion, and hold <span className="font-mono-tabular text-stone-100">850°C</span> for 10 seconds without overheating above <span className="font-mono-tabular text-stone-100">1000°C</span>.
+            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto workshop platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Gather charcoal at Charcoal Storage (<span className="font-mono-tabular text-stone-100">E</span>), fire the Cinder Hearth (<span className="font-mono-tabular text-stone-100">E</span>), then hop onto the storage bunker beneath the Bellows Assembly and press <span className="font-mono-tabular text-stone-100">E</span> to open Bellows Controls. Pump with <span className="font-mono-tabular text-stone-100">Space</span> and tune the <span className="font-mono-tabular text-stone-100">0–100%</span> Draft Vent to hold Optimal <span className="font-mono-tabular text-stone-100">60–80%</span> airflow and <span className="font-mono-tabular text-stone-100">850–950°C</span> hearth equilibrium without overheating.
           </p>
         </section>
 
@@ -77,7 +73,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 7–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 8–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

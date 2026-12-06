@@ -2,6 +2,20 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.7.0] - Phase 07: Bellows and Airflow Management
+
+### Added
+- **Airflow, Pressure, Draft & Combustion Simulation (`src/heat/`)**: Added `AirflowConfiguration.ts`, `AirflowState.ts`, `AirPressureSimulation.ts`, `CombustionModel.ts`, `DraftController.ts`, `BellowsController.ts`, and `AirflowSystem.ts`, and integrated them into `ThermalSimulation.ts`, `FurnaceController.ts`, `ResourceManager.ts`, and `HeatSystem.ts`. Implemented manual pumping (`+12%` airflow, `0.6s` cycle cooldown, `compressing`/`expanding`/`idle` phases), `3%/s` decay toward `40%` passive natural chimney draft, `0–100%` furnace draft vent control (`effectiveAirflowPct = generatedAirflowPct × draftOpeningPct / 100`), normalized workshop air pressure (`0..1`), smooth piecewise combustion/fuel/flue curves across 5 airflow bands (`Insufficient`, `Low`, `Moderate`, `Optimal`, `Excessive`), and a `CoupledGearBellowsAutomationTarget` stub for future gear coupling.
+- **Bellows Control Panel & Extended HUD (`src/ui/`)**: Created `BellowsControlPanel.tsx` featuring an animated SVG mechanical bellows & damper schematic, analog SVG airflow gauge (`0–100%`) with `60–80%` Optimal and `>80%` Excessive zones, normalized workshop air pressure bar, combustion efficiency (`×`) & charcoal burn rate (`u/s`) readouts, `0–100%` draft slider with `0%/50%/100%` presets, `Pump Bellows (Space)` with cooldown progress, and `Close (Esc)`. Extended `ForgeOverlay.tsx` with live airflow/efficiency/burn HUD metrics + tooltips, **13-step Foothill Forge tutorial objectives** (`8–13`) with strict consecutive reset hold bars (`10s` Optimal airflow, `15s` `850–950°C` + `60–80%` airflow equilibrium), hysteresis warnings, and updated `HowToPlayModal.tsx`.
+- **Dynamic Mechanical Animations & Procedural Audio**: Upgraded `BellowsRig.ts` (handle lever tilt, linkage rod, leather compression/expansion, tuyere duct airflow pulses, vibration, and rotating damper vane), `Furnace.ts` (airflow-reactive flames, firebox glow, and moving side shutter), `ForgePreviewScene.ts` (airflow-scaled ember/spark/smoke emission and bellows nameplate status), and `AudioManager.ts` (`playBellowsCompress`, `playBellowsExpand`, `playDraftVentMove`, `playExcessiveAirflowWarning`, and airflow-scaled ambient duct rush/crackle).
+- **Controls, Range Gating & Save Persistence (`GameEngine.ts`, `InteractionManager.ts`, `PlayerController.ts`, `storage.ts`)**: Marked `bellows-assembly` `operational`, added range-gated `pumpBellows` / `setDraftOpening` actions, allowed `Space` pumping even after adjusting slider/buttons, paused airflow decay and fuel burn when paused or tab-hidden, bumped version to `0.7.0`, and extended `SaveData.heatState` with clamped optional `airflowState` while keeping Phase 2–6 saves backwards compatible (including resuming completed Phase 6 Objective 7 saves cleanly into Objective 8).
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified bellows proximity, manual pump impulse & `0.6s` cooldown/repeat gating, airflow decay to `40%`, `0–100%` draft vent modulation, smooth combustion/fuel curves & Optimal vs Excessive charcoal efficiency (`1.087 > 0.848`), zero heat when unlit or out of fuel, full Objectives `1–13` completion (with strict consecutive hold resets and `completedLevelIds` remaining empty), overheating `>1000°C`, level restart reset, Phase 6 backwards-compatible & clamped Phase 7 `SaveData` persistence, Phase 5 collision/remote-gating regressions, and `AudioManager` Phase 7 cues via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, live keyboard DOM event dispatch, and Web Audio speaker output tests could not be run in this container because no browser binary is installed.
+
 ## [0.6.0] - Phase 06: Cinder Hearth and Heat Management
 
 ### Added

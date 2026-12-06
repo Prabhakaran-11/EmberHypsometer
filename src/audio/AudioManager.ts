@@ -1,3 +1,4 @@
+import { AirflowBand } from '../heat/AirflowConfiguration';
 import { FurnaceOperatingState } from '../heat/FurnaceState';
 import { clamp } from '../utils/math';
 import { createDefaultSettings, GameSettings } from '../utils/storage';
@@ -6,6 +7,7 @@ export class AudioManager {
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
+  private ambientFilter: BiquadFilterNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
   private gearIntervalId: number | null = null;
   private crackleIntervalId: number | null = null;
@@ -15,8 +17,12 @@ export class AudioManager {
   private inForgeScene = false;
   private furnaceState: FurnaceOperatingState = 'cold';
   private furnaceHeatNorm = 0;
+  private effectiveAirflowPct = 40;
+  private draftOpeningPct = 100;
+  private airflowBand: AirflowBand = 'moderate';
   private lastHoverAtMs = 0;
   private lastOverheatWarnAtMs = 0;
+  private lastExcessiveAirWarnAtMs = 0;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
@@ -34,6 +40,25 @@ export class AudioManager {
     const changed = this.furnaceState !== state || Math.abs(this.furnaceHeatNorm - nextHeat) > 0.04;
     this.furnaceState = state;
     this.furnaceHeatNorm = nextHeat;
+    if (changed) {
+      this.syncVolumes();
+    }
+  }
+
+  public setAirflowAudioState(
+    effectiveAirflowPct: number,
+    draftOpeningPct: number,
+    airflowBand: AirflowBand,
+  ): void {
+    const nextAir = clamp(effectiveAirflowPct, 0, 100);
+    const nextDraft = clamp(draftOpeningPct, 0, 100);
+    const changed =
+      this.airflowBand !== airflowBand ||
+      Math.abs(this.effectiveAirflowPct - nextAir) > 3 ||
+      Math.abs(this.draftOpeningPct - nextDraft) > 4;
+    this.effectiveAirflowPct = nextAir;
+    this.draftOpeningPct = nextDraft;
+    this.airflowBand = airflowBand;
     if (changed) {
       this.syncVolumes();
     }
@@ -604,6 +629,160 @@ export class AudioManager {
     }
   }
 
+  public playBellowsCompress(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    // Mechanical wooden handle clack + pressurized tuyere air rush
+    const clack = this.context.createOscillator();
+    const clackGain = this.context.createGain();
+    clack.type = 'triangle';
+    clack.frequency.setValueAtTime(165, now);
+    clack.frequency.exponentialRampToValueAtTime(72, now + 0.06);
+    const clackPeak = clamp(this.settings.sfxVolume * 0.09, 0, 0.18);
+    clackGain.gain.setValueAtTime(0.001, now);
+    clackGain.gain.exponentialRampToValueAtTime(clackPeak, now + 0.006);
+    clackGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+    clack.connect(clackGain);
+    clackGain.connect(this.masterGain);
+    clack.start(now);
+    clack.stop(now + 0.07);
+
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.24);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(320 + this.effectiveAirflowPct * 3.5, now);
+    filter.frequency.exponentialRampToValueAtTime(620 + this.effectiveAirflowPct * 4, now + 0.18);
+    filter.Q.setValueAtTime(1.3, now);
+    const airGain = this.context.createGain();
+    const airPeak = clamp(this.settings.sfxVolume * 0.13, 0, 0.25);
+    airGain.gain.setValueAtTime(0.001, now);
+    airGain.gain.exponentialRampToValueAtTime(airPeak, now + 0.04);
+    airGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    src.connect(filter);
+    filter.connect(airGain);
+    airGain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playBellowsExpand(): void {
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.19);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.18);
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.055, 0, 0.12);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playDraftVentMove(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    const baseFreq = 260 + (this.draftOpeningPct / 100) * 180;
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.78, now + 0.045);
+
+    const peak = clamp(this.settings.sfxVolume * 0.075, 0, 0.15);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  public playExcessiveAirflowWarning(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastExcessiveAirWarnAtMs < 3500) {
+      return;
+    }
+    this.lastExcessiveAirWarnAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.14);
+
+    const peak = clamp(this.settings.sfxVolume * 0.065, 0, 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
   public playObjectiveComplete(): void {
     this.unlock();
     if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
@@ -639,7 +818,8 @@ export class AudioManager {
     ) {
       return;
     }
-    const probability =
+    const airScale = clamp(0.6 + (this.effectiveAirflowPct / 100) * 0.85, 0.55, 1.45);
+    const baseProbability =
       this.furnaceState === 'overheating'
         ? 0.72
         : this.furnaceState === 'stable' || this.furnaceState === 'heating'
@@ -649,6 +829,7 @@ export class AudioManager {
             : this.furnaceHeatNorm > 0.15
               ? 0.2
               : 0;
+    const probability = clamp(baseProbability * airScale, 0, 0.92);
     if (Math.random() > probability) return;
 
     const now = this.context.currentTime;
@@ -771,6 +952,7 @@ export class AudioManager {
       source.start();
 
       this.ambientSource = source;
+      this.ambientFilter = lowpass;
       this.isAmbientRunning = true;
       this.syncVolumes();
     } catch {
@@ -782,17 +964,26 @@ export class AudioManager {
     if (!this.context || !this.masterGain || !this.ambientGain) return;
     const now = this.context.currentTime;
     const master = this.settings.muted || this.simulationPaused ? 0 : clamp(this.settings.masterVolume, 0, 1);
+    const airRatio = clamp(this.effectiveAirflowPct / 100, 0, 1);
+    const airflowAmp = this.inForgeScene ? 0.72 + airRatio * 0.68 : 1.0;
     const stateScale =
       !this.inForgeScene
         ? 1.0
         : this.furnaceState === 'cold'
-          ? 0.25
+          ? 0.22 + airRatio * 0.18
           : this.furnaceState === 'cooling' || this.furnaceState === 'fuel_depleted'
             ? 0.35 + this.furnaceHeatNorm * 0.45
             : this.furnaceState === 'overheating'
               ? 1.45
               : 0.65 + this.furnaceHeatNorm * 0.75;
-    const ambient = clamp(this.settings.sfxVolume * 0.12 * stateScale, 0, 0.28);
+    const ambient = clamp(this.settings.sfxVolume * 0.12 * stateScale * airflowAmp, 0, 0.34);
+
+    if (this.ambientFilter) {
+      const targetCutoff = this.inForgeScene
+        ? 180 + airRatio * 480 + (this.draftOpeningPct / 100) * 140
+        : 260;
+      this.ambientFilter.frequency.setTargetAtTime(targetCutoff, now, 0.08);
+    }
 
     this.masterGain.gain.setTargetAtTime(master, now, 0.03);
     this.ambientGain.gain.setTargetAtTime(ambient, now, 0.08);
@@ -818,6 +1009,7 @@ export class AudioManager {
       }
       this.ambientSource = null;
     }
+    this.ambientFilter = null;
 
     this.isAmbientRunning = false;
 
