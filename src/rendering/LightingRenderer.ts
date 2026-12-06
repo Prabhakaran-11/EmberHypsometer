@@ -32,7 +32,7 @@ export class LightingRenderer {
     ctx.fillStyle = floorLight;
     ctx.fillRect(0, 515, LOGICAL_WIDTH, LOGICAL_HEIGHT - 515);
 
-    // 3. Localized subtle lighting pools over key equipment so stations remain legible
+    // 3. Localized subtle lighting pools over key equipment so stations remain legible even when cold
     const drawLocalPool = (lx: number, ly: number, radius: number, color: string, alpha: number): void => {
       const g = ctx.createRadialGradient(lx, ly, 8, lx, ly, radius);
       g.addColorStop(0, hexToRgba(color, alpha));
@@ -43,10 +43,11 @@ export class LightingRenderer {
       ctx.fill();
     };
 
+    const taskAlpha = Math.max(0.055, 0.14 * intensity);
     // Hypsometer & Workbench warm task pool
-    drawLocalPool(730, 385, 195, FORGE_PALETTE.amberGlow, 0.14 * intensity);
+    drawLocalPool(730, 385, 195, FORGE_PALETTE.amberGlow, taskAlpha);
     // Barometric tubes & gauge warm rim glow
-    drawLocalPool(645, 255, 160, FORGE_PALETTE.copperBright, 0.12 * intensity);
+    drawLocalPool(645, 255, 160, FORGE_PALETTE.copperBright, Math.max(0.05, 0.12 * intensity));
     // Coupled gear train subtle cool-slate + copper rim reflection
     drawLocalPool(1070, 390, 175, FORGE_PALETTE.bronzeLight, 0.1);
 

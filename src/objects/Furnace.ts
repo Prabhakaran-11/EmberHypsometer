@@ -1,6 +1,17 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { FurnaceOperatingState } from '../heat/FurnaceState';
 import { hexToRgba } from '../utils/color';
+import { clamp } from '../utils/math';
 import { GameObject } from './GameObject';
+
+export interface FurnaceThermalVisual {
+  temperatureC: number;
+  ambientTemperatureC: number;
+  maxTemperatureC: number;
+  operatingState: FurnaceOperatingState;
+  isLit: boolean;
+  fuelRatio: number;
+}
 
 export class Furnace implements GameObject {
   public readonly id = 'cinder-hearth';
@@ -14,6 +25,11 @@ export class Furnace implements GameObject {
   private glowIntensity = 0.86;
   private flareBoost = 0;
   private reducedMotion = false;
+
+  private thermalState: FurnaceOperatingState = 'stable';
+  private isLit = true;
+  private heatFactor = 0.85;
+  private fuelRatio = 0.7;
 
   constructor(x = 92, y = 222, width = 266, height = 374) {
     this.x = x;
@@ -44,10 +60,55 @@ export class Furnace implements GameObject {
     return this.glowIntensity;
   }
 
-  public update(dt: number, elapsedTime: number, reducedMotion = false): void {
+  public update(
+    dt: number,
+    elapsedTime: number,
+    reducedMotion = false,
+    thermalVisual?: FurnaceThermalVisual,
+  ): void {
     this.reducedMotion = reducedMotion;
     this.pulsePhase = elapsedTime;
     this.flareBoost = Math.max(0, this.flareBoost - dt * 0.42);
+
+    if (thermalVisual) {
+      this.thermalState = thermalVisual.operatingState;
+      this.isLit = thermalVisual.isLit;
+      this.fuelRatio = clamp(thermalVisual.fuelRatio, 0, 1);
+      const norm = clamp(
+        (thermalVisual.temperatureC - thermalVisual.ambientTemperatureC) / 975,
+        0,
+        1.25,
+      );
+      this.heatFactor = norm;
+
+      if (this.thermalState === 'cold' && !this.isLit && norm <= 0.01) {
+        this.glowIntensity = 0.04;
+        return;
+      }
+
+      const baseGlow = this.isLit
+        ? clamp(0.24 + norm * 0.82, 0.22, 1.24)
+        : clamp(0.04 + norm * 0.68, 0.04, 0.75);
+
+      if (reducedMotion) {
+        this.glowIntensity = baseGlow + this.flareBoost * (this.isLit ? 0.45 : 0.15);
+        return;
+      }
+
+      const flickerScale = this.isLit ? 0.08 + norm * 0.05 : norm * 0.04;
+      const waveA = Math.sin(this.pulsePhase * 2.2) * flickerScale * 0.55;
+      const waveB = Math.sin(this.pulsePhase * 5.7 + 1.1) * flickerScale * 0.32;
+      const waveC = Math.sin(this.pulsePhase * 9.3 + 0.4) * flickerScale * 0.18;
+      this.glowIntensity = Math.max(0.04, baseGlow + waveA + waveB + waveC + this.flareBoost * (this.isLit ? 0.65 : 0.2));
+      return;
+    }
+
+    // Default decorative hearth animation for MainMenu preview
+    this.thermalState = 'stable';
+    this.isLit = true;
+    this.heatFactor = 0.85;
+    this.fuelRatio = 0.7;
+
     if (reducedMotion) {
       this.glowIntensity = 0.86 + this.flareBoost * 0.5;
       return;
@@ -61,11 +122,13 @@ export class Furnace implements GameObject {
   public render(ctx: CanvasRenderingContext2D): void {
     const { x, y, width, height } = this;
     const centerX = x + width * 0.5;
+    const heat = this.heatFactor;
+    const isOverheating = this.thermalState === 'overheating';
 
     ctx.save();
 
     // Animated furnace drop shadow cast onto stone masonry & floor
-    const shadowStretch = (this.glowIntensity - 0.84) * 18;
+    const shadowStretch = Math.max(0, this.glowIntensity - 0.5) * 14;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.fillRect(x - 14 - shadowStretch * 0.3, y + 124, 14, height - 124);
     ctx.fillRect(x + width, y + 124, 16 + shadowStretch * 0.4, height - 124);
@@ -94,7 +157,7 @@ export class Furnace implements GameObject {
     hoodGrad.addColorStop(1, '#191716');
     ctx.fillStyle = hoodGrad;
     ctx.fill();
-    ctx.strokeStyle = FORGE_PALETTE.ironRim;
+    ctx.strokeStyle = isOverheating ? '#D94A1E' : FORGE_PALETTE.ironRim;
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -147,7 +210,7 @@ export class Furnace implements GameObject {
     ctx.lineTo(archX + archW, archY + archH);
     ctx.closePath();
 
-    // Inner glowing combustion chamber
+    // Inner combustion chamber scaled by thermal intensity
     const chamberGrad = ctx.createRadialGradient(
       centerX,
       archY + archH - 20,
@@ -156,37 +219,74 @@ export class Furnace implements GameObject {
       archY + archH * 0.52,
       archW * 0.74,
     );
-    chamberGrad.addColorStop(0, hexToRgba(FORGE_PALETTE.hearthWhite, Math.min(1, this.glowIntensity)));
-    chamberGrad.addColorStop(0.32, hexToRgba(FORGE_PALETTE.amberGlow, 0.94));
-    chamberGrad.addColorStop(0.68, hexToRgba(FORGE_PALETTE.burntOrange, 0.8));
-    chamberGrad.addColorStop(1, '#220C04');
+    const coreAlpha = clamp(this.glowIntensity, 0, 1);
+    const midAlpha = clamp(this.glowIntensity * 0.92, 0.04, 0.96);
+    const rimAlpha = clamp(this.glowIntensity * 0.78, 0.04, 0.85);
+
+    if (this.thermalState === 'cold' && heat <= 0.02) {
+      chamberGrad.addColorStop(0, '#1A1614');
+      chamberGrad.addColorStop(0.55, '#12100E');
+      chamberGrad.addColorStop(1, '#0B0A09');
+    } else {
+      chamberGrad.addColorStop(
+        0,
+        hexToRgba(isOverheating ? '#FFF5D6' : FORGE_PALETTE.hearthWhite, coreAlpha),
+      );
+      chamberGrad.addColorStop(
+        0.34,
+        hexToRgba(isOverheating ? '#FF9D2E' : FORGE_PALETTE.amberGlow, midAlpha),
+      );
+      chamberGrad.addColorStop(0.7, hexToRgba(FORGE_PALETTE.burntOrange, rimAlpha));
+      chamberGrad.addColorStop(1, '#1A0B05');
+    }
     ctx.fillStyle = chamberGrad;
     ctx.fill();
 
     ctx.save();
     ctx.clip();
 
-    // Animated dynamic multi-tongue flames inside firebox
-    this.renderAnimatedFlames(ctx, centerX, archY + archH - 18, archW);
+    // Animated dynamic multi-tongue flames inside firebox when lit
+    if (this.isLit) {
+      this.renderAnimatedFlames(ctx, centerX, archY + archH - 18, archW);
+    }
 
-    // Glowing coal bed mounds at base of arch
+    // Coal bed mounds at base of arch (reflects both fuel load and temperature glow)
     const coalBaseY = archY + archH - 15;
-    for (let i = 0; i < 10; i++) {
-      const cx = archX + 12 + i * ((archW - 24) / 9);
-      const bob = this.reducedMotion ? 0 : Math.sin(i * 1.9 + this.pulsePhase * 1.8) * 2.5;
+    const emberHeat = clamp(heat, 0, 1.15);
+    const showLoadedCoals = this.fuelRatio > 0 || emberHeat > 0.02;
+    const coalCount = showLoadedCoals ? Math.max(5, Math.round(5 + this.fuelRatio * 5)) : 4;
+    for (let i = 0; i < coalCount; i++) {
+      const denom = Math.max(1, coalCount - 1);
+      const cx = archX + 14 + i * ((archW - 28) / denom);
+      const bob =
+        this.reducedMotion || !this.isLit
+          ? 0
+          : Math.sin(i * 1.9 + this.pulsePhase * 1.8) * (1.2 + emberHeat * 1.5);
       const cy = coalBaseY + bob;
-      const r = 12 + (i % 3) * 4;
+      const r = 10 + (i % 3) * 3.5 + this.fuelRatio * 2.5;
       const coalGrad = ctx.createRadialGradient(cx, cy - 3, 2, cx, cy, r);
-      coalGrad.addColorStop(0, FORGE_PALETTE.hearthWhite);
-      coalGrad.addColorStop(0.42, FORGE_PALETTE.burntOrange);
-      coalGrad.addColorStop(1, '#250E05');
+      if (emberHeat <= 0.02 && !this.isLit) {
+        coalGrad.addColorStop(0, this.fuelRatio > 0 ? '#322D2A' : '#1E1B19');
+        coalGrad.addColorStop(0.6, '#171412');
+        coalGrad.addColorStop(1, '#0C0B0A');
+      } else {
+        const coreColor =
+          emberHeat > 0.72
+            ? FORGE_PALETTE.hearthWhite
+            : emberHeat > 0.28
+              ? FORGE_PALETTE.emberHot
+              : FORGE_PALETTE.burntOrange;
+        coalGrad.addColorStop(0, hexToRgba(coreColor, clamp(0.35 + emberHeat * 0.7, 0.2, 1)));
+        coalGrad.addColorStop(0.45, hexToRgba(FORGE_PALETTE.burntOrange, clamp(0.28 + emberHeat * 0.65, 0.15, 0.95)));
+        coalGrad.addColorStop(1, '#1C0D07');
+      }
       ctx.fillStyle = coalGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Iron firebox grate bars & animated bar shadow
+    // Iron firebox grate bars
     ctx.fillStyle = '#14100E';
     for (let gx = archX + 18; gx <= archX + archW - 18; gx += 21) {
       ctx.fillRect(gx - 2, archY + archH - 44, 4, 44);
@@ -194,17 +294,19 @@ export class Furnace implements GameObject {
     ctx.fillRect(archX, archY + archH - 22, archW, 5);
     ctx.restore();
 
-    // Arch keystone iron frame
+    // Arch keystone iron frame + heat/overheating rim
     ctx.strokeStyle = FORGE_PALETTE.ironMid;
     ctx.lineWidth = 8;
     ctx.stroke();
-    ctx.strokeStyle = hexToRgba(FORGE_PALETTE.burntOrange, 0.42 * this.glowIntensity);
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isOverheating
+      ? hexToRgba('#EF4444', this.reducedMotion ? 0.72 : 0.56 + Math.sin(this.pulsePhase * 4.5) * 0.18)
+      : hexToRgba(FORGE_PALETTE.burntOrange, 0.36 * clamp(this.glowIntensity, 0, 1.2));
+    ctx.lineWidth = isOverheating ? 2.8 : 2;
     ctx.stroke();
 
-    // Subtle rising heat shimmer waves above hearth lip (skipped under reducedMotion)
-    if (!this.reducedMotion) {
-      ctx.strokeStyle = hexToRgba(FORGE_PALETTE.emberHot, 0.08 * this.glowIntensity);
+    // Subtle rising heat shimmer waves above hearth lip when hot (skipped under reducedMotion)
+    if (!this.reducedMotion && heat > 0.25) {
+      ctx.strokeStyle = hexToRgba(FORGE_PALETTE.emberHot, 0.08 * clamp(heat, 0, 1.1));
       ctx.lineWidth = 2;
       for (let h = 0; h < 3; h++) {
         const hy = archY + 14 - h * 18;
@@ -236,23 +338,43 @@ export class Furnace implements GameObject {
     archW: number,
   ): void {
     const t = this.reducedMotion ? 0.5 : this.pulsePhase;
-    const tongues = 5;
+    const heatScale = clamp(0.32 + this.heatFactor * 0.82, 0.32, 1.28);
+    const tongues = this.heatFactor < 0.18 ? 3 : 5;
+    const isOverheating = this.thermalState === 'overheating';
 
     for (let i = 0; i < tongues; i++) {
       const spread = (i - (tongues - 1) * 0.5) * (archW * 0.14);
-      const sway = this.reducedMotion ? 0 : Math.sin(t * (3.2 + i * 0.65) + i * 1.4) * 9;
-      const heightBoost = this.reducedMotion ? 0 : Math.cos(t * (4.1 + i * 0.5) + i) * 11;
-      const flameH = (56 + (i === 2 ? 22 : (i % 2) * 12) + heightBoost) * (0.9 + this.flareBoost * 0.5);
-      const flameW = 16 + (i === 2 ? 8 : 0);
+      const sway = this.reducedMotion
+        ? 0
+        : Math.sin(t * (3.2 + i * 0.65) + i * 1.4) * (5 + this.heatFactor * 5);
+      const heightBoost = this.reducedMotion
+        ? 0
+        : Math.cos(t * (4.1 + i * 0.5) + i) * (5 + this.heatFactor * 7);
+      const flameH =
+        (46 + (i === 2 ? 18 : (i % 2) * 10) + heightBoost) *
+        heatScale *
+        (0.92 + this.flareBoost * 0.45);
+      const flameW = (13 + (i === 2 ? 7 : 0)) * clamp(0.7 + this.heatFactor * 0.35, 0.7, 1.15);
 
       const fx = centerX + spread;
       const tipX = fx + sway;
       const tipY = baseY - flameH;
 
       const flameGrad = ctx.createLinearGradient(fx, baseY, tipX, tipY);
-      flameGrad.addColorStop(0, 'rgba(255, 236, 185, 0.92)');
-      flameGrad.addColorStop(0.45, 'rgba(245, 158, 11, 0.78)');
-      flameGrad.addColorStop(1, 'rgba(217, 91, 22, 0)');
+      if (this.heatFactor < 0.22) {
+        flameGrad.addColorStop(0, 'rgba(255, 195, 110, 0.85)');
+        flameGrad.addColorStop(0.5, 'rgba(234, 112, 24, 0.72)');
+        flameGrad.addColorStop(1, 'rgba(180, 58, 12, 0)');
+      } else if (isOverheating) {
+        flameGrad.addColorStop(0, 'rgba(255, 250, 224, 0.98)');
+        flameGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.9)');
+        flameGrad.addColorStop(0.8, 'rgba(239, 68, 68, 0.55)');
+        flameGrad.addColorStop(1, 'rgba(185, 28, 28, 0)');
+      } else {
+        flameGrad.addColorStop(0, 'rgba(255, 236, 185, 0.92)');
+        flameGrad.addColorStop(0.45, 'rgba(245, 158, 11, 0.8)');
+        flameGrad.addColorStop(1, 'rgba(217, 91, 22, 0)');
+      }
 
       ctx.fillStyle = flameGrad;
       ctx.beginPath();

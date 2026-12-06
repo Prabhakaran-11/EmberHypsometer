@@ -1,3 +1,4 @@
+import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -13,6 +14,7 @@ export interface SceneUpdateContext {
   activeLevelId: string;
   canControlPlayer?: boolean;
   selectedStationId?: string | null;
+  heatSnapshot?: HeatSystemSnapshot;
   debugEnabled?: boolean;
   fps?: number;
   onStationHover?: (stationId: string | null) => void;

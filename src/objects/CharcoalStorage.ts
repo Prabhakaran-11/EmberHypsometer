@@ -1,4 +1,5 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { clamp } from '../utils/math';
 import { GameObject } from './GameObject';
 
 export class CharcoalStorage implements GameObject {
@@ -10,12 +11,17 @@ export class CharcoalStorage implements GameObject {
   public readonly layer = 3;
 
   private emberDustPhase = 0;
+  private fillRatio = 1;
 
   constructor(x = 372, y = 472, width = 138, height = 124) {
     this.x = x;
     this.y = y;
     this.width = width;
     this.height = height;
+  }
+
+  public setFillRatio(ratio: number): void {
+    this.fillRatio = clamp(ratio, 0, 1);
   }
 
   public update(_dt: number, elapsedTime: number): void {
@@ -30,9 +36,9 @@ export class CharcoalStorage implements GameObject {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.fillRect(x + 6, y + height - 6, width - 8, 9);
 
-    // Heaped charcoal chunks protruding from bin top
+    // Heaped charcoal chunks protruding from bin top scaled by fillRatio
     const coalCenterX = x + width * 0.46;
-    const coalBaseY = y + 36;
+    const coalBaseY = y + 36 + (1 - this.fillRatio) * 14;
     const chunks = [
       [-32, 6, 15],
       [-14, -4, 18],
@@ -42,10 +48,11 @@ export class CharcoalStorage implements GameObject {
       [18, 10, 14],
     ];
 
-    for (let i = 0; i < chunks.length; i++) {
+    const visibleCount = this.fillRatio <= 0 ? 0 : Math.max(1, Math.ceil(this.fillRatio * chunks.length));
+    for (let i = 0; i < visibleCount; i++) {
       const [ox, oy, r] = chunks[i];
       const cx = coalCenterX + ox;
-      const cy = coalBaseY + oy;
+      const cy = coalBaseY + oy * clamp(0.4 + this.fillRatio * 0.6, 0.4, 1);
       const grad = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, r);
       grad.addColorStop(0, '#36312E');
       grad.addColorStop(0.65, '#191716');
@@ -56,12 +63,14 @@ export class CharcoalStorage implements GameObject {
       ctx.fill();
     }
 
-    // Subtle warm hearth light reflecting off top charcoal facets
-    const sheenAlpha = 0.12 + Math.sin(this.emberDustPhase * 1.9) * 0.03;
-    ctx.fillStyle = `rgba(217, 91, 22, ${sheenAlpha.toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(coalCenterX - 18, coalBaseY - 2, 8, 0, Math.PI * 2);
-    ctx.fill();
+    // Subtle warm hearth light reflecting off top charcoal facets when stocked
+    if (visibleCount > 0) {
+      const sheenAlpha = (0.12 + Math.sin(this.emberDustPhase * 1.9) * 0.03) * clamp(this.fillRatio * 1.2, 0.3, 1);
+      ctx.fillStyle = `rgba(217, 91, 22, ${sheenAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(coalCenterX - 18, coalBaseY - 2, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Heavy timber & iron bunker walls
     const binX = x + 6;

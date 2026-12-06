@@ -1,3 +1,5 @@
+import { FurnaceOperatingState, isValidFurnaceOperatingState } from '../heat/FurnaceState';
+import { DEFAULT_HEAT_CONFIG } from '../heat/HeatConfiguration';
 import {
   GAME_VERSION,
   SAVE_SCHEMA_VERSION,
@@ -13,6 +15,19 @@ export interface SavedPlayerState {
   x: number;
   y: number;
   facing: PlayerFacing;
+}
+
+export interface SavedHeatState {
+  playerCharcoal: number;
+  storageCharcoal: number;
+  furnaceFuel: number;
+  furnaceTemperatureC: number;
+  isLit: boolean;
+  operatingState: FurnaceOperatingState;
+  currentObjectiveIndex: number;
+  completedObjectiveIds: string[];
+  targetHoldSeconds: number;
+  tutorialCompleted: boolean;
 }
 
 export interface GameSettings {
@@ -31,6 +46,7 @@ export interface SaveData {
   currentLevelId: string;
   completedLevelIds: string[];
   playerState?: SavedPlayerState;
+  heatState?: SavedHeatState;
   updatedAt: string;
 }
 
@@ -109,6 +125,81 @@ function parseSavedPlayerState(raw: unknown): { valid: boolean; value?: SavedPla
       x: candidate.x,
       y: candidate.y,
       facing: candidate.facing,
+    },
+  };
+}
+
+function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const candidate = raw as Partial<SavedHeatState>;
+  if (
+    typeof candidate.playerCharcoal !== 'number' ||
+    !Number.isFinite(candidate.playerCharcoal) ||
+    typeof candidate.storageCharcoal !== 'number' ||
+    !Number.isFinite(candidate.storageCharcoal) ||
+    typeof candidate.furnaceFuel !== 'number' ||
+    !Number.isFinite(candidate.furnaceFuel) ||
+    typeof candidate.furnaceTemperatureC !== 'number' ||
+    !Number.isFinite(candidate.furnaceTemperatureC) ||
+    typeof candidate.isLit !== 'boolean' ||
+    !isValidFurnaceOperatingState(candidate.operatingState) ||
+    typeof candidate.currentObjectiveIndex !== 'number' ||
+    !Number.isFinite(candidate.currentObjectiveIndex) ||
+    !Array.isArray(candidate.completedObjectiveIds) ||
+    typeof candidate.targetHoldSeconds !== 'number' ||
+    !Number.isFinite(candidate.targetHoldSeconds) ||
+    typeof candidate.tutorialCompleted !== 'boolean'
+  ) {
+    return { valid: false };
+  }
+
+  const completedIds = candidate.completedObjectiveIds.filter(
+    (id): id is string => typeof id === 'string',
+  );
+  if (completedIds.length !== candidate.completedObjectiveIds.length) {
+    return { valid: false };
+  }
+
+  const clampedFuel = clamp(
+    candidate.furnaceFuel,
+    0,
+    DEFAULT_HEAT_CONFIG.furnaceFuelCapacity,
+  );
+
+  return {
+    valid: true,
+    value: {
+      playerCharcoal: clamp(
+        candidate.playerCharcoal,
+        0,
+        DEFAULT_HEAT_CONFIG.playerInventoryCapacity,
+      ),
+      storageCharcoal: clamp(
+        candidate.storageCharcoal,
+        0,
+        DEFAULT_HEAT_CONFIG.charcoalStorageCapacity,
+      ),
+      furnaceFuel: clampedFuel,
+      furnaceTemperatureC: clamp(
+        candidate.furnaceTemperatureC,
+        DEFAULT_HEAT_CONFIG.ambientTemperatureC,
+        DEFAULT_HEAT_CONFIG.maxTemperatureC,
+      ),
+      isLit: Boolean(candidate.isLit && clampedFuel > 0),
+      operatingState: candidate.operatingState,
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 6),
+      completedObjectiveIds: completedIds,
+      targetHoldSeconds: clamp(
+        candidate.targetHoldSeconds,
+        0,
+        DEFAULT_HEAT_CONFIG.targetHoldDurationSeconds,
+      ),
+      tutorialCompleted: candidate.tutorialCompleted,
     },
   };
 }
@@ -215,6 +306,11 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
       return { status: 'corrupted', saveData: null };
     }
 
+    const heatCheck = parseSavedHeatState(parsed.heatState);
+    if (!heatCheck.valid) {
+      return { status: 'corrupted', saveData: null };
+    }
+
     return {
       status: 'valid',
       saveData: {
@@ -223,6 +319,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
         currentLevelId: parsed.currentLevelId,
         completedLevelIds,
         playerState: playerCheck.value,
+        heatState: heatCheck.value,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       },
     };
@@ -235,6 +332,7 @@ export function createNewSaveData(
   levelId: string,
   completedLevelIds: string[] = [],
   playerState?: SavedPlayerState,
+  heatState?: SavedHeatState,
 ): SaveData {
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
@@ -242,6 +340,12 @@ export function createNewSaveData(
     currentLevelId: levelId,
     completedLevelIds: [...completedLevelIds],
     playerState: playerState ? { ...playerState } : undefined,
+    heatState: heatState
+      ? {
+          ...heatState,
+          completedObjectiveIds: [...heatState.completedObjectiveIds],
+        }
+      : undefined,
     updatedAt: new Date().toISOString(),
   };
 }

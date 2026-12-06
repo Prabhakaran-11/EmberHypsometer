@@ -5,14 +5,6 @@ interface HowToPlayModalProps {
 
 const PLANNED_SYSTEMS = [
   {
-    title: 'Charcoal Resource Management',
-    detail: 'Ration limited charcoal fuel charges across firing cycles so the hearth neither stalls nor wastes heat.',
-  },
-  {
-    title: 'Furnace Temperature',
-    detail: 'Track thermal output in the cinder-hearth chamber to reach steady boiling without over-pressurizing vessels.',
-  },
-  {
     title: 'Airflow & Bellows Control',
     detail: 'Pump overhead bellows and adjust draft dampers to supply oxygen and modulate combustion intensity.',
   },
@@ -33,8 +25,8 @@ const PLANNED_SYSTEMS = [
     detail: 'Zero-reference brass scales and match steam equilibrium against each forge elevation.',
   },
   {
-    title: 'Puzzle Objectives',
-    detail: 'Achieve target boiling equilibrium and locked elevation readings within charcoal limits to clear each level.',
+    title: 'Level Puzzle Completion',
+    detail: 'Achieve target boiling equilibrium and locked elevation readings within charcoal limits to clear both levels.',
   },
 ] as const;
 
@@ -73,10 +65,10 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 5 Collision &amp; Interaction
+            Available Now · Phase 6 Cinder Hearth &amp; Heat Management
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto workshop platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Press <span className="font-mono-tabular text-stone-100">E</span> to inspect nearby equipment (or click / <span className="font-mono-tabular text-stone-100">Prev / Next</span> for remote inspection), <span className="font-mono-tabular text-stone-100">Q</span> to switch between overlapping nearby fixtures, <span className="font-mono-tabular text-stone-100">Space</span> while in range to test mechanism status, <span className="font-mono-tabular text-stone-100">Esc</span> to close panels or pause, and <span className="font-mono-tabular text-stone-100">F3</span> to toggle collision debug view.
+            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto workshop platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Approach Charcoal Storage and press <span className="font-mono-tabular text-stone-100">E</span> (or <span className="font-mono-tabular text-stone-100">Space</span>) to collect charcoal (20 carry cap, 100 reserve). Step up to the Cinder Hearth and press <span className="font-mono-tabular text-stone-100">E</span> to open Furnace Controls, load charcoal, ignite combustion, and hold <span className="font-mono-tabular text-stone-100">850°C</span> for 10 seconds without overheating above <span className="font-mono-tabular text-stone-100">1000°C</span>.
           </p>
         </section>
 
@@ -85,7 +77,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 6–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 7–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

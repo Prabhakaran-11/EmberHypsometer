@@ -1,7 +1,9 @@
 import { GameState } from '../engine/types';
+import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { getStationInteractionMeta } from '../interaction/InteractionManager';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
+import { FurnaceControlPanel } from './FurnaceControlPanel';
 
 interface ForgeOverlayProps {
   gameState: GameState;
@@ -14,10 +16,16 @@ interface ForgeOverlayProps {
   nearbyStationIds: string[];
   nearbyDistance: number | null;
   interactionMessage: string | null;
+  heat: HeatSystemSnapshot;
+  furnacePanelOpen: boolean;
   debugEnabled: boolean;
   muted: boolean;
   onSelectStation: (stationId: string | null) => void;
   onCycleNearby: () => void;
+  onCloseFurnacePanel: () => void;
+  onLoadCharcoal: () => void;
+  onIgniteFurnace: () => void;
+  onExtinguishFurnace: () => void;
   onDismissLevelIntro: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -39,10 +47,16 @@ export function ForgeOverlay({
   nearbyStationIds,
   nearbyDistance,
   interactionMessage,
+  heat,
+  furnacePanelOpen,
   debugEnabled,
   muted,
   onSelectStation,
   onCycleNearby,
+  onCloseFurnacePanel,
+  onLoadCharcoal,
+  onIgniteFurnace,
+  onExtinguishFurnace,
   onDismissLevelIntro,
   onToggleMute,
   onPause,
@@ -61,9 +75,51 @@ export function ForgeOverlay({
   const hoveredStation = getStationById(hoveredStationId);
 
   const isSelectedInRange = Boolean(selectedStationId && nearbyStationIds.includes(selectedStationId));
+  const isHearthInRange = nearbyStationIds.includes('cinder-hearth');
+
+  const heatPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      ((heat.temperatureC - heat.ambientTemperatureC) /
+        Math.max(1, heat.maxTemperatureC - heat.ambientTemperatureC)) *
+        100,
+    ),
+  );
+  const targetPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      ((heat.targetTemperatureC - heat.ambientTemperatureC) /
+        Math.max(1, heat.maxTemperatureC - heat.ambientTemperatureC)) *
+        100,
+    ),
+  );
+  const fuelPercent = Math.max(
+    0,
+    Math.min(100, (heat.furnaceFuel / Math.max(1, heat.furnaceFuelCapacity)) * 100),
+  );
+  const holdPercent = Math.max(
+    0,
+    Math.min(100, (heat.targetHoldSeconds / Math.max(1, heat.targetHoldDurationSeconds)) * 100),
+  );
+
+  const statusToneClass =
+    heat.operatingState === 'overheating'
+      ? 'text-red-400'
+      : heat.operatingState === 'stable'
+        ? 'text-amber-300'
+        : heat.operatingState === 'heating' || heat.operatingState === 'igniting'
+          ? 'text-[#F59E0B]'
+          : heat.operatingState === 'fuel_depleted'
+            ? 'text-orange-400'
+            : 'text-stone-300';
 
   const formatSelectedStatus = (): string => {
     if (!selectedStation) return '';
+    if (selectedMeta?.availability === 'operational') {
+      return isSelectedInRange ? 'Operational · In Range' : 'Operational · Remote Inspection';
+    }
     if (selectedStationState === 'locked' || (selectedMeta?.availability === 'locked' && isSelectedInRange)) {
       return 'Locked · In Range';
     }
@@ -76,9 +132,22 @@ export function ForgeOverlay({
   const formatNearbyStatus = (): string => {
     if (!nearbyStation) return '';
     const distLabel = nearbyDistance !== null ? `${nearbyDistance} px` : 'In Range';
+    if (nearbyMeta?.availability === 'operational') {
+      return `Operational (${distLabel})`;
+    }
     return nearbyMeta?.availability === 'locked'
       ? `Nearby · Locked (${distLabel})`
       : `Nearby · ${distLabel}`;
+  };
+
+  const renderStationLiveSummary = (stationId: string, inRange: boolean): string | null => {
+    if (stationId === 'charcoal-storage') {
+      return `Storage: ${heat.storageCharcoal}/${heat.storageCharcoalCapacity} · Carrying: ${heat.playerCharcoal}/${heat.playerCharcoalCapacity}${inRange ? ' · Press E to Collect +5' : ' · Approach bunker to collect'}`;
+    }
+    if (stationId === 'cinder-hearth') {
+      return `Hearth: ${Math.round(heat.temperatureC)}°C (${heat.operatingStateLabel}) · Hopper: ${heat.furnaceFuel.toFixed(1)}/${heat.furnaceFuelCapacity}${inRange ? ' · Press E for Furnace Controls' : ' · Approach hearth to operate'}`;
+    }
+    return null;
   };
 
   const cycleStation = (direction: 1 | -1): void => {
@@ -95,72 +164,203 @@ export function ForgeOverlay({
   };
 
   return (
-    <div className="absolute inset-0 pointer-events-none select-none flex flex-col justify-between p-3 sm:p-5">
-      {/* Top Forge Inspection Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="px-3.5 py-2 bg-[#120F0D]/88 border border-[#8C6239]/60 text-xs tracking-wide text-stone-200 flex items-center gap-2.5">
-          <span className="font-display font-bold text-amber-300 tracking-wider">
-            {level.shortTitle}
-          </span>
-          <span aria-hidden="true" className="text-stone-600">·</span>
-          <span className="text-stone-300">
-            Objective: {level.objectiveLabel}
-          </span>
-          {debugEnabled && (
-            <>
+    <div className="absolute inset-0 pointer-events-none select-none flex flex-col justify-between p-2.5 sm:p-4">
+      {/* Top Resource Management HUD & Utility Actions */}
+      <div className="space-y-1.5">
+        <header className="flex flex-wrap items-start justify-between gap-2">
+          <div className="bg-[#120F0D]/90 border border-[#8C6239]/65 px-3 py-1.5 text-xs text-stone-200 flex flex-wrap items-center gap-x-3 gap-y-1.5 max-w-full">
+            <div className="flex items-center gap-2">
+              <span className="font-display font-bold text-amber-300 tracking-wider">
+                {level.shortTitle}
+              </span>
+              {debugEnabled && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-[#D48349] font-semibold">F3 Debug</span>
+                </>
+              )}
+            </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden sm:inline">|</span>
+
+            {/* Furnace Temp + Heat Meter */}
+            <div className="flex items-center gap-2" aria-label="Furnace Temperature">
+              <span className="text-stone-400">Hearth</span>
+              <span
+                className={`font-mono-tabular font-bold ${
+                  heat.operatingState === 'overheating'
+                    ? 'text-red-400'
+                    : heat.temperatureC >= heat.targetTemperatureC
+                      ? 'text-amber-300'
+                      : 'text-stone-100'
+                }`}
+              >
+                {Math.round(heat.temperatureC)}°C
+              </span>
+              <div className="relative w-20 h-2 bg-stone-900 border border-stone-700 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-150 ${
+                    heat.operatingState === 'overheating'
+                      ? 'bg-red-500'
+                      : heat.temperatureC >= 800
+                        ? 'bg-amber-400'
+                        : 'bg-[#D95B16]'
+                  }`}
+                  style={{ width: `${heatPercent}%` }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 bottom-0 w-0.5 bg-amber-100/85"
+                  style={{ left: `${targetPercent}%` }}
+                />
+              </div>
+              <span className={`font-medium ${statusToneClass}`}>
+                {heat.operatingStateLabel}
+              </span>
+            </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden sm:inline">|</span>
+
+            {/* Furnace Fuel */}
+            <div className="flex items-center gap-1.5" aria-label="Furnace Fuel">
+              <span className="text-stone-400">Fuel</span>
+              <div className="w-14 h-2 bg-stone-900 border border-stone-700 overflow-hidden">
+                <div
+                  className="h-full bg-[#D48349] transition-all duration-150"
+                  style={{ width: `${fuelPercent}%` }}
+                />
+              </div>
+              <span className="font-mono-tabular text-stone-100">
+                {heat.furnaceFuel.toFixed(1)}/{heat.furnaceFuelCapacity}
+              </span>
+            </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden sm:inline">|</span>
+
+            {/* Player Inventory & Storage Supply */}
+            <div className="flex items-center gap-2.5 font-mono-tabular">
+              <span className="text-stone-300">
+                Carry <strong className="text-amber-200">{heat.playerCharcoal}</strong>/{heat.playerCharcoalCapacity}
+              </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
-              <span className="font-mono-tabular text-[#D48349] font-semibold">F3 Debug On</span>
-            </>
+              <span className="text-stone-300">
+                Storage <strong className="text-stone-100">{heat.storageCharcoal}</strong>/{heat.storageCharcoalCapacity}
+              </span>
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              onMouseEnter={onButtonHover}
+              className="min-h-[36px] px-2.5 py-1 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              {muted ? 'Audio: Muted' : 'Audio: On'}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenSettings();
+              }}
+              onMouseEnter={onButtonHover}
+              className="min-h-[36px] px-2.5 py-1 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              Settings
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onReturnToMenu();
+              }}
+              onMouseEnter={onButtonHover}
+              className="min-h-[36px] px-2.5 py-1 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-300 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              Main Menu
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPause();
+              }}
+              onMouseEnter={onButtonHover}
+              className="min-h-[36px] px-3 py-1 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              Pause
+            </button>
+          </div>
+        </header>
+
+        {/* Compact Active Objective & Warning Strip */}
+        <div className="flex flex-col items-start gap-1 max-w-xl">
+          <div className="bg-[#110E0C]/86 border border-[#8C6239]/50 px-3 py-1.5 text-xs flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="font-mono-tabular font-semibold text-[#D48349]">
+              {heat.tutorialCompleted
+                ? 'Hearth Tutorial Complete'
+                : `Objective ${heat.objectiveIndex + 1}/${heat.totalObjectives}`}
+            </span>
+            <span aria-hidden="true" className="text-stone-600">·</span>
+            <span className="text-stone-100 font-medium">{heat.currentObjectiveTitle}</span>
+            {!heat.tutorialCompleted && heat.objectiveIndex === 6 && (
+              <>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="font-mono-tabular text-amber-300 font-semibold">
+                  Hold {heat.targetHoldSeconds.toFixed(1)}/{heat.targetHoldDurationSeconds.toFixed(1)}s
+                </span>
+                <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                  <span
+                    className="block h-full bg-amber-400 transition-all duration-150"
+                    style={{ width: `${holdPercent}%` }}
+                  />
+                </span>
+              </>
+            )}
+            <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
+          </div>
+
+          {heat.activeWarning && (
+            <div
+              role="status"
+              className={`px-3 py-1 border text-xs flex items-center gap-2 ${
+                heat.activeWarning.severity === 'critical'
+                  ? 'bg-[#25110E]/94 border-red-500/75 text-red-200'
+                  : heat.activeWarning.severity === 'success'
+                    ? 'bg-[#171B10]/92 border-amber-400/75 text-amber-200'
+                    : 'bg-[#1E1610]/92 border-[#D48349]/75 text-amber-100'
+              }`}
+            >
+              <span className="font-mono-tabular uppercase font-bold tracking-wider">
+                {heat.activeWarning.severity === 'critical'
+                  ? 'Critical'
+                  : heat.activeWarning.severity === 'success'
+                    ? 'Calibrated'
+                    : 'Warning'}
+              </span>
+              <span aria-hidden="true" className="text-stone-500">·</span>
+              <span>{heat.activeWarning.message}</span>
+            </div>
           )}
         </div>
+      </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleMute();
-            }}
-            onMouseEnter={onButtonHover}
-            className="min-h-[38px] px-3 py-1.5 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-          >
-            {muted ? 'Audio: Muted' : 'Audio: On'}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenSettings();
-            }}
-            onMouseEnter={onButtonHover}
-            className="min-h-[38px] px-3 py-1.5 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-          >
-            Settings
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onReturnToMenu();
-            }}
-            onMouseEnter={onButtonHover}
-            className="min-h-[38px] px-3 py-1.5 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-300 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-          >
-            Main Menu
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onPause();
-            }}
-            onMouseEnter={onButtonHover}
-            className="min-h-[38px] px-3.5 py-1.5 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
-          >
-            Pause
-          </button>
-        </div>
-      </header>
+      {/* Furnace Control Panel (opened by pressing E near Cinder Hearth) */}
+      {furnacePanelOpen && !isPaused && !showLevelIntro && (
+        <FurnaceControlPanel
+          heat={heat}
+          isInRange={isHearthInRange}
+          onLoadCharcoal={onLoadCharcoal}
+          onIgniteFurnace={onIgniteFurnace}
+          onExtinguishFurnace={onExtinguishFurnace}
+          onClose={onCloseFurnacePanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
 
       {/* Bottom Floor Equipment Information & Controls Panel (sits below y=595) */}
       <section
@@ -171,13 +371,16 @@ export function ForgeOverlay({
           {interactionMessage ? (
             <div className="space-y-0.5">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-semibold text-amber-300">Mechanism Notice</span>
+                <span className="font-semibold text-amber-300">Forge Notice</span>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="text-stone-200">{interactionMessage}</span>
               </div>
               {selectedStation && (
                 <p className="text-xs text-stone-400 leading-snug truncate">
-                  {selectedStation.label} ({formatSelectedStatus()}) · {selectedMeta?.purpose ?? selectedStation.description}
+                  {selectedStation.label} ({formatSelectedStatus()}) ·{' '}
+                  {renderStationLiveSummary(selectedStation.id, isSelectedInRange) ??
+                    selectedMeta?.purpose ??
+                    selectedStation.description}
                 </p>
               )}
             </div>
@@ -197,10 +400,14 @@ export function ForgeOverlay({
                 </span>
               </div>
               <p className="text-xs text-stone-300 leading-snug truncate sm:whitespace-normal">
-                {selectedStation.description}{' '}
-                {selectedMeta ? (
-                  <span className="text-stone-400">Purpose: {selectedMeta.purpose}</span>
-                ) : null}
+                {renderStationLiveSummary(selectedStation.id, isSelectedInRange) ?? (
+                  <>
+                    {selectedStation.description}{' '}
+                    {selectedMeta ? (
+                      <span className="text-stone-400">Purpose: {selectedMeta.purpose}</span>
+                    ) : null}
+                  </>
+                )}
               </p>
             </>
           ) : nearbyStation ? (
@@ -212,7 +419,13 @@ export function ForgeOverlay({
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-stone-100 font-medium">{formatNearbyStatus()}</span>
                 <span aria-hidden="true" className="text-stone-600">·</span>
-                <span className="text-stone-200">Press E to Inspect</span>
+                <span className="text-amber-200 font-medium">
+                  {nearbyStation.id === 'charcoal-storage'
+                    ? 'Press E to Collect Charcoal (+5)'
+                    : nearbyStation.id === 'cinder-hearth'
+                      ? 'Press E to Open Furnace Controls'
+                      : 'Press E to Inspect'}
+                </span>
                 {nearbyStationIds.length > 1 && (
                   <>
                     <span aria-hidden="true" className="text-stone-600">·</span>
@@ -223,26 +436,26 @@ export function ForgeOverlay({
                 )}
               </div>
               <p className="text-xs text-stone-400 leading-snug truncate">
-                Purpose: {nearbyMeta?.purpose ?? nearbyStation.shortRole} ·{' '}
-                {nearbyMeta?.availabilityNote ?? nearbyStation.plannedMechanicsNote}
+                {renderStationLiveSummary(nearbyStation.id, true) ??
+                  `Purpose: ${nearbyMeta?.purpose ?? nearbyStation.shortRole} · ${nearbyMeta?.availabilityNote ?? nearbyStation.plannedMechanicsNote}`}
               </p>
             </>
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Workshop Exploration'}
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Cinder Hearth & Charcoal'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Approach any apparatus to inspect nearby, or click a fixture for remote inspection'}
+                  : 'Collect charcoal at the storage bunker and fire the Cinder Hearth to 850°C'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Inspect · Space Test · Q Switch Nearby · Esc Close/Pause · F3 Debug
+            A/D or ←/→ Move · W/↑ Jump · E Collect / Hearth Controls · Q Switch Nearby · Space Activate · Esc Close/Pause · F3 Debug
           </p>
         </div>
 
@@ -325,7 +538,7 @@ export function ForgeOverlay({
                 {level.introTagline}
               </p>
               <p className="text-xs text-stone-400">
-                Move with A/D or arrows, jump onto benches with W, and press E or click any apparatus to inspect it.
+                Gather charcoal at the storage bunker with E, load and ignite the Cinder Hearth, and stabilize 850°C for 10 seconds without overheating.
               </p>
             </div>
 

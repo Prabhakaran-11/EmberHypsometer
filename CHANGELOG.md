@@ -2,6 +2,20 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.6.0] - Phase 06: Cinder Hearth and Heat Management
+
+### Added
+- **Heat Simulation & Charcoal Resource Modules (`src/heat/`)**: Added `HeatConfiguration.ts`, `FurnaceState.ts`, `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `ResourceManager.ts`, and `HeatSystem.ts` implementing strict charcoal conservation (`100` storage, `20` carry cap, `40` furnace hopper cap, `2` min ignition fuel), 7 operating states (`cold`, `igniting`, `heating`, `stable`, `overheating`, `cooling`, `fuel_depleted`), thermal bands (`25–1200°C`, overheating `>1000°C`), configurable `thermalEfficiency`, read-only telemetry, and a decoupled `BarometricHeatTransferTarget` interface for Phase 7+ barometric coupling.
+- **Furnace Control Panel & Resource HUD (`src/ui/`)**: Created `FurnaceControlPanel.tsx` featuring a custom SVG analog temperature dial (`25–1200°C`) with `850°C` target marker and `>1000°C` danger zone, digital temperature/`°C/s` readout, fuel hopper meter, `Load Charcoal`, `Ignite Furnace`, `Extinguish Furnace`, `Close`, and disabled-action explanations. Upgraded `ForgeOverlay.tsx` with a live Resource Management HUD (hearth temperature, heat meter, fuel meter, carry count, storage count, operating status, 7-step tutorial objective tracker with `10s` hold bar at `850°C`, and contextual warnings) and updated `HowToPlayModal.tsx`.
+- **Dynamic Fire, Charcoal Pile, Lighting & Procedural Audio**: Connected live furnace temperature, fuel ratio, and operating state to `Furnace.ts` (dark cold coals through intense overheating flames), `CharcoalStorage.ts` (remaining fuel heap scaling), `ForgePreviewScene.ts` (dynamic ember/spark/smoke emission rates and contextual nameplates), `LightingRenderer.ts` (ambient readability when cold + dynamic hearth bloom), and `AudioManager.ts` (charcoal collect/load, ignite, extinguish, fuel depleted, overheat warning, objective complete, and state-scaled fire crackle).
+- **Range-Gated Interaction & Save Persistence (`GameEngine.ts`, `InteractionManager.ts`, `storage.ts`)**: Marked `cinder-hearth` and `charcoal-storage` as `operational`, restricted physical transfers and furnace controls to in-range interaction while preserving remote inspection, paused thermal/fuel updates during `PAUSED` and `visibilitychange`, and extended `SaveData` with validated/clamped `heatState` (backwards compatible with Phases 2–5 saves).
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified charcoal capacity/conservation limits, ignition fuel threshold, heating trajectory (`20` charcoal peaking at `902°C` and completing the 7-step `850°C` `10s` hold tutorial without marking Level 1 completed), `40` charcoal overheating (`>1000°C`), cooling back to `25°C` ambient on fuel depletion or extinguish, level reset, `SaveData.heatState` persistence/clamping/legacy compatibility/corruption detection, Phase 5 collision & remote-gating regressions, and `AudioManager` Phase 6 cues via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, live keyboard DOM event dispatch, and Web Audio speaker output tests could not be run in this container because no browser binary is installed.
+
 ## [0.5.0] - Phase 05: Collision and Interaction System
 
 ### Added

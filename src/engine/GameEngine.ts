@@ -1,4 +1,5 @@
 import { AudioManager } from '../audio/AudioManager';
+import { HeatSystem } from '../heat/HeatSystem';
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
@@ -16,6 +17,7 @@ import {
   inspectSaveData,
   loadSettings,
   SaveData,
+  SavedHeatState,
   saveSettings,
   writeSaveData,
 } from '../utils/storage';
@@ -35,6 +37,7 @@ export class GameEngine {
   private readonly sceneManager: SceneManager;
   private readonly forgePreviewScene: ForgePreviewScene;
   private readonly audio: AudioManager;
+  private readonly heatSystem: HeatSystem;
   private readonly loop: GameLoop;
 
   private readonly listeners: Set<EngineListener> = new Set();
@@ -42,6 +45,7 @@ export class GameEngine {
   private readonly onWindowResizeBound: () => void;
   private readonly onFullscreenChangeBound: () => void;
   private readonly onBeforeUnloadBound: () => void;
+  private readonly onVisibilityChangeBound: () => void;
 
   private settings: GameSettings;
   private saveData: SaveData | null = null;
@@ -55,7 +59,11 @@ export class GameEngine {
   private nearbyDistance: number | null = null;
   private interactionMessage: string | null = null;
   private interactionMessageTimer = 0;
+  private furnacePanelOpen = false;
   private autoSaveElapsed = 0;
+  private hudSyncElapsed = 0;
+  private lastHudSyncKey = '';
+  private isPageHidden = false;
   private debugEnabled = false;
   private fps = 60;
   private isFullscreen = false;
@@ -74,6 +82,7 @@ export class GameEngine {
     this.stateManager = new GameStateManager();
     this.sceneManager = new SceneManager();
     this.audio = new AudioManager();
+    this.heatSystem = new HeatSystem();
 
     this.settings = loadSettings();
     this.audio.applySettings(this.settings);
@@ -88,10 +97,12 @@ export class GameEngine {
     this.onWindowResizeBound = this.handleResize.bind(this);
     this.onFullscreenChangeBound = this.handleFullscreenChange.bind(this);
     this.onBeforeUnloadBound = this.persistActivePlayerState.bind(this);
+    this.onVisibilityChangeBound = this.handleVisibilityChange.bind(this);
 
     window.addEventListener('resize', this.onWindowResizeBound);
     window.addEventListener('beforeunload', this.onBeforeUnloadBound);
     document.addEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
@@ -110,15 +121,33 @@ export class GameEngine {
     this.corruptedSaveDetected = result.status === 'corrupted';
   }
 
+  private buildSavedHeatState(): SavedHeatState {
+    const snap = this.heatSystem.getSnapshot();
+    return {
+      playerCharcoal: snap.playerCharcoal,
+      storageCharcoal: snap.storageCharcoal,
+      furnaceFuel: snap.furnaceFuel,
+      furnaceTemperatureC: snap.temperatureC,
+      isLit: snap.isLit,
+      operatingState: snap.operatingState,
+      currentObjectiveIndex: snap.objectiveIndex,
+      completedObjectiveIds: [...snap.completedObjectiveIds],
+      targetHoldSeconds: snap.targetHoldSeconds,
+      tutorialCompleted: snap.tutorialCompleted,
+    };
+  }
+
   private persistActivePlayerState(): void {
     if (!this.saveData || this.sceneManager.getActiveSceneId() !== 'forge-preview') {
       return;
     }
     const playerState = this.forgePreviewScene.getPlayerSavedState();
+    const heatState = this.buildSavedHeatState();
     this.saveData = {
       ...this.saveData,
       currentLevelId: this.activeLevelId,
       playerState,
+      heatState,
       updatedAt: new Date().toISOString(),
     };
     writeSaveData(this.saveData);
@@ -137,6 +166,7 @@ export class GameEngine {
     const playerPosition = isForgeActive
       ? this.forgePreviewScene.getPlayerSavedState()
       : { ...DEFAULT_FORGE_SPAWN };
+    const heat = this.heatSystem.getSnapshot();
 
     return {
       gameState: this.stateManager.getState(),
@@ -154,6 +184,8 @@ export class GameEngine {
       nearbyDistance: this.nearbyDistance,
       interactionMessage: this.interactionMessage,
       playerPosition,
+      heat,
+      furnacePanelOpen: this.furnacePanelOpen,
       debugEnabled: this.debugEnabled,
       fps: Math.round(this.fps),
       hasSaveData: this.saveData !== null,
@@ -163,6 +195,12 @@ export class GameEngine {
             ...this.saveData,
             completedLevelIds: [...this.saveData.completedLevelIds],
             playerState: this.saveData.playerState ? { ...this.saveData.playerState } : undefined,
+            heatState: this.saveData.heatState
+              ? {
+                  ...this.saveData.heatState,
+                  completedObjectiveIds: [...this.saveData.heatState.completedObjectiveIds],
+                }
+              : undefined,
           }
         : null,
       settings: { ...this.settings },
@@ -186,6 +224,9 @@ export class GameEngine {
     this.selectedStationId = stationId;
     this.interactionMessage = null;
     this.interactionMessageTimer = 0;
+    if (stationId !== 'cinder-hearth' && this.furnacePanelOpen) {
+      this.furnacePanelOpen = false;
+    }
     this.forgePreviewScene.setSelectedStationId(stationId);
     if (stationId) {
       this.forgePreviewScene.triggerInspectAnimation();
@@ -247,6 +288,16 @@ export class GameEngine {
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.spawnPlayer(this.saveData.playerState);
     this.syncNearbyFromScene();
+
+    this.heatSystem.reset();
+    if (this.saveData.heatState) {
+      this.heatSystem.restore(this.saveData.heatState);
+    }
+    this.heatSystem.evaluateObjectives(this.nearbyStationIds);
+    this.furnacePanelOpen = false;
+    const heatSnap = this.heatSystem.getSnapshot();
+    this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
+
     this.stateManager.setState('FORGE_PREVIEW');
     this.audio.setSimulationState(true, false);
     this.notify();
@@ -280,14 +331,20 @@ export class GameEngine {
     this.interactionMessageTimer = 0;
 
     this.physics.reset();
+    this.heatSystem.reset();
+    this.furnacePanelOpen = false;
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
     this.syncNearbyFromScene();
+    this.heatSystem.evaluateObjectives(this.nearbyStationIds);
+    const heatSnap = this.heatSystem.getSnapshot();
+    this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
 
     const freshSave = createNewSaveData(
       levelId,
       completedIds,
       this.forgePreviewScene.getPlayerSavedState(),
+      this.buildSavedHeatState(),
     );
     writeSaveData(freshSave);
     this.saveData = freshSave;
@@ -377,6 +434,8 @@ export class GameEngine {
   public restartLevel(): void {
     this.audio.playUiClick();
     this.physics.reset();
+    this.heatSystem.reset();
+    this.furnacePanelOpen = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.interactionMessage = null;
@@ -386,6 +445,9 @@ export class GameEngine {
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
     this.syncNearbyFromScene();
+    this.heatSystem.evaluateObjectives(this.nearbyStationIds);
+    const heatSnap = this.heatSystem.getSnapshot();
+    this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.persistActivePlayerState();
 
     this.showLevelIntro = true;
@@ -398,6 +460,7 @@ export class GameEngine {
     this.persistActivePlayerState();
     this.audio.playUiClick();
     this.physics.reset();
+    this.furnacePanelOpen = false;
     this.showLevelIntro = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
@@ -452,6 +515,116 @@ export class GameEngine {
     }
   }
 
+  public closeFurnacePanel(): void {
+    if (!this.furnacePanelOpen) return;
+    this.furnacePanelOpen = false;
+    this.audio.playPanelClose();
+    this.notify();
+  }
+
+  public collectCharcoalAtStorage(): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    if (!this.forgePreviewScene.isStationInRange('charcoal-storage')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage('Move closer to Charcoal Storage to collect charcoal.');
+      this.notify();
+      return;
+    }
+
+    const res = this.heatSystem.collectCharcoal();
+    if (res.collected > 0) {
+      this.audio.playCharcoalCollect();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message);
+    this.notify();
+  }
+
+  public loadCharcoalIntoFurnace(): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    if (!this.forgePreviewScene.isStationInRange('cinder-hearth')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage('Out of range — step up to Cinder Hearth to load charcoal.');
+      this.notify();
+      return;
+    }
+
+    const res = this.heatSystem.loadCharcoal();
+    if (res.loaded > 0) {
+      this.audio.playCharcoalLoad();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message);
+    this.notify();
+  }
+
+  public igniteFurnace(): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    if (!this.forgePreviewScene.isStationInRange('cinder-hearth')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage('Out of range — step up to Cinder Hearth to ignite the furnace.');
+      this.notify();
+      return;
+    }
+
+    const res = this.heatSystem.igniteFurnace();
+    if (res.ok) {
+      this.audio.playFurnaceIgnite();
+      this.forgePreviewScene.triggerInspectAnimation();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message);
+    this.notify();
+  }
+
+  public extinguishFurnace(): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    if (!this.forgePreviewScene.isStationInRange('cinder-hearth')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage('Out of range — step up to Cinder Hearth to extinguish the furnace.');
+      this.notify();
+      return;
+    }
+
+    const res = this.heatSystem.extinguishFurnace();
+    if (res.ok) {
+      this.audio.playFurnaceExtinguish();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    this.setTransientMessage(res.message);
+    this.notify();
+  }
+
+  private setTransientMessage(message: string, duration = 4.2): void {
+    this.interactionMessage = message;
+    this.interactionMessageTimer = duration;
+  }
+
+  private handleVisibilityChange(): void {
+    if (this.destroyed || typeof document === 'undefined') return;
+    this.isPageHidden = document.hidden;
+    if (document.hidden) {
+      this.persistActivePlayerState();
+    }
+  }
+
   private handleFullscreenChange(): void {
     if (this.destroyed) return;
     this.isFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
@@ -464,21 +637,55 @@ export class GameEngine {
     this.notify();
   }
 
+  private handleOperationalStationAction(stationId: string): void {
+    if (stationId === 'charcoal-storage') {
+      this.selectedStationId = stationId;
+      this.collectCharcoalAtStorage();
+      return;
+    }
+
+    if (stationId === 'cinder-hearth') {
+      if (!this.forgePreviewScene.isStationInRange('cinder-hearth')) {
+        this.audio.playMechanismBlocked();
+        this.setTransientMessage('Out of range — step up to Cinder Hearth to open Furnace Controls.');
+        this.notify();
+        return;
+      }
+      this.selectedStationId = stationId;
+      this.furnacePanelOpen = !this.furnacePanelOpen;
+      if (this.furnacePanelOpen) {
+        this.audio.playPanelOpen();
+      } else {
+        this.audio.playPanelClose();
+      }
+      this.notify();
+    }
+  }
+
   private handleActivateAttempt(result: InteractionAttemptResult): void {
+    if (
+      result.outcome === 'activated' &&
+      result.interactable &&
+      (result.interactable.id === 'charcoal-storage' || result.interactable.id === 'cinder-hearth')
+    ) {
+      this.handleOperationalStationAction(result.interactable.id);
+      return;
+    }
+
     if (result.outcome === 'locked') {
       this.audio.playLockedMechanism();
     } else {
       this.audio.playMechanismBlocked();
     }
-    this.interactionMessage =
+    this.setTransientMessage(
       result.message ??
-      'No equipment nearby or selected — approach an apparatus and press E to inspect.';
-    this.interactionMessageTimer = 4.2;
+        'No equipment nearby or selected — approach an apparatus and press E to inspect.',
+    );
     this.notify();
   }
 
   private stepFrame(dt: number): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.isPageHidden) return;
 
     if (dt > 0) {
       const instantFps = Math.min(240, 1 / Math.max(dt, 0.001));
@@ -500,12 +707,48 @@ export class GameEngine {
       }
 
       if (canControlPlayer) {
+        const heatEvents = this.heatSystem.step(dt, this.nearbyStationIds);
+        const heatSnap = this.heatSystem.getSnapshot();
+        this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
+
+        if (heatEvents.fuelDepletedNow) {
+          this.audio.playFuelDepleted();
+        }
+        if (heatEvents.enteredOverheating) {
+          this.audio.playOverheatWarning();
+        }
+        if (heatEvents.objectiveCompleted) {
+          this.audio.playObjectiveComplete();
+          if (heatEvents.tutorialJustCompleted) {
+            this.setTransientMessage(
+              'Tutorial Complete! Foothill Forge thermal target achieved (850°C held for 10s).',
+              6.0,
+            );
+          }
+        }
+
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.activeWarning?.code ?? ''}`;
+        this.hudSyncElapsed += dt;
+        if (
+          syncKey !== this.lastHudSyncKey &&
+          (this.hudSyncElapsed >= 0.1 ||
+            heatEvents.fuelDepletedNow ||
+            heatEvents.enteredOverheating ||
+            heatEvents.objectiveCompleted !== null)
+        ) {
+          this.lastHudSyncKey = syncKey;
+          this.hudSyncElapsed = 0;
+          this.notify();
+        }
+
         this.autoSaveElapsed += dt;
         if (this.autoSaveElapsed >= 2.0) {
           this.autoSaveElapsed = 0;
           this.persistActivePlayerState();
         }
       }
+
+      const currentHeatSnapshot = this.heatSystem.getSnapshot();
 
       this.sceneManager.update({
         dt,
@@ -516,6 +759,7 @@ export class GameEngine {
         activeLevelId: this.activeLevelId,
         canControlPlayer,
         selectedStationId: this.selectedStationId,
+        heatSnapshot: currentHeatSnapshot,
         debugEnabled: this.debugEnabled,
         fps: Math.round(this.fps),
         onStationHover: canControlPlayer
@@ -533,6 +777,9 @@ export class GameEngine {
               this.selectedStationId = stationId;
               this.interactionMessage = null;
               this.interactionMessageTimer = 0;
+              if (stationId !== 'cinder-hearth' && this.furnacePanelOpen) {
+                this.furnacePanelOpen = false;
+              }
               if (stationId) {
                 if (prevId === null) {
                   this.audio.playPanelOpen();
@@ -551,11 +798,23 @@ export class GameEngine {
               this.nearbyStationId = focusedId;
               this.nearbyStationIds = eligibleIds;
               this.nearbyDistance = nearestDistance;
+              if (this.furnacePanelOpen && !eligibleIds.includes('cinder-hearth')) {
+                this.furnacePanelOpen = false;
+                this.audio.playPanelClose();
+              }
+              const objRes = this.heatSystem.evaluateObjectives(eligibleIds);
+              if (objRes.objectiveCompleted) {
+                this.audio.playObjectiveComplete();
+              }
               this.notify();
             }
           : undefined,
         onPlayerInspect: canControlPlayer
           ? (stationId) => {
+              if (stationId === 'charcoal-storage' || stationId === 'cinder-hearth') {
+                this.handleOperationalStationAction(stationId);
+                return;
+              }
               const prevId = this.selectedStationId;
               this.selectedStationId = stationId;
               this.interactionMessage = null;
@@ -618,6 +877,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.furnacePanelOpen) {
+          this.closeFurnacePanel();
         } else if (this.selectedStationId !== null) {
           this.selectStation(null);
         } else {
@@ -645,6 +906,7 @@ export class GameEngine {
     window.removeEventListener('resize', this.onWindowResizeBound);
     window.removeEventListener('beforeunload', this.onBeforeUnloadBound);
     document.removeEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityChangeBound);
 
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();

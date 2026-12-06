@@ -40,33 +40,33 @@ const STATION_METADATA: Record<
   }
 > = {
   'cinder-hearth': {
-    purpose: 'Generates primary thermal draft and radiant heat for barometric boiling.',
-    availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 5 — active combustion & heat control arrive in later phases.',
+    purpose: 'Primary coal-fired furnace generating controlled thermal heat (up to 1200°C).',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to open Furnace Controls (Load, Ignite, Extinguish).',
     archetype: 'station',
   },
   'charcoal-storage': {
-    purpose: 'Stores rationed fuel charges used to sustain steady furnace temperatures.',
-    availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 5 — charcoal rationing & refueling arrive in later phases.',
+    purpose: 'Stores rationed forge charcoal (100 units max) gathered for furnace firing.',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to collect charcoal into your inventory.',
     archetype: 'charcoal_draft',
   },
   'bellows-assembly': {
     purpose: 'Pumps pressurized airflow through the tuyere to regulate hearth draft.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 5 — manual bellows pumping arrives in later phases.',
+    availabilityNote: 'Unavailable in Phase 6 — manual bellows pumping arrives in later phases.',
     archetype: 'control_lever',
   },
   'barometric-tubes': {
     purpose: 'Displays boiling vapor equilibrium across sealed barometric glass columns.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 5 — vapor equilibrium physics arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 6 — vapor equilibrium physics arrive in later phases.',
     archetype: 'mechanical_valve',
   },
   'pressure-gauge': {
     purpose: 'Indicates manifold steam pressure along the overhead copper conduit.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 5 — live pressure telemetry arrives in later phases.',
+    availabilityNote: 'Unavailable in Phase 6 — live pressure telemetry arrives in later phases.',
     archetype: 'calibration_node',
   },
   'hypsometer-instrument': {
@@ -78,7 +78,7 @@ const STATION_METADATA: Record<
   'blacksmith-workbench': {
     purpose: 'Provides heavy oak tooling surface for anvil work and brass instrument setup.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 5 — tool crafting & adjustments arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 6 — tool crafting & adjustments arrive in later phases.',
     archetype: 'station',
   },
   'coupled-gear-mechanism': {
@@ -473,6 +473,15 @@ export class InteractionManager {
 
     if (target.onActivate) {
       return target.onActivate();
+    }
+
+    if (target.availability === 'operational') {
+      target.state = 'active';
+      return {
+        outcome: 'activated',
+        interactable: target,
+        message: null,
+      };
     }
 
     if (target.availability === 'locked') {

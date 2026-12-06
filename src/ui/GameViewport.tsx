@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineSnapshot } from '../engine/types';
+import { HeatSystem } from '../heat/HeatSystem';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
 import { DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
@@ -27,6 +28,8 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   nearbyDistance: null,
   interactionMessage: null,
   playerPosition: { ...DEFAULT_FORGE_SPAWN },
+  heat: new HeatSystem().getSnapshot(),
+  furnacePanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -155,10 +158,16 @@ export function GameViewport() {
               nearbyStationIds={snapshot.nearbyStationIds}
               nearbyDistance={snapshot.nearbyDistance}
               interactionMessage={snapshot.interactionMessage}
+              heat={snapshot.heat}
+              furnacePanelOpen={snapshot.furnacePanelOpen}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
               onSelectStation={(stationId) => engine?.selectStation(stationId)}
               onCycleNearby={() => engine?.cycleNearbyStation()}
+              onCloseFurnacePanel={() => engine?.closeFurnacePanel()}
+              onLoadCharcoal={() => engine?.loadCharcoalIntoFurnace()}
+              onIgniteFurnace={() => engine?.igniteFurnace()}
+              onExtinguishFurnace={() => engine?.extinguishFurnace()}
               onDismissLevelIntro={() => engine?.dismissLevelIntro()}
               onToggleMute={() => engine?.toggleMute()}
               onPause={() => engine?.pauseGame()}

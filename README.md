@@ -1,11 +1,11 @@
 # Ember Hypsometer
 
-**Ember Hypsometer** is a 2D resource-management puzzle game set in a dark medieval industrial blacksmith forge. Players manage a cinder-hearth furnace, charcoal drafts, boiling barometric tubes, elevation measurements, and coupled bronze gears across two planned playable levels.
+**Ember Hypsometer** is a 2D resource-management puzzle game set in a dark medieval industrial blacksmith forge. Players manage a cinder-hearth furnace, charcoal fuel supplies, draft airflow, boiling barometric tubes, elevation measurements, and coupled bronze gears across two planned playable levels.
 
 ## Development Status
 
-- **Current Milestone**: Phase 5 of 20 — Collision and Interaction System (Completed & Validated)
-- **Version**: `0.5.0`
+- **Current Milestone**: Phase 6 of 20 — Cinder Hearth and Heat Management (Completed & Validated)
+- **Version**: `0.6.0`
 
 ## Core Architecture
 
@@ -16,37 +16,38 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth ambience, station SFX, player foley & lock cues
+├── audio/        # Web Audio API synthesizer for UI cues, state-scaled hearth ambience, fire crackles & furnace SFX
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
-├── input/        # Keyboard (with held-key protection) and DPR-scaled logical pointer input handling
+├── heat/         # HeatConfiguration, FurnaceState, CharcoalInventory, FuelSystem, ThermalSimulation, FurnaceController, ResourceManager, HeatSystem
+├── input/        # Keyboard (with held-key repeat protection) and DPR-scaled logical pointer input handling
 ├── interaction/  # Reusable InteractionTypes, InteractionManager (proximity, cycling, range gating, future stubs)
 ├── levels/       # Level configuration types, 8 forge workstation bounds, InteractionSystem adapter
-├── objects/      # PlayerEntity, PlayerAnimationController, forge equipment entities, and pooled particle systems
+├── objects/      # PlayerEntity, PlayerAnimationController, dynamic Furnace & CharcoalStorage entities, pooled particles
 ├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
-├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, proximity inspection)
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay
-└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence
+├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic thermal effects)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel
+└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings & heatState)
 ```
 
-See `docs/ARCHITECTURE.md` for detailed module responsibilities, collision categories, interaction states, and extension patterns.
+See `docs/ARCHITECTURE.md` for thermal simulation formulas, charcoal conservation rules, furnace operating states, collision categories, and extension patterns.
 
-## Phase 5 Controls
+## Phase 6 Controls
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
 - **Jump**: `W` or `Up Arrow` (climb onto the Charcoal Storage bunker and Blacksmith Workbench to reach elevated gauges and bellows)
-- **Inspect Nearby Equipment**: `E` (or click any station / use `Prev` and `Next` HUD buttons for remote inspection)
+- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) when beside **Charcoal Storage**, opens **Furnace Controls** when beside **Cinder Hearth**, or inspects non-operational fixtures (mouse / `Prev` / `Next` allow remote inspection only without operating mechanisms)
 - **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
-- **Test Mechanism**: `Space` (range-gated physical test displaying locked/unavailable status for upcoming puzzle phases)
-- **Close Panel / Pause**: `Escape` (closes active equipment inspection panel first, then pauses simulation)
+- **Activate Mechanism**: `Space` (triggers operational mechanisms when in range, or shows locked/unavailable status for upcoming puzzle phases)
+- **Close Panel / Pause**: `Escape` (closes Furnace Controls or active equipment panel first, then pauses simulation)
 - **Toggle Collision Debug Mode**: `F3` (displays player AABB, solid/platform hitboxes, trigger zones, interaction zones, distance, and FPS)
 
-## Phase 5 Features
+## Phase 6 Features
 
-- **Reusable AABB Collision & Trigger Architecture (`src/physics/`)**: Modular `BoundingBox`, `Collider`, `CollisionResolver`, `CollisionManager`, and `TriggerZone` (`TriggerTracker` enter/stay/exit) supporting 6 collision categories, zero-penetration resolution, elevated one-way platforms, and safe positioning clamping (`ensureSafePosition`).
-- **Reusable Interaction System (`src/interaction/`)**: `InteractionManager` covering all 8 forge workstations plus factory registration (`registerFutureMechanismStub`) for future `puzzle_ring`, `control_lever`, `mechanical_valve`, `calibration_node`, and `charcoal_draft` mechanisms.
-- **Proximity Priority, Multi-Target Switching & Range Gating**: Evaluates player reach against expanded workstation zones, prioritizes upper-wall instruments when standing on elevated platforms, supports `Q` cycling across overlapping zones, allows remote inspection via mouse/`Prev`/`Next`, and restricts physical `Space` tests to in-range equipment while surfacing `locked` (`Coupled Gear Mechanism`, `Hypsometer Instrument`) vs `unavailable` states.
-- **Equipment Information Panel, Audio & Debug Overlay**: Upgraded HUD showing equipment name, purpose, interaction state (`Selected · In Range` / `Remote Inspection` / `Locked`), and availability notes; added procedural selection, lock, panel open, and panel close audio cues; added `F3` wireframe collision debug view.
+- **Cinder Hearth & Thermal Simulation (`src/heat/`)**: Full furnace lifecycle (`cold`, `igniting`, `heating`, `stable`, `overheating`, `cooling`, `fuel_depleted`) ranging from ambient `25°C` to `1200°C`, with optimal heat (`800–1000°C`), overheating detection (`>1000°C`), configurable `thermalEfficiency`, and a decoupled `computeBarometricHeatTransfer()` stub for future water-boiling mechanics.
+- **Charcoal Conservation & Resource Management**: Strict supply limits (**100** charcoal storage reserve, **20** player carrying capacity collected in `+5` scoops, **40** furnace hopper capacity loaded in `+10` charges, minimum **2** units to ignite) with level restart resetting defaults cleanly.
+- **Furnace Control Panel & Resource Management HUD (`FurnaceControlPanel.tsx`, `ForgeOverlay.tsx`)**: Analog SVG temperature dial (`25–1200°C`) with `850°C` target tick and overheat arc, digital `°C` + net `°C/s` readout, hopper/inventory/storage meters, `Load Charcoal`, `Ignite Furnace`, `Extinguish Furnace`, disabled-action explanations, and a **7-step Foothill Forge tutorial** culminating in holding `850°C` for `10s`.
+- **Dynamic Fire Visuals, Lighting, Audio & Persistence**: Furnace chamber coals, flame height/color, overheating glow, heat shimmer, storage coal heap level, ember/spark/smoke particle spawn rates, state-scaled Web Audio crackle/ignition/extinguish/warning cues, and backwards-compatible `SaveData.heatState` persistence (pausing burn/thermal steps when paused or tab-hidden).
 
 ## Development & Verification
 

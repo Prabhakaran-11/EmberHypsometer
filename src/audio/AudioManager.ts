@@ -1,3 +1,4 @@
+import { FurnaceOperatingState } from '../heat/FurnaceState';
 import { clamp } from '../utils/math';
 import { createDefaultSettings, GameSettings } from '../utils/storage';
 
@@ -7,11 +8,15 @@ export class AudioManager {
   private ambientGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
   private gearIntervalId: number | null = null;
+  private crackleIntervalId: number | null = null;
   private settings: GameSettings = createDefaultSettings();
   private isAmbientRunning = false;
   private simulationPaused = false;
   private inForgeScene = false;
+  private furnaceState: FurnaceOperatingState = 'cold';
+  private furnaceHeatNorm = 0;
   private lastHoverAtMs = 0;
+  private lastOverheatWarnAtMs = 0;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
@@ -22,6 +27,16 @@ export class AudioManager {
     this.inForgeScene = inForge;
     this.simulationPaused = paused;
     this.syncVolumes();
+  }
+
+  public setFurnaceAudioState(state: FurnaceOperatingState, normalizedHeat: number): void {
+    const nextHeat = clamp(normalizedHeat, 0, 1);
+    const changed = this.furnaceState !== state || Math.abs(this.furnaceHeatNorm - nextHeat) > 0.04;
+    this.furnaceState = state;
+    this.furnaceHeatNorm = nextHeat;
+    if (changed) {
+      this.syncVolumes();
+    }
   }
 
   public unlock(): void {
@@ -59,6 +74,14 @@ export class AudioManager {
           this.playMechanicalGearTick();
         }
       }, 1450);
+    }
+
+    if (this.crackleIntervalId === null) {
+      this.crackleIntervalId = window.setInterval(() => {
+        if (this.inForgeScene && !this.simulationPaused) {
+          this.maybePlayFireCrackle();
+        }
+      }, 420);
     }
   }
 
@@ -418,6 +441,233 @@ export class AudioManager {
     osc.stop(now + 0.065);
   }
 
+  public playCharcoalCollect(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    this.playCoalShift();
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now + 0.03);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+
+    const peak = clamp(this.settings.sfxVolume * 0.07, 0, 0.15);
+    gain.gain.setValueAtTime(0.001, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now + 0.03);
+    osc.stop(now + 0.1);
+  }
+
+  public playCharcoalLoad(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const start = now + i * 0.045;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(165 - i * 22, start);
+      osc.frequency.exponentialRampToValueAtTime(62, start + 0.075);
+
+      const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.19);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.08);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.085);
+    }
+  }
+
+  public playFurnaceIgnite(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    // Whoosh noise burst + rising ember chime
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.28);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(620, now + 0.24);
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.14, 0, 0.28);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playFurnaceExtinguish(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.22);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(900, now);
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.18);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playFuelDepleted(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(76, now + 0.26);
+
+    const peak = clamp(this.settings.sfxVolume * 0.1, 0, 0.2);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.27);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  public playOverheatWarning(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastOverheatWarnAtMs < 3500) {
+      return;
+    }
+    this.lastOverheatWarnAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const start = now + i * 0.13;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, start);
+      osc.frequency.exponentialRampToValueAtTime(420, start + 0.09);
+
+      const peak = clamp(this.settings.sfxVolume * 0.055, 0, 0.12);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.1);
+    }
+  }
+
+  public playObjectiveComplete(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [440, 554.37, 659.25];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.07;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], start);
+
+      const peak = clamp(this.settings.sfxVolume * 0.075, 0, 0.15);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.19);
+    }
+  }
+
+  private maybePlayFireCrackle(): void {
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.settings.sfxVolume <= 0 ||
+      this.furnaceState === 'cold'
+    ) {
+      return;
+    }
+    const probability =
+      this.furnaceState === 'overheating'
+        ? 0.72
+        : this.furnaceState === 'stable' || this.furnaceState === 'heating'
+          ? 0.45
+          : this.furnaceState === 'igniting'
+            ? 0.6
+            : this.furnaceHeatNorm > 0.15
+              ? 0.2
+              : 0;
+    if (Math.random() > probability) return;
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1100 + Math.random() * 1400, now);
+    osc.frequency.exponentialRampToValueAtTime(320, now + 0.018);
+
+    const peak = clamp(this.settings.sfxVolume * (0.014 + this.furnaceHeatNorm * 0.025), 0, 0.055);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.025);
+  }
+
   private playBellowsPuff(): void {
     if (!this.context || !this.masterGain) return;
     const sampleRate = this.context.sampleRate;
@@ -532,16 +782,31 @@ export class AudioManager {
     if (!this.context || !this.masterGain || !this.ambientGain) return;
     const now = this.context.currentTime;
     const master = this.settings.muted || this.simulationPaused ? 0 : clamp(this.settings.masterVolume, 0, 1);
-    const ambient = clamp(this.settings.sfxVolume * 0.12, 0, 0.24);
+    const stateScale =
+      !this.inForgeScene
+        ? 1.0
+        : this.furnaceState === 'cold'
+          ? 0.25
+          : this.furnaceState === 'cooling' || this.furnaceState === 'fuel_depleted'
+            ? 0.35 + this.furnaceHeatNorm * 0.45
+            : this.furnaceState === 'overheating'
+              ? 1.45
+              : 0.65 + this.furnaceHeatNorm * 0.75;
+    const ambient = clamp(this.settings.sfxVolume * 0.12 * stateScale, 0, 0.28);
 
     this.masterGain.gain.setTargetAtTime(master, now, 0.03);
-    this.ambientGain.gain.setTargetAtTime(ambient, now, 0.05);
+    this.ambientGain.gain.setTargetAtTime(ambient, now, 0.08);
   }
 
   public destroy(): void {
     if (this.gearIntervalId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.gearIntervalId);
       this.gearIntervalId = null;
+    }
+
+    if (this.crackleIntervalId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.crackleIntervalId);
+      this.crackleIntervalId = null;
     }
 
     if (this.ambientSource) {

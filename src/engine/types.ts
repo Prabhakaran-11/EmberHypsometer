@@ -1,3 +1,4 @@
+import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { ScaledViewport } from '../rendering/CanvasScaler';
 import { GameSettings, SaveData, SavedPlayerState } from '../utils/storage';
@@ -29,6 +30,8 @@ export interface EngineSnapshot {
   nearbyDistance: number | null;
   interactionMessage: string | null;
   playerPosition: SavedPlayerState;
+  heat: HeatSystemSnapshot;
+  furnacePanelOpen: boolean;
   debugEnabled: boolean;
   fps: number;
   hasSaveData: boolean;

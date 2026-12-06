@@ -1,5 +1,6 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
 import { PlayerController } from '../engine/PlayerController';
+import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { Interactable } from '../interaction/InteractionTypes';
 import { findStationAtPoint, getStationById } from '../levels/levelRegistry';
 import { StationPlacement } from '../levels/levelTypes';
@@ -56,6 +57,7 @@ export class ForgePreviewScene implements BaseScene {
   private nearbyInteractable: Interactable | null = null;
   private eligibleNearbyCount = 0;
   private selectedStationId: string | null = null;
+  private latestHeat: HeatSystemSnapshot | null = null;
   private selectPulse = 0;
   private interactionFeedbackPulse = 0;
 
@@ -165,6 +167,7 @@ export class ForgePreviewScene implements BaseScene {
       reducedMotion,
       canControlPlayer = false,
       selectedStationId = this.selectedStationId,
+      heatSnapshot,
       debugEnabled = false,
       fps = 60,
       onStationHover,
@@ -184,6 +187,7 @@ export class ForgePreviewScene implements BaseScene {
     this.density = particleDensity;
     this.reducedMotion = reducedMotion;
     this.selectedStationId = selectedStationId;
+    this.latestHeat = heatSnapshot ?? null;
     this.debugEnabled = debugEnabled;
     this.currentFps = fps;
 
@@ -202,7 +206,26 @@ export class ForgePreviewScene implements BaseScene {
     }
 
     this.backgroundGears.update(dt, elapsed, reducedMotion);
-    this.furnace.update(dt, elapsed, reducedMotion);
+    if (heatSnapshot) {
+      this.furnace.update(dt, elapsed, reducedMotion, {
+        temperatureC: heatSnapshot.temperatureC,
+        ambientTemperatureC: heatSnapshot.ambientTemperatureC,
+        maxTemperatureC: heatSnapshot.maxTemperatureC,
+        operatingState: heatSnapshot.operatingState,
+        isLit: heatSnapshot.isLit,
+        fuelRatio:
+          heatSnapshot.furnaceFuelCapacity > 0
+            ? heatSnapshot.furnaceFuel / heatSnapshot.furnaceFuelCapacity
+            : 0,
+      });
+      this.charcoalStorage.setFillRatio(
+        heatSnapshot.storageCharcoalCapacity > 0
+          ? heatSnapshot.storageCharcoal / heatSnapshot.storageCharcoalCapacity
+          : 0,
+      );
+    } else {
+      this.furnace.update(dt, elapsed, reducedMotion);
+    }
     this.bellows.update(dt, elapsed, reducedMotion);
     this.charcoalStorage.update(dt, elapsed);
     this.pipeAssembly.update(dt, elapsed, reducedMotion);
@@ -240,7 +263,10 @@ export class ForgePreviewScene implements BaseScene {
         this.selectedStationId = target.id;
         this.selectPulse = 1;
         this.interactionFeedbackPulse = 1;
-        if (target.id === 'cinder-hearth') {
+        if (
+          target.id === 'cinder-hearth' &&
+          (this.latestHeat === null || this.latestHeat.isLit || this.latestHeat.normalizedHeat > 0.05)
+        ) {
           this.triggerHearthFlare(particleDensity);
         }
         onPlayerInspect?.(target.id);
@@ -272,7 +298,10 @@ export class ForgePreviewScene implements BaseScene {
         this.playerController.triggerInspectAnimation();
         onStationSelect?.(this.hoveredStation.id);
 
-        if (this.hoveredStation.id === 'cinder-hearth') {
+        if (
+          this.hoveredStation.id === 'cinder-hearth' &&
+          (this.latestHeat === null || this.latestHeat.isLit || this.latestHeat.normalizedHeat > 0.05)
+        ) {
           this.triggerHearthFlare(particleDensity);
           onEmberStir?.();
         }
@@ -296,20 +325,46 @@ export class ForgePreviewScene implements BaseScene {
       this.highlightAlphaMap.set(item.id, nextAlpha < 0.01 ? 0 : nextAlpha);
     }
 
-    const emberInterval = particleDensity === 'low' ? 0.24 : particleDensity === 'medium' ? 0.14 : 0.085;
-    this.spawnTimer += dt;
-    while (this.spawnTimer >= emberInterval) {
-      this.spawnTimer -= emberInterval;
-      const origin = this.furnace.getEmberOrigin();
-      this.embers.spawn(origin.x + randomRange(-44, 48), origin.y + randomRange(-14, 12), 1.0);
+    const densityScale = particleDensity === 'low' ? 2.6 : particleDensity === 'medium' ? 1.5 : 1.0;
+    const heatNorm = heatSnapshot ? heatSnapshot.normalizedHeat : 0.7;
+    const isLit = heatSnapshot ? heatSnapshot.isLit : true;
+    const opState = heatSnapshot ? heatSnapshot.operatingState : 'stable';
+
+    if (isLit || heatNorm > 0.08) {
+      const emberBase = isLit
+        ? Math.max(0.065, 0.24 - heatNorm * 0.17)
+        : Math.max(0.22, 0.7 - heatNorm * 0.42);
+      const emberInterval = emberBase * densityScale;
+      this.spawnTimer += dt;
+      while (this.spawnTimer >= emberInterval) {
+        this.spawnTimer -= emberInterval;
+        const origin = this.furnace.getEmberOrigin();
+        this.embers.spawn(
+          origin.x + randomRange(-42, 46),
+          origin.y + randomRange(-12, 10),
+          0.55 + heatNorm * 0.75,
+        );
+      }
+    } else {
+      this.spawnTimer = 0;
     }
 
-    const sparkInterval = particleDensity === 'low' ? 0.65 : particleDensity === 'medium' ? 0.38 : 0.22;
-    this.sparkTimer += dt;
-    while (this.sparkTimer >= sparkInterval) {
-      this.sparkTimer -= sparkInterval;
-      const origin = this.furnace.getEmberOrigin();
-      this.atmospheric.spawnSpark(origin.x + randomRange(-32, 32), origin.y + 4, 0.9);
+    if ((isLit && heatNorm > 0.14) || opState === 'overheating') {
+      const sparkBase =
+        opState === 'overheating' ? 0.14 : Math.max(0.2, 0.68 - heatNorm * 0.45);
+      const sparkInterval = sparkBase * densityScale;
+      this.sparkTimer += dt;
+      while (this.sparkTimer >= sparkInterval) {
+        this.sparkTimer -= sparkInterval;
+        const origin = this.furnace.getEmberOrigin();
+        this.atmospheric.spawnSpark(
+          origin.x + randomRange(-30, 30),
+          origin.y + 4,
+          0.6 + heatNorm * 0.6,
+        );
+      }
+    } else {
+      this.sparkTimer = 0;
     }
 
     const dustInterval = particleDensity === 'low' ? 0.95 : particleDensity === 'medium' ? 0.55 : 0.35;
@@ -326,11 +381,24 @@ export class ForgePreviewScene implements BaseScene {
       this.atmospheric.spawnAsh(randomRange(160, 560), randomRange(90, 260));
     }
 
-    const smokeInterval = particleDensity === 'low' ? 0.85 : particleDensity === 'medium' ? 0.55 : 0.34;
-    this.smokeTimer += dt;
-    while (this.smokeTimer >= smokeInterval) {
-      this.smokeTimer -= smokeInterval;
-      this.smoke.spawn(this.furnace.x + this.furnace.width * 0.5 + randomRange(-26, 26), this.furnace.y + 92);
+    if (isLit || opState === 'cooling' || opState === 'fuel_depleted') {
+      const smokeBase =
+        opState === 'overheating'
+          ? 0.2
+          : isLit
+            ? Math.max(0.32, 0.64 - heatNorm * 0.3)
+            : 0.52;
+      const smokeInterval = smokeBase * densityScale;
+      this.smokeTimer += dt;
+      while (this.smokeTimer >= smokeInterval) {
+        this.smokeTimer -= smokeInterval;
+        this.smoke.spawn(
+          this.furnace.x + this.furnace.width * 0.5 + randomRange(-26, 26),
+          this.furnace.y + 92,
+        );
+      }
+    } else {
+      this.smokeTimer = 0;
     }
 
     this.smoke.update(dt, elapsed, reducedMotion);
@@ -408,10 +476,15 @@ export class ForgePreviewScene implements BaseScene {
     if (selectedStation && selectedInteractable) {
       const inRange = interactionManager.isStationInRange(selectedStation.id);
       const isLocked = selectedInteractable.availability === 'locked';
+      const isOperational = selectedInteractable.availability === 'operational';
       const promptSuffix = inRange
         ? isLocked
           ? ' · [Space] Locked'
-          : ' · [Space] Test'
+          : isOperational
+            ? selectedStation.id === 'charcoal-storage'
+              ? ` · [E] Collect (${this.latestHeat?.storageCharcoal ?? 0} left)`
+              : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+            : ' · [Space] Test'
         : ' · Remote Inspection';
 
       this.renderStationHighlight(
@@ -428,15 +501,21 @@ export class ForgePreviewScene implements BaseScene {
       const nearbyPlacement = getStationById(this.nearbyInteractable.id);
       if (nearbyPlacement) {
         const isLocked = this.nearbyInteractable.availability === 'locked';
+        const isOperational = this.nearbyInteractable.availability === 'operational';
         const switchHint = this.eligibleNearbyCount > 1 ? ' · [Q] Switch' : '';
         const lockTag = isLocked ? ' · Locked' : '';
+        const actionTag = isOperational
+          ? nearbyPlacement.id === 'charcoal-storage'
+            ? ` · [E] Collect (${this.latestHeat?.storageCharcoal ?? 0} left)`
+            : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+          : ' · [E] Inspect';
         this.renderStationHighlight(
           ctx,
           nearbyPlacement,
           false,
           isLocked,
           this.highlightAlphaMap.get(nearbyPlacement.id) ?? 1,
-          `${nearbyPlacement.label} · [E] Inspect${lockTag}${switchHint}`,
+          `${nearbyPlacement.label}${actionTag}${lockTag}${switchHint}`,
         );
       }
     }
