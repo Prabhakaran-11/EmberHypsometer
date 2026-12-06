@@ -2,6 +2,20 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.9.0] - Phase 09: Barometric Tube System
+
+### Added
+- **Barometric Tube & Boiling Simulation (`src/barometric/`)**: Added `BarometricConfiguration.ts`, `AtmosphericPressureModel.ts`, `BoilingPointModel.ts`, `WaterInventory.ts`, `SteamSystem.ts`, `HeatTransferSystem.ts`, `BarometricTube.ts`, `MeasurementRecorder.ts`, `TubeController.ts`, and `BarometricSimulation.ts`. Transformed the decorative tubes into three independent vented glass water columns (`Tube A`, `Tube B`, `Tube C`) with delta-time Cinder Hearth heat transfer (`0.78` efficiency), individual `0–100%` valves, ambient cooling, latent vaporization clamping at the Antoine boiling curve (`101.325 kPa → 100.0°C`, `93.65 kPa → 97.8°C`, `90 kPa → 96.7°C`, `80 kPa → 93.5°C`, `70 kPa → 90.0°C`, `60 kPa → 86.0°C`), and all 7 tube operating states (`cold`, `heating`, `near_boiling`, `boiling`, `cooling`, `low_water`, `empty`).
+- **Conserved Water Reservoir & Automatic Heat Isolation**: Added strict water conservation (`3000 mL` reservoir + `3 × 250 mL` initial tubes = `3750 mL` invariant, `500 mL` max per tube, `+100 mL` refill batches with cold/warm thermal mixing, `≤ 80 mL` low-water warnings, automatic heat isolation at `0 mL`, and prevention of negative water or reservoir duplication).
+- **Barometric Tube Control Panel (`BarometricTubeControlPanel.tsx`) & Objectives 22–27**: Created a forged brass/copper/iron instrument modal featuring 3 animated glass tubes with bubbles & escaping steam plumes, individual analog thermometers, digital temperature/water/evaporation readouts, SVG atmospheric pressure gauge (`50–110 kPa`), Cinder Hearth supply summary, `0–100%` heat valve sliders & presets, `+100 mL Refill`, `Record Reading` validation (`±1.0°C` boiling window exposing `ReadOnlyHypsometerCalibrationData`), and `15s` consecutive stable-boiling tracker. Extended `HeatSystem` to **27 objectives** (`22–27`), updated `ForgeOverlay.tsx` + `HowToPlayModal.tsx`, and kept Level 2 locked.
+- **Synchronized Canvas, Interaction, Audio & Persistence**: Upgraded `PipeAssembly.ts` to render live water heights, temperature-graded tints, boiling bubbles, escaping steam, low-water threshold marks, empty borders, and brass valve dials; marked `barometric-tubes` `operational` in `InteractionManager.ts` (reachable from both floor and workbench and outranking unavailable fixtures); added water pour, brass valve click, boiling bubble/steam loop ticks, measurement chime, and completion fanfare in `AudioManager.ts`; bumped `constants.ts` to `0.9.0`; and added validated `SavedBarometricState` with anti-duplication rejection and Phase 8→9 save migration in `storage.ts`.
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified Antoine boiling points across `60–101.325 kPa`, independent 3-tube heating/clamping/cooling, all 7 operating states, `3750 mL` water conservation & automatic empty-tube heat isolation, Phase 8→9 save migration & Objectives `22–27` completion (`15s` consecutive hold + validated readings), `InteractionManager` floor + workbench reachability, `SaveData` water-duplication tamper rejection, and `AudioManager` Phase 9 cue methods via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, DOM input dispatch, and Web Audio speaker playback tests could not be run in this container because no browser binary is installed.
+
 ## [0.8.0] - Phase 08: Coupled Gear Mechanism
 
 ### Added

@@ -58,27 +58,27 @@ const STATION_METADATA: Record<
     archetype: 'control_lever',
   },
   'barometric-tubes': {
-    purpose: 'Displays boiling vapor equilibrium across sealed barometric glass columns.',
-    availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 8 — vapor equilibrium physics arrive in later phases.',
+    purpose: 'Three vented glass columns heated by Cinder Hearth steam to measure pressure-dependent boiling.',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to open Barometric Tube Controls (Valves, Water Refill, Boiling).',
     archetype: 'mechanical_valve',
   },
   'pressure-gauge': {
     purpose: 'Indicates manifold steam pressure along the overhead copper conduit.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 8 — live pressure telemetry arrives in later phases.',
+    availabilityNote: 'Unavailable in Phase 9 — live pressure telemetry arrives in later phases.',
     archetype: 'calibration_node',
   },
   'hypsometer-instrument': {
     purpose: 'Calibrates boiling-point altitude readings against atmospheric pressure.',
     availability: 'locked',
-    availabilityNote: 'Locked — requires active boiler equilibrium & calibration node in upcoming phases.',
+    availabilityNote: 'Locked — requires verified boiling calibration & altitude mechanics in upcoming phases.',
     archetype: 'calibration_node',
   },
   'blacksmith-workbench': {
     purpose: 'Provides heavy oak tooling surface for anvil work and brass instrument setup.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 8 — tool crafting & adjustments arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 9 — tool crafting & adjustments arrive in later phases.',
     archetype: 'station',
   },
   'coupled-gear-mechanism': {
@@ -151,11 +151,11 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
       bounds: {
         x: station.x - 16,
         y: station.y - 16,
-        width: 678 - (station.x - 16),
-        height: station.height + 40,
+        width: 694 - (station.x - 16),
+        height: station.height + 92,
       },
-      maxDistance: 64,
-      anchor: { x: 615, y: station.y + station.height * 0.62 },
+      maxDistance: 68,
+      anchor: { x: 626, y: station.y + station.height * 0.68 },
     };
   }
   if (station.id === 'pressure-gauge') {
@@ -317,6 +317,11 @@ export class InteractionManager {
 
       const anchorDist = Math.hypot(reachX - zone.anchor.x, reachY - zone.anchor.y);
       let score = anchorDist - item.priority * 6;
+      if (item.availability === 'operational') {
+        score -= 80;
+      } else if (item.availability === 'unavailable') {
+        score += 60;
+      }
 
       if (
         player.y <= 512 &&

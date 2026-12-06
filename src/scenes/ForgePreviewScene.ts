@@ -1,4 +1,5 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { PlayerController } from '../engine/PlayerController';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { Interactable } from '../interaction/InteractionTypes';
@@ -60,6 +61,7 @@ export class ForgePreviewScene implements BaseScene {
   private selectedStationId: string | null = null;
   private latestHeat: HeatSystemSnapshot | null = null;
   private latestMechanics: MechanicalSimulationSnapshot | null = null;
+  private latestBarometric: BarometricSimulationSnapshot | null = null;
   private selectPulse = 0;
   private interactionFeedbackPulse = 0;
 
@@ -180,6 +182,7 @@ export class ForgePreviewScene implements BaseScene {
       selectedStationId = this.selectedStationId,
       heatSnapshot,
       mechanicalSnapshot,
+      barometricSnapshot,
       debugEnabled = false,
       fps = 60,
       onStationHover,
@@ -201,6 +204,7 @@ export class ForgePreviewScene implements BaseScene {
     this.selectedStationId = selectedStationId;
     this.latestHeat = heatSnapshot ?? null;
     this.latestMechanics = mechanicalSnapshot ?? null;
+    this.latestBarometric = barometricSnapshot ?? null;
     this.debugEnabled = debugEnabled;
     this.currentFps = fps;
 
@@ -253,7 +257,7 @@ export class ForgePreviewScene implements BaseScene {
       this.bellows.update(dt, elapsed, reducedMotion);
     }
     this.charcoalStorage.update(dt, elapsed);
-    this.pipeAssembly.update(dt, elapsed, reducedMotion);
+    this.pipeAssembly.update(dt, elapsed, reducedMotion, barometricSnapshot);
     this.workbench.update(dt, elapsed, reducedMotion);
     this.gearPlaceholder.update(dt, elapsed, reducedMotion, mechanicalSnapshot);
 
@@ -538,7 +542,9 @@ export class ForgePreviewScene implements BaseScene {
                 ? ` · [E] ${this.latestHeat?.bellowsAutomated ? 'Auto Bellows' : 'Operate Bellows'} (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
                 : selectedStation.id === 'coupled-gear-mechanism'
                   ? ` · [E] Configure Gears (${this.latestMechanics?.statusLabel ?? 'Ready'})`
-                  : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+                  : selectedStation.id === 'barometric-tubes'
+                    ? ` · [E] Barometric Tubes (${this.latestBarometric?.boilingTubeCount ?? 0}/3 Boiling)`
+                    : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
             : ' · [Space] Test'
         : ' · Remote Inspection';
 
@@ -566,7 +572,9 @@ export class ForgePreviewScene implements BaseScene {
               ? ` · [E] ${this.latestHeat?.bellowsAutomated ? 'Auto Bellows' : 'Operate Bellows'} (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
               : nearbyPlacement.id === 'coupled-gear-mechanism'
                 ? ` · [E] Configure Gears (${this.latestMechanics?.statusLabel ?? 'Ready'})`
-                : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+                : nearbyPlacement.id === 'barometric-tubes'
+                  ? ` · [E] Barometric Tubes (${this.latestBarometric?.boilingTubeCount ?? 0}/3 Boiling)`
+                  : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
           : ' · [E] Inspect';
         this.renderStationHighlight(
           ctx,

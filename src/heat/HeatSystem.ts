@@ -1,4 +1,13 @@
 import {
+  BarometricSystemConfig,
+  DEFAULT_BAROMETRIC_CONFIG,
+  TubeId,
+} from '../barometric/BarometricConfiguration';
+import {
+  BarometricSimulation,
+  ReadOnlyHypsometerCalibrationData,
+} from '../barometric/BarometricSimulation';
+import {
   MechanicalFailureCode,
   MechanicalSimulation,
   ReadOnlyMechanicalTelemetry,
@@ -54,7 +63,13 @@ export type TutorialObjectiveId =
   | 'achieve-output-speed-torque'
   | 'engage-automatic-bellows'
   | 'maintain-automated-airflow'
-  | 'maintain-automated-hearth-equilibrium';
+  | 'maintain-automated-hearth-equilibrium'
+  | 'approach-barometric-tubes'
+  | 'inspect-barometric-tubes'
+  | 'adjust-barometric-valves'
+  | 'boil-all-barometric-tubes'
+  | 'maintain-stable-boiling'
+  | 'record-tube-measurements';
 
 export interface TutorialObjectiveSpec {
   readonly id: TutorialObjectiveId;
@@ -190,6 +205,42 @@ export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'Hold 850–950°C automatically for 20 seconds',
     hint: 'Keep furnace lit between 850–950°C with gear-driven Optimal airflow for 20.0s.',
   },
+  {
+    id: 'approach-barometric-tubes',
+    order: 22,
+    title: 'Approach the Barometric Tubes',
+    hint: 'Step up beneath or onto the workbench by the 3 vertical Barometric Tubes.',
+  },
+  {
+    id: 'inspect-barometric-tubes',
+    order: 23,
+    title: 'Open Barometric Tube Controls',
+    hint: 'Press E near the Barometric Tubes to inspect pressure, levels, and heat valves.',
+  },
+  {
+    id: 'adjust-barometric-valves',
+    order: 24,
+    title: 'Regulate heat control valves',
+    hint: 'Adjust tube heat valves (0–100%) to channel Cinder Hearth heat into the columns.',
+  },
+  {
+    id: 'boil-all-barometric-tubes',
+    order: 25,
+    title: 'Bring all 3 tubes to boiling (97.8°C)',
+    hint: 'Keep hearth heated and open valves until all three water columns boil steadily.',
+  },
+  {
+    id: 'maintain-stable-boiling',
+    order: 26,
+    title: 'Hold stable boiling for 15 seconds',
+    hint: 'Sustain pressure-dependent boiling across all 3 tubes for 15.0s without running empty.',
+  },
+  {
+    id: 'record-tube-measurements',
+    order: 27,
+    title: 'Record boiling readings from all 3 tubes',
+    hint: 'Click Record Reading on Tubes A, B, and C while boiling near 97.8°C.',
+  },
 ];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
@@ -280,6 +331,10 @@ export interface HeatStepEvents {
   automatedPulseTriggered: boolean;
   mechanicalPuzzleSolved: boolean;
   mechanicalFailureTriggered: MechanicalFailureCode | null;
+  barometricAllBoilingNow: boolean;
+  barometricLowWaterTriggered: boolean;
+  barometricEmptyTriggered: boolean;
+  barometricExperimentCompleted: boolean;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
   warning: HeatNotification | null;
@@ -289,8 +344,10 @@ export class HeatSystem {
   public readonly config: HeatSystemConfig;
   public readonly airflowConfig: AirflowSystemConfig;
   public readonly mechanicalConfig: MechanicalSystemConfig;
+  public readonly barometricConfig: BarometricSystemConfig;
   public readonly resources: ResourceManager;
   public readonly mechanics: MechanicalSimulation;
+  public readonly barometric: BarometricSimulation;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
@@ -323,12 +380,15 @@ export class HeatSystem {
     config: HeatSystemConfig = DEFAULT_HEAT_CONFIG,
     airflowConfig: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG,
     mechanicalConfig: MechanicalSystemConfig = DEFAULT_MECHANICAL_CONFIG,
+    barometricConfig: BarometricSystemConfig = DEFAULT_BAROMETRIC_CONFIG,
   ) {
     this.config = config;
     this.airflowConfig = airflowConfig;
     this.mechanicalConfig = mechanicalConfig;
+    this.barometricConfig = barometricConfig;
     this.resources = new ResourceManager(config, airflowConfig);
     this.mechanics = new MechanicalSimulation(mechanicalConfig);
+    this.barometric = new BarometricSimulation(barometricConfig);
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -405,10 +465,10 @@ export class HeatSystem {
       totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'Automation Complete — Hearth & Bellows Calibrated'
+        ? 'Boiling Point Experiment Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? '850–950°C sustained automatically via coupled bronze gears. Barometric boiling arrives in later phases.'
+        ? 'All 3 Barometric Tubes stabilized and recorded at atmospheric boiling point. Hypsometer elevation calibration arrives in Phase 10+.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
@@ -457,9 +517,13 @@ export class HeatSystem {
     return this.mechanics.getReadOnlyTelemetry();
   }
 
+  public getReadOnlyHypsometerCalibrationData(): ReadOnlyHypsometerCalibrationData {
+    return this.barometric.getReadOnlyHypsometerData();
+  }
+
   /**
-   * Read-only thermal transfer estimation prepared for Phase 8+ barometric
-   * tube coupling (unused for water boiling in Phase 7).
+   * Read-only thermal transfer estimation feeding the Phase 9 barometric
+   * water columns from the Cinder Hearth.
    */
   public computeBarometricHeatTransfer(
     manifoldConduitEfficiency = 0.72,
@@ -898,6 +962,80 @@ export class HeatSystem {
     return null;
   }
 
+  public markBarometricPanelInspected(): TutorialObjectiveSpec | null {
+    this.barometric.markPanelInspected();
+    return this.evaluateObjectives([]).objectiveCompleted;
+  }
+
+  public selectBarometricTube(tubeId: TubeId): void {
+    this.barometric.selectTube(tubeId);
+  }
+
+  public setBarometricValve(
+    tubeId: TubeId,
+    nextPct: number,
+  ): {
+    changed: boolean;
+    valvePct: number;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.barometric.setTubeValve(tubeId, nextPct);
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning: null,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public refillBarometricTube(tubeId: TubeId): {
+    ok: boolean;
+    addedMl: number;
+    reason: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.barometric.refillTube(tubeId);
+    const warning = !res.ok
+      ? this.emitWarning('barometric_refill_blocked', 'warning', res.reason, 3.6)
+      : null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public recordBarometricMeasurement(tubeId: TubeId): {
+    ok: boolean;
+    valid: boolean;
+    temperatureC: number;
+    reason: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.barometric.recordMeasurement(tubeId);
+    let warning: HeatNotification | null = null;
+    if (!res.ok) {
+      warning = this.emitWarning('barometric_unstable_reading', 'warning', res.reason, 3.8);
+    } else if (this.barometric.recorder.areAllValid()) {
+      warning = this.emitWarning(
+        'barometric_all_recorded',
+        'success',
+        'All 3 barometric tube boiling measurements recorded cleanly!',
+        4.4,
+      );
+    }
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
   public step(dt: number, nearbyStationIds: readonly string[]): HeatStepEvents {
     const safeDt = Math.max(0, dt);
 
@@ -1146,6 +1284,48 @@ export class HeatSystem {
       }
     }
 
+    const barometricEvents = this.barometric.step(safeDt, {
+      furnaceTempC: temp,
+      furnaceAmbientC: this.config.ambientTemperatureC,
+      isLit,
+      thermalEfficiency: this.resources.thermal.getThermalEfficiency(),
+    });
+
+    if (barometricEvents.becameEmptyTubes.length > 0 && !warning) {
+      const firstId = barometricEvents.becameEmptyTubes[0];
+      const label = this.barometric.getTube(firstId).shortLabel;
+      warning = this.emitWarning(
+        `tube_empty_${firstId}`,
+        'critical',
+        `Tube ${label} ran dry — heat isolated automatically. Refill (+100 mL) from reservoir.`,
+        4.6,
+      );
+    } else if (barometricEvents.enteredLowWaterTubes.length > 0 && !warning) {
+      const firstId = barometricEvents.enteredLowWaterTubes[0];
+      const label = this.barometric.getTube(firstId).shortLabel;
+      warning = this.emitWarning(
+        `tube_low_${firstId}`,
+        'warning',
+        `Tube ${label} low water (≤ ${this.barometricConfig.lowWaterThresholdMl} mL) — refill soon.`,
+        4.0,
+      );
+    } else if (barometricEvents.experimentJustCompleted && !warning) {
+      warning = this.emitWarning(
+        'barometric_experiment_complete',
+        'success',
+        'Boiling Point Experiment verified across all 3 Barometric Tubes!',
+        4.8,
+      );
+    } else if (barometricEvents.allThreeBoilingNow && !warning) {
+      const bp = this.barometric.getBoilingPointC();
+      warning = this.emitWarning(
+        'barometric_all_boiling',
+        'success',
+        `All 3 tubes boiling at ${bp.toFixed(1)}°C — hold stability for ${this.barometricConfig.stableBoilingHoldSeconds}s.`,
+        4.2,
+      );
+    }
+
     const objResult = this.evaluateObjectives(nearbyStationIds);
     return {
       fuelDepletedNow: furnaceEvents.fuelDepletedNow,
@@ -1155,6 +1335,10 @@ export class HeatSystem {
       automatedPulseTriggered: airStep.automatedPulseTriggered,
       mechanicalPuzzleSolved: mechEvents.puzzleJustSolved,
       mechanicalFailureTriggered: mechEvents.failureTriggered,
+      barometricAllBoilingNow: barometricEvents.allThreeBoilingNow,
+      barometricLowWaterTriggered: barometricEvents.enteredLowWaterTubes.length > 0,
+      barometricEmptyTriggered: barometricEvents.becameEmptyTubes.length > 0,
+      barometricExperimentCompleted: barometricEvents.experimentJustCompleted,
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
       warning,
@@ -1287,12 +1471,39 @@ export class HeatSystem {
           this.automatedEquilibriumHoldSeconds >=
           this.mechanicalConfig.automatedEquilibriumHoldSeconds - 1e-4
         );
+      case 'approach-barometric-tubes':
+        return (
+          nearbyStationIds.includes('barometric-tubes') ||
+          this.barometric.controller.isPanelInspected()
+        );
+      case 'inspect-barometric-tubes':
+        return this.barometric.controller.isPanelInspected();
+      case 'adjust-barometric-valves': {
+        const snap = this.barometric.getSnapshot();
+        return (
+          snap.anyValveAdjusted ||
+          snap.allTubesBoiling ||
+          snap.holdRequirementMet ||
+          snap.experimentCompleted
+        );
+      }
+      case 'boil-all-barometric-tubes': {
+        const snap = this.barometric.getSnapshot();
+        return snap.allTubesBoiling || snap.holdRequirementMet || snap.experimentCompleted;
+      }
+      case 'maintain-stable-boiling': {
+        const snap = this.barometric.getSnapshot();
+        return snap.holdRequirementMet || snap.experimentCompleted;
+      }
+      case 'record-tube-measurements':
+        return this.barometric.recorder.areAllValid();
     }
   }
 
   public reset(): void {
     this.resources.reset();
     this.mechanics.reset();
+    this.barometric.reset();
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
@@ -1352,6 +1563,24 @@ export class HeatSystem {
       automatedAirflowHoldSeconds?: number;
       automatedEquilibriumHoldSeconds?: number;
     };
+    barometricState?: {
+      atmosphericPressureKpa: number;
+      reservoirMl: number;
+      totalEvaporatedMl?: number;
+      selectedTubeId: TubeId;
+      stableBoilingHoldSeconds: number;
+      panelInspected: boolean;
+      experimentCompleted: boolean;
+      anyValveAdjusted?: boolean;
+      tubes: Array<{
+        id: TubeId;
+        waterMl: number;
+        temperatureC: number;
+        valvePct: number;
+        recordedTempC: number | null;
+        recordedAtSeconds: number | null;
+      }>;
+    };
   }): void {
     this.resources.restore(saved);
     if (saved.mechanicalState) {
@@ -1366,6 +1595,11 @@ export class HeatSystem {
     } else {
       this.mechanics.reset();
     }
+    if (saved.barometricState) {
+      this.barometric.restore(saved.barometricState);
+    } else {
+      this.barometric.reset();
+    }
 
     this.completedObjectiveIds = new Set(
       saved.completedObjectiveIds.filter((id) =>
@@ -1377,8 +1611,10 @@ export class HeatSystem {
       this.completedObjectiveIds.has('maintain-optimal-hearth-equilibrium');
     const hasMechanicalObjectivesDone =
       this.completedObjectiveIds.has('maintain-automated-hearth-equilibrium');
+    const hasBarometricObjectivesDone =
+      this.completedObjectiveIds.has('record-tube-measurements');
 
-    // Preserve Phase 6 saves (resumes at Objective 8) and Phase 7 saves (resumes at Objective 14)
+    // Preserve Phase 6 saves (Obj 8), Phase 7 saves (Obj 14), and Phase 8 saves (Obj 22)
     const wasPhase6CompletedSave =
       saved.tutorialCompleted &&
       !hasAirflowObjectivesDone &&
@@ -1387,6 +1623,10 @@ export class HeatSystem {
       saved.tutorialCompleted &&
       !hasMechanicalObjectivesDone &&
       saved.mechanicalState === undefined;
+    const wasPhase8CompletedSave =
+      saved.tutorialCompleted &&
+      !hasBarometricObjectivesDone &&
+      saved.barometricState === undefined;
 
     if (wasPhase6CompletedSave) {
       this.tutorialCompleted = false;
@@ -1394,6 +1634,9 @@ export class HeatSystem {
     } else if (wasPhase7CompletedSave) {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 13;
+    } else if (wasPhase8CompletedSave) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 21;
     } else {
       this.tutorialCompleted = Boolean(saved.tutorialCompleted);
       this.currentObjectiveIndex = this.tutorialCompleted

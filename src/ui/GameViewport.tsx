@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BarometricSimulation } from '../barometric/BarometricSimulation';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineSnapshot } from '../engine/types';
 import { HeatSystem } from '../heat/HeatSystem';
@@ -31,9 +32,11 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   playerPosition: { ...DEFAULT_FORGE_SPAWN },
   heat: new HeatSystem().getSnapshot(),
   mechanics: new MechanicalSimulation().getSnapshot(),
+  barometric: new BarometricSimulation().getSnapshot(),
   furnacePanelOpen: false,
   bellowsPanelOpen: false,
   gearPanelOpen: false,
+  barometricPanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -164,9 +167,11 @@ export function GameViewport() {
               interactionMessage={snapshot.interactionMessage}
               heat={snapshot.heat}
               mechanics={snapshot.mechanics}
+              barometric={snapshot.barometric}
               furnacePanelOpen={snapshot.furnacePanelOpen}
               bellowsPanelOpen={snapshot.bellowsPanelOpen}
               gearPanelOpen={snapshot.gearPanelOpen}
+              barometricPanelOpen={snapshot.barometricPanelOpen}
               reducedMotion={snapshot.settings.reducedMotion}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
@@ -175,6 +180,15 @@ export function GameViewport() {
               onCloseFurnacePanel={() => engine?.closeFurnacePanel()}
               onCloseBellowsPanel={() => engine?.closeBellowsPanel()}
               onCloseGearPanel={() => engine?.closeGearPanel()}
+              onCloseBarometricPanel={() => engine?.closeBarometricPanel()}
+              onSelectBarometricTube={(tubeId) => engine?.selectBarometricTube(tubeId)}
+              onSetBarometricValve={(tubeId, nextPct) =>
+                engine?.setBarometricValve(tubeId, nextPct)
+              }
+              onRefillBarometricTube={(tubeId) => engine?.refillBarometricTube(tubeId)}
+              onRecordBarometricMeasurement={(tubeId) =>
+                engine?.recordBarometricMeasurement(tubeId)
+              }
               onPlaceGear={(slotId, gearId) => engine?.placeGear(slotId, gearId)}
               onRemoveGear={(slotId) => engine?.removeGear(slotId)}
               onResetGearPuzzle={() => engine?.resetGearPuzzle()}

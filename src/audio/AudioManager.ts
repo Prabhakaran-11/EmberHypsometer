@@ -29,6 +29,10 @@ export class AudioManager {
   private lastOverheatWarnAtMs = 0;
   private lastExcessiveAirWarnAtMs = 0;
   private lastMechFaultAtMs = 0;
+  private barometricBubbleIntensity = 0;
+  private barometricSteamIntensity = 0;
+  private lastBubbleAtMs = 0;
+  private lastSteamCueAtMs = 0;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
@@ -82,6 +86,11 @@ export class AudioManager {
     this.mechJammed = jammed;
   }
 
+  public setBarometricAudioState(bubbleIntensity: number, steamIntensity: number): void {
+    this.barometricBubbleIntensity = clamp(Number.isFinite(bubbleIntensity) ? bubbleIntensity : 0, 0, 1);
+    this.barometricSteamIntensity = clamp(Number.isFinite(steamIntensity) ? steamIntensity : 0, 0, 1);
+  }
+
   public unlock(): void {
     if (typeof window === 'undefined') return;
     const AudioCtx =
@@ -123,6 +132,7 @@ export class AudioManager {
       this.crackleIntervalId = window.setInterval(() => {
         if (this.inForgeScene && !this.simulationPaused) {
           this.maybePlayFireCrackle();
+          this.maybePlayTubeBubbling();
         }
       }, 420);
     }
@@ -1013,6 +1023,169 @@ export class AudioManager {
       gain.connect(this.masterGain);
       osc.start(start);
       osc.stop(start + 0.1);
+    }
+  }
+
+  public playWaterFill(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [340, 460, 590];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.045;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.28, start + 0.06);
+
+      const peak = clamp(this.settings.sfxVolume * 0.075, 0, 0.16);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.07);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.075);
+    }
+  }
+
+  public playValveAdjust(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.038);
+
+    const peak = clamp(this.settings.sfxVolume * 0.055, 0, 0.12);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  public playSteamHiss(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastSteamCueAtMs < 650) {
+      return;
+    }
+    this.lastSteamCueAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.24);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2100, now);
+
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.075, 0, 0.15);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.23);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playMeasurementRecord(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [523.25, 659.25];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.055;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.18);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.15);
+    }
+  }
+
+  public playExperimentSuccess(): void {
+    this.playTransmissionSuccess();
+  }
+
+  private maybePlayTubeBubbling(): void {
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.settings.sfxVolume <= 0 ||
+      this.barometricBubbleIntensity < 0.15
+    ) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const minIntervalMs = clamp(720 - this.barometricBubbleIntensity * 420, 260, 720);
+    if (nowMs - this.lastBubbleAtMs < minIntervalMs) {
+      return;
+    }
+    if (Math.random() > 0.35 + this.barometricBubbleIntensity * 0.55) {
+      return;
+    }
+    this.lastBubbleAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    const baseFreq = 290 + Math.random() * 210;
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.48, now + 0.045);
+
+    const peak = clamp(
+      this.settings.sfxVolume * (0.015 + this.barometricBubbleIntensity * 0.025),
+      0,
+      0.06,
+    );
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.06);
+
+    if (this.barometricSteamIntensity > 0.48 && Math.random() < 0.22) {
+      this.playSteamHiss();
     }
   }
 

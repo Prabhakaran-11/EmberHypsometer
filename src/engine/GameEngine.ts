@@ -1,4 +1,5 @@
 import { AudioManager } from '../audio/AudioManager';
+import { TubeId } from '../barometric/BarometricConfiguration';
 import { HeatSystem } from '../heat/HeatSystem';
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
@@ -62,6 +63,7 @@ export class GameEngine {
   private furnacePanelOpen = false;
   private bellowsPanelOpen = false;
   private gearPanelOpen = false;
+  private barometricPanelOpen = false;
   private autoSaveElapsed = 0;
   private hudSyncElapsed = 0;
   private lastHudSyncKey = '';
@@ -164,6 +166,27 @@ export class GameEngine {
         automatedAirflowHoldSeconds: snap.automatedAirflowHoldSeconds,
         automatedEquilibriumHoldSeconds: snap.automatedEquilibriumHoldSeconds,
       },
+      barometricState: (() => {
+        const baro = this.heatSystem.barometric.getSnapshot();
+        return {
+          atmosphericPressureKpa: baro.atmosphericPressureKpa,
+          reservoirMl: baro.reservoirMl,
+          totalEvaporatedMl: baro.totalEvaporatedMl,
+          selectedTubeId: baro.selectedTubeId,
+          stableBoilingHoldSeconds: baro.stableBoilingHoldSeconds,
+          panelInspected: baro.panelInspected,
+          experimentCompleted: baro.experimentCompleted,
+          anyValveAdjusted: baro.anyValveAdjusted,
+          tubes: baro.tubes.map((t) => ({
+            id: t.id,
+            waterMl: t.waterMl,
+            temperatureC: t.temperatureC,
+            valvePct: t.valvePct,
+            recordedTempC: t.recordedTempC,
+            recordedAtSeconds: t.recordedAtSeconds,
+          })),
+        };
+      })(),
     };
   }
 
@@ -198,6 +221,7 @@ export class GameEngine {
       : { ...DEFAULT_FORGE_SPAWN };
     const heat = this.heatSystem.getSnapshot();
     const mechanics = this.heatSystem.mechanics.getSnapshot();
+    const barometric = this.heatSystem.barometric.getSnapshot();
 
     return {
       gameState: this.stateManager.getState(),
@@ -217,9 +241,11 @@ export class GameEngine {
       playerPosition,
       heat,
       mechanics,
+      barometric,
       furnacePanelOpen: this.furnacePanelOpen,
       bellowsPanelOpen: this.bellowsPanelOpen,
       gearPanelOpen: this.gearPanelOpen,
+      barometricPanelOpen: this.barometricPanelOpen,
       debugEnabled: this.debugEnabled,
       fps: Math.round(this.fps),
       hasSaveData: this.saveData !== null,
@@ -240,6 +266,12 @@ export class GameEngine {
                     ? {
                         ...this.saveData.heatState.mechanicalState,
                         assignments: { ...this.saveData.heatState.mechanicalState.assignments },
+                      }
+                    : undefined,
+                  barometricState: this.saveData.heatState.barometricState
+                    ? {
+                        ...this.saveData.heatState.barometricState,
+                        tubes: this.saveData.heatState.barometricState.tubes.map((t) => ({ ...t })),
                       }
                     : undefined,
                 }
@@ -275,6 +307,9 @@ export class GameEngine {
     }
     if (stationId !== 'coupled-gear-mechanism' && this.gearPanelOpen) {
       this.gearPanelOpen = false;
+    }
+    if (stationId !== 'barometric-tubes' && this.barometricPanelOpen) {
+      this.barometricPanelOpen = false;
     }
     this.forgePreviewScene.setSelectedStationId(stationId);
     if (stationId) {
@@ -346,8 +381,10 @@ export class GameEngine {
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
+    this.barometricPanelOpen = false;
     const heatSnap = this.heatSystem.getSnapshot();
     const mechSnap = this.heatSystem.mechanics.getSnapshot();
+    const baroSnap = this.heatSystem.barometric.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.audio.setAirflowAudioState(
       heatSnap.effectiveAirflowPct,
@@ -360,6 +397,7 @@ export class GameEngine {
       mechSnap.outputRpmMagnitude,
       mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
     );
+    this.audio.setBarometricAudioState(baroSnap.maxBubbleIntensity, baroSnap.maxSteamIntensity);
 
     this.stateManager.setState('FORGE_PREVIEW');
     this.audio.setSimulationState(true, false);
@@ -398,12 +436,14 @@ export class GameEngine {
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
+    this.barometricPanelOpen = false;
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
     this.syncNearbyFromScene();
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     const heatSnap = this.heatSystem.getSnapshot();
     const mechSnap = this.heatSystem.mechanics.getSnapshot();
+    const baroSnap = this.heatSystem.barometric.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.audio.setAirflowAudioState(
       heatSnap.effectiveAirflowPct,
@@ -416,6 +456,7 @@ export class GameEngine {
       mechSnap.outputRpmMagnitude,
       mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
     );
+    this.audio.setBarometricAudioState(baroSnap.maxBubbleIntensity, baroSnap.maxSteamIntensity);
 
     const freshSave = createNewSaveData(
       levelId,
@@ -515,6 +556,7 @@ export class GameEngine {
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
+    this.barometricPanelOpen = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.interactionMessage = null;
@@ -527,6 +569,7 @@ export class GameEngine {
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     const heatSnap = this.heatSystem.getSnapshot();
     const mechSnap = this.heatSystem.mechanics.getSnapshot();
+    const baroSnap = this.heatSystem.barometric.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.audio.setAirflowAudioState(
       heatSnap.effectiveAirflowPct,
@@ -539,6 +582,7 @@ export class GameEngine {
       mechSnap.outputRpmMagnitude,
       mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
     );
+    this.audio.setBarometricAudioState(baroSnap.maxBubbleIntensity, baroSnap.maxSteamIntensity);
     this.persistActivePlayerState();
 
     this.showLevelIntro = true;
@@ -554,6 +598,7 @@ export class GameEngine {
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
+    this.barometricPanelOpen = false;
     this.showLevelIntro = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
@@ -568,6 +613,7 @@ export class GameEngine {
     this.stateManager.setState('MAIN_MENU');
     this.audio.setSimulationState(false, false);
     this.audio.setMechanicalAudioState(false, false, 0, false);
+    this.audio.setBarometricAudioState(0, 0);
     this.notify();
   }
 
@@ -627,6 +673,77 @@ export class GameEngine {
     if (!this.gearPanelOpen) return;
     this.gearPanelOpen = false;
     this.audio.playPanelClose();
+    this.notify();
+  }
+
+  public closeBarometricPanel(): void {
+    if (!this.barometricPanelOpen) return;
+    this.barometricPanelOpen = false;
+    this.audio.playPanelClose();
+    this.notify();
+  }
+
+  private ensureBarometricStationInRange(actionDescription: string): boolean {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return false;
+    if (!this.forgePreviewScene.isStationInRange('barometric-tubes')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage(`Out of range — approach the Barometric Tubes to ${actionDescription}.`);
+      this.notify();
+      return false;
+    }
+    return true;
+  }
+
+  public selectBarometricTube(tubeId: TubeId): void {
+    if (!this.ensureBarometricStationInRange('select a glass column')) return;
+    this.heatSystem.selectBarometricTube(tubeId);
+    this.audio.playEquipmentSelect();
+    this.persistActivePlayerState();
+    this.notify();
+  }
+
+  public setBarometricValve(tubeId: TubeId, nextPct: number): void {
+    if (!this.ensureBarometricStationInRange('adjust heat control valves')) return;
+    const res = this.heatSystem.setBarometricValve(tubeId, nextPct);
+    if (res.changed) {
+      this.audio.playValveAdjust();
+      this.persistActivePlayerState();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public refillBarometricTube(tubeId: TubeId): void {
+    if (!this.ensureBarometricStationInRange('refill water')) return;
+    const res = this.heatSystem.refillBarometricTube(tubeId);
+    if (res.ok) {
+      this.audio.playWaterFill();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.reason, 3.2);
+    this.notify();
+  }
+
+  public recordBarometricMeasurement(tubeId: TubeId): void {
+    if (!this.ensureBarometricStationInRange('record boiling measurements')) return;
+    const res = this.heatSystem.recordBarometricMeasurement(tubeId);
+    if (res.ok) {
+      this.audio.playMeasurementRecord();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.reason, 3.6);
     this.notify();
   }
 
@@ -999,6 +1116,7 @@ export class GameEngine {
       this.furnacePanelOpen = false;
       this.bellowsPanelOpen = false;
       this.gearPanelOpen = false;
+      this.barometricPanelOpen = false;
       this.collectCharcoalAtStorage();
       return;
     }
@@ -1014,6 +1132,7 @@ export class GameEngine {
       this.forgePreviewScene.setSelectedStationId(stationId);
       this.bellowsPanelOpen = false;
       this.gearPanelOpen = false;
+      this.barometricPanelOpen = false;
       this.furnacePanelOpen = !this.furnacePanelOpen;
       if (this.furnacePanelOpen) {
         this.audio.playPanelOpen();
@@ -1035,6 +1154,7 @@ export class GameEngine {
       this.forgePreviewScene.setSelectedStationId(stationId);
       this.furnacePanelOpen = false;
       this.gearPanelOpen = false;
+      this.barometricPanelOpen = false;
       this.heatSystem.markBellowsOperated();
       const objRes = this.heatSystem.evaluateObjectives(this.nearbyStationIds);
       if (objRes.objectiveCompleted) {
@@ -1071,9 +1191,36 @@ export class GameEngine {
       this.forgePreviewScene.setSelectedStationId(stationId);
       this.furnacePanelOpen = false;
       this.bellowsPanelOpen = false;
+      this.barometricPanelOpen = false;
       this.gearPanelOpen = !this.gearPanelOpen;
       if (this.gearPanelOpen) {
         const completed = this.heatSystem.markGearPanelInspected();
+        if (completed) {
+          this.audio.playObjectiveComplete();
+        }
+        this.audio.playPanelOpen();
+      } else {
+        this.audio.playPanelClose();
+      }
+      this.notify();
+      return;
+    }
+
+    if (stationId === 'barometric-tubes') {
+      if (!this.forgePreviewScene.isStationInRange('barometric-tubes')) {
+        this.audio.playMechanismBlocked();
+        this.setTransientMessage('Out of range — approach the Barometric Tubes to operate valves and boiling.');
+        this.notify();
+        return;
+      }
+      this.selectedStationId = stationId;
+      this.forgePreviewScene.setSelectedStationId(stationId);
+      this.furnacePanelOpen = false;
+      this.bellowsPanelOpen = false;
+      this.gearPanelOpen = false;
+      this.barometricPanelOpen = !this.barometricPanelOpen;
+      if (this.barometricPanelOpen) {
+        const completed = this.heatSystem.markBarometricPanelInspected();
         if (completed) {
           this.audio.playObjectiveComplete();
         }
@@ -1092,7 +1239,8 @@ export class GameEngine {
       (result.interactable.id === 'charcoal-storage' ||
         result.interactable.id === 'cinder-hearth' ||
         result.interactable.id === 'bellows-assembly' ||
-        result.interactable.id === 'coupled-gear-mechanism')
+        result.interactable.id === 'coupled-gear-mechanism' ||
+        result.interactable.id === 'barometric-tubes')
     ) {
       this.handleOperationalStationAction(result.interactable.id, true);
       return;
@@ -1136,6 +1284,7 @@ export class GameEngine {
         const heatEvents = this.heatSystem.step(dt, this.nearbyStationIds);
         const heatSnap = this.heatSystem.getSnapshot();
         const mechSnap = this.heatSystem.mechanics.getSnapshot();
+        const baroSnap = this.heatSystem.barometric.getSnapshot();
         this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
         this.audio.setAirflowAudioState(
           heatSnap.effectiveAirflowPct,
@@ -1148,6 +1297,7 @@ export class GameEngine {
           mechSnap.outputRpmMagnitude,
           mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
         );
+        this.audio.setBarometricAudioState(baroSnap.maxBubbleIntensity, baroSnap.maxSteamIntensity);
 
         if (heatEvents.fuelDepletedNow) {
           this.audio.playFuelDepleted();
@@ -1176,22 +1326,31 @@ export class GameEngine {
         } else if (heatEvents.mechanicalFailureTriggered === 'mechanical_overload') {
           this.audio.playMechanicalOverload();
         }
+        if (heatEvents.barometricExperimentCompleted) {
+          this.audio.playExperimentSuccess();
+        } else if (heatEvents.barometricAllBoilingNow) {
+          this.audio.playSteamHiss();
+        }
         if (heatEvents.objectiveCompleted) {
           this.audio.playObjectiveComplete();
           if (heatEvents.tutorialJustCompleted) {
             this.setTransientMessage(
-              'Calibration Complete! Furnace & Gear-Driven Bellows stabilized at 850–950°C.',
+              'Boiling Point Experiment Complete! All 3 Barometric Tubes verified and recorded.',
               6.0,
             );
           }
         }
 
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${heatSnap.activeWarning?.code ?? ''}`;
+        const tubeSync = baroSnap.tubes
+          .map((t) => `${Math.round(t.temperatureC)}:${Math.round(t.waterMl)}:${t.valvePct}`)
+          .join(',');
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${tubeSync}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
           (this.hudSyncElapsed >= 0.1 ||
             this.gearPanelOpen ||
+            this.barometricPanelOpen ||
             heatEvents.fuelDepletedNow ||
             heatEvents.enteredOverheating ||
             heatEvents.enteredExcessiveAirflow ||
@@ -1199,6 +1358,10 @@ export class GameEngine {
             heatEvents.automatedPulseTriggered ||
             heatEvents.mechanicalPuzzleSolved ||
             heatEvents.mechanicalFailureTriggered !== null ||
+            heatEvents.barometricAllBoilingNow ||
+            heatEvents.barometricLowWaterTriggered ||
+            heatEvents.barometricEmptyTriggered ||
+            heatEvents.barometricExperimentCompleted ||
             heatEvents.objectiveCompleted !== null)
         ) {
           this.lastHudSyncKey = syncKey;
@@ -1215,6 +1378,7 @@ export class GameEngine {
 
       const currentHeatSnapshot = this.heatSystem.getSnapshot();
       const currentMechSnapshot = this.heatSystem.mechanics.getSnapshot();
+      const currentBarometricSnapshot = this.heatSystem.barometric.getSnapshot();
 
       this.sceneManager.update({
         dt,
@@ -1224,10 +1388,11 @@ export class GameEngine {
         reducedMotion: this.settings.reducedMotion,
         activeLevelId: this.activeLevelId,
         canControlPlayer,
-        blockGameplayInput: this.gearPanelOpen,
+        blockGameplayInput: this.gearPanelOpen || this.barometricPanelOpen,
         selectedStationId: this.selectedStationId,
         heatSnapshot: currentHeatSnapshot,
         mechanicalSnapshot: currentMechSnapshot,
+        barometricSnapshot: currentBarometricSnapshot,
         debugEnabled: this.debugEnabled,
         fps: Math.round(this.fps),
         onStationHover: canControlPlayer
@@ -1253,6 +1418,9 @@ export class GameEngine {
               }
               if (stationId !== 'coupled-gear-mechanism' && this.gearPanelOpen) {
                 this.gearPanelOpen = false;
+              }
+              if (stationId !== 'barometric-tubes' && this.barometricPanelOpen) {
+                this.barometricPanelOpen = false;
               }
               if (stationId) {
                 if (prevId === null) {
@@ -1284,6 +1452,10 @@ export class GameEngine {
                 this.gearPanelOpen = false;
                 this.audio.playPanelClose();
               }
+              if (this.barometricPanelOpen && !eligibleIds.includes('barometric-tubes')) {
+                this.barometricPanelOpen = false;
+                this.audio.playPanelClose();
+              }
               const objRes = this.heatSystem.evaluateObjectives(eligibleIds);
               if (objRes.objectiveCompleted) {
                 this.audio.playObjectiveComplete();
@@ -1297,7 +1469,8 @@ export class GameEngine {
                 stationId === 'charcoal-storage' ||
                 stationId === 'cinder-hearth' ||
                 stationId === 'bellows-assembly' ||
-                stationId === 'coupled-gear-mechanism'
+                stationId === 'coupled-gear-mechanism' ||
+                stationId === 'barometric-tubes'
               ) {
                 this.handleOperationalStationAction(stationId, false);
                 return;
@@ -1364,6 +1537,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.barometricPanelOpen) {
+          this.closeBarometricPanel();
         } else if (this.gearPanelOpen) {
           this.closeGearPanel();
         } else if (this.bellowsPanelOpen) {

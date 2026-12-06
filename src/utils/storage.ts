@@ -3,6 +3,12 @@ import { BellowsCyclePhase, isValidBellowsCyclePhase } from '../heat/AirflowStat
 import { FurnaceOperatingState, isValidFurnaceOperatingState } from '../heat/FurnaceState';
 import { DEFAULT_HEAT_CONFIG } from '../heat/HeatConfiguration';
 import {
+  BAROMETRIC_TUBE_DESCRIPTORS,
+  DEFAULT_BAROMETRIC_CONFIG,
+  isValidTubeId,
+  TubeId,
+} from '../barometric/BarometricConfiguration';
+import {
   BROKEN_TRANSMISSION_SLOTS,
   DEFAULT_MECHANICAL_CONFIG,
   INITIAL_PUZZLE_GEARS,
@@ -49,6 +55,27 @@ export interface SavedMechanicalState {
   automatedEquilibriumHoldSeconds?: number;
 }
 
+export interface SavedBarometricTubeState {
+  id: TubeId;
+  waterMl: number;
+  temperatureC: number;
+  valvePct: number;
+  recordedTempC: number | null;
+  recordedAtSeconds: number | null;
+}
+
+export interface SavedBarometricState {
+  atmosphericPressureKpa: number;
+  reservoirMl: number;
+  totalEvaporatedMl?: number;
+  selectedTubeId: TubeId;
+  stableBoilingHoldSeconds: number;
+  panelInspected: boolean;
+  experimentCompleted: boolean;
+  anyValveAdjusted?: boolean;
+  tubes: SavedBarometricTubeState[];
+}
+
 export interface SavedHeatState {
   playerCharcoal: number;
   storageCharcoal: number;
@@ -62,6 +89,7 @@ export interface SavedHeatState {
   tutorialCompleted: boolean;
   airflowState?: SavedAirflowState;
   mechanicalState?: SavedMechanicalState;
+  barometricState?: SavedBarometricState;
 }
 
 export interface GameSettings {
@@ -306,6 +334,128 @@ function parseSavedMechanicalState(
   };
 }
 
+function parseSavedBarometricState(
+  raw: unknown,
+): { valid: boolean; value?: SavedBarometricState } {
+  if (raw === undefined) {
+    // Phase 2–8 saves without barometricState remain valid
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<SavedBarometricState>;
+  if (
+    typeof c.atmosphericPressureKpa !== 'number' ||
+    !Number.isFinite(c.atmosphericPressureKpa) ||
+    typeof c.reservoirMl !== 'number' ||
+    !Number.isFinite(c.reservoirMl) ||
+    !isValidTubeId(c.selectedTubeId) ||
+    typeof c.stableBoilingHoldSeconds !== 'number' ||
+    !Number.isFinite(c.stableBoilingHoldSeconds) ||
+    typeof c.panelInspected !== 'boolean' ||
+    typeof c.experimentCompleted !== 'boolean' ||
+    !Array.isArray(c.tubes) ||
+    c.tubes.length !== BAROMETRIC_TUBE_DESCRIPTORS.length
+  ) {
+    return { valid: false };
+  }
+
+  const seenIds = new Set<TubeId>();
+  const cleanTubes: SavedBarometricTubeState[] = [];
+  let sumTubeWater = 0;
+
+  for (const item of c.tubes) {
+    if (!item || typeof item !== 'object') {
+      return { valid: false };
+    }
+    const t = item as Partial<SavedBarometricTubeState>;
+    if (
+      !isValidTubeId(t.id) ||
+      seenIds.has(t.id) ||
+      typeof t.waterMl !== 'number' ||
+      !Number.isFinite(t.waterMl) ||
+      typeof t.temperatureC !== 'number' ||
+      !Number.isFinite(t.temperatureC) ||
+      typeof t.valvePct !== 'number' ||
+      !Number.isFinite(t.valvePct) ||
+      t.waterMl < -0.5 ||
+      t.waterMl > DEFAULT_BAROMETRIC_CONFIG.maxTubeCapacityMl + 0.5
+    ) {
+      return { valid: false };
+    }
+
+    if (
+      t.recordedTempC !== null &&
+      t.recordedTempC !== undefined &&
+      (typeof t.recordedTempC !== 'number' || !Number.isFinite(t.recordedTempC))
+    ) {
+      return { valid: false };
+    }
+    if (
+      t.recordedAtSeconds !== null &&
+      t.recordedAtSeconds !== undefined &&
+      (typeof t.recordedAtSeconds !== 'number' || !Number.isFinite(t.recordedAtSeconds))
+    ) {
+      return { valid: false };
+    }
+
+    seenIds.add(t.id);
+    const cleanWater = clamp(t.waterMl, 0, DEFAULT_BAROMETRIC_CONFIG.maxTubeCapacityMl);
+    sumTubeWater += cleanWater;
+    cleanTubes.push({
+      id: t.id,
+      waterMl: cleanWater,
+      temperatureC: clamp(t.temperatureC, DEFAULT_BAROMETRIC_CONFIG.ambientWaterTempC, 125),
+      valvePct: Math.round(clamp(t.valvePct, 0, 100)),
+      recordedTempC:
+        typeof t.recordedTempC === 'number' ? clamp(t.recordedTempC, 0, 125) : null,
+      recordedAtSeconds:
+        typeof t.recordedAtSeconds === 'number' ? Math.max(0, t.recordedAtSeconds) : null,
+    });
+  }
+
+  const maxSystemWater =
+    DEFAULT_BAROMETRIC_CONFIG.initialReservoirMl +
+    BAROMETRIC_TUBE_DESCRIPTORS.length * DEFAULT_BAROMETRIC_CONFIG.initialTubeWaterMl;
+
+  if (
+    c.reservoirMl < -0.5 ||
+    c.reservoirMl > DEFAULT_BAROMETRIC_CONFIG.initialReservoirMl + 0.5 ||
+    c.reservoirMl + sumTubeWater > maxSystemWater + 1
+  ) {
+    return { valid: false };
+  }
+
+  const cleanReservoir = clamp(c.reservoirMl, 0, DEFAULT_BAROMETRIC_CONFIG.initialReservoirMl);
+
+  return {
+    valid: true,
+    value: {
+      atmosphericPressureKpa: clamp(
+        c.atmosphericPressureKpa,
+        DEFAULT_BAROMETRIC_CONFIG.minPressureKpa,
+        DEFAULT_BAROMETRIC_CONFIG.maxPressureKpa,
+      ),
+      reservoirMl: cleanReservoir,
+      totalEvaporatedMl:
+        typeof c.totalEvaporatedMl === 'number' && Number.isFinite(c.totalEvaporatedMl)
+          ? clamp(c.totalEvaporatedMl, 0, maxSystemWater)
+          : Math.max(0, maxSystemWater - cleanReservoir - sumTubeWater),
+      selectedTubeId: c.selectedTubeId,
+      stableBoilingHoldSeconds: clamp(
+        c.stableBoilingHoldSeconds,
+        0,
+        DEFAULT_BAROMETRIC_CONFIG.stableBoilingHoldSeconds,
+      ),
+      panelInspected: c.panelInspected,
+      experimentCompleted: c.experimentCompleted,
+      anyValveAdjusted: typeof c.anyValveAdjusted === 'boolean' ? c.anyValveAdjusted : false,
+      tubes: cleanTubes,
+    },
+  };
+}
+
 function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
@@ -352,6 +502,11 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
+  const barometricCheck = parseSavedBarometricState(candidate.barometricState);
+  if (!barometricCheck.valid) {
+    return { valid: false };
+  }
+
   const clampedFuel = clamp(
     candidate.furnaceFuel,
     0,
@@ -379,7 +534,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       ),
       isLit: Boolean(candidate.isLit && clampedFuel > 0),
       operatingState: candidate.operatingState,
-      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 20),
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 26),
       completedObjectiveIds: completedIds,
       targetHoldSeconds: clamp(
         candidate.targetHoldSeconds,
@@ -389,6 +544,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       tutorialCompleted: candidate.tutorialCompleted,
       airflowState: airflowCheck.value,
       mechanicalState: mechCheck.value,
+      barometricState: barometricCheck.value,
     },
   };
 }
@@ -538,6 +694,12 @@ export function createNewSaveData(
             ? {
                 ...heatState.mechanicalState,
                 assignments: { ...heatState.mechanicalState.assignments },
+              }
+            : undefined,
+          barometricState: heatState.barometricState
+            ? {
+                ...heatState.barometricState,
+                tubes: heatState.barometricState.tubes.map((t) => ({ ...t })),
               }
             : undefined,
         }

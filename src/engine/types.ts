@@ -1,3 +1,4 @@
+import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
@@ -33,9 +34,11 @@ export interface EngineSnapshot {
   playerPosition: SavedPlayerState;
   heat: HeatSystemSnapshot;
   mechanics: MechanicalSimulationSnapshot;
+  barometric: BarometricSimulationSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;
+  barometricPanelOpen: boolean;
   debugEnabled: boolean;
   fps: number;
   hasSaveData: boolean;

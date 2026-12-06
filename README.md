@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 8 of 20 — Coupled Gear Mechanism (Completed & Validated)
-- **Version**: `0.8.0`
+- **Current Milestone**: Phase 9 of 20 — Barometric Tube System (Completed & Validated)
+- **Version**: `0.9.0`
 
 ## Core Architecture
 
@@ -16,40 +16,42 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows & mechanical gear SFX
+├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows, gear & barometric boiling/steam SFX
+├── barometric/   # Barometric Tube simulation: BarometricConfiguration, AtmosphericPressureModel, BoilingPointModel, WaterInventory, HeatTransferSystem, SteamSystem, BarometricTube, MeasurementRecorder, TubeController, BarometricSimulation
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
 ├── heat/         # Heat & Airflow simulation: HeatConfiguration, AirflowConfiguration, CombustionModel, AirflowSystem, ThermalSimulation, ResourceManager, HeatSystem
 ├── input/        # Keyboard (with held-key repeat protection) and DPR-scaled logical pointer input handling
 ├── interaction/  # Reusable InteractionTypes, InteractionManager (proximity, cycling, range gating, future stubs)
 ├── levels/       # Level configuration types, 8 forge workstation bounds, InteractionSystem adapter
 ├── mechanics/    # Coupled Gear simulation: MechanicalConfiguration, Gear, GearInventory, GearSlot, GearMesh, GearTrain, MechanicalDrive, TransmissionSystem, GearPuzzleController, BellowsDriveAdapter, MechanicalSimulation
-├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, CharcoalStorage & pooled particles
+├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, PipeAssembly, CharcoalStorage & pooled particles
 ├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
-├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire, airflow & gear drive)
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel
-└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState & mechanicalState)
+├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire, airflow, gear drive & boiling columns)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel, BarometricTubeControlPanel
+└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState, mechanicalState & barometricState)
 ```
 
-See `docs/ARCHITECTURE.md` for thermal, airflow, and simplified mechanical transmission formulas, gear ratios, shaft geometry, failure states, and extension patterns.
+See `docs/ARCHITECTURE.md` for thermal, airflow, simplified mechanical transmission, and Antoine barometric boiling formulas, water conservation invariants, failure states, and extension patterns.
 
-## Phase 8 Controls
+## Phase 9 Controls
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
-- **Jump**: `W` or `Up Arrow` (jump onto the Charcoal Storage bunker to reach the overhead **Bellows Assembly** or onto Blacksmith Workbench for elevated gauges)
-- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Transmission & Bellows Drive (Gear Control Panel)** at **Coupled Gear Mechanism**, or inspects non-operational fixtures
+- **Jump**: `W` or `Up Arrow` (jump onto the Charcoal Storage bunker to reach the overhead **Bellows Assembly** or onto Blacksmith Workbench beside the **Barometric Tubes**)
+- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Gear Control Panel** at **Coupled Gear Mechanism**, toggles **Barometric Tube Controls** at **Barometric Tubes**, or inspects non-operational fixtures
 - **Pump Bellows / Activate Mechanism**: `Space` — pumps the **Bellows Assembly** manually (`0.6s` cycle cooldown) when manual mode is active (blocked with clear notice while gear-driven automation is engaged)
-- **Gear Puzzle Interaction**: Click-to-select gears and click slots (or drag-and-drop gears onto mounting shafts) in `GearControlPanel`; run `Start Input Drive`, `Engage Transmission`, `Test Train`, `Reset Puzzle`, and progressive `Hint (1–4)`
+- **Gear & Barometric Controls**: Click-to-select/drag gears in `GearControlPanel`; adjust `0–100%` heat valves, refill columns (`+100 mL`), and record boiling temperatures in `BarometricTubeControlPanel`
 - **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
-- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Gear/Equipment panel first, then pauses simulation)
+- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Gear/Barometric/Equipment panel first, then pauses simulation)
 - **Toggle Collision Debug Mode**: `F3` (displays player AABB, solid/platform hitboxes, trigger zones, interaction zones, distance, and FPS)
 
-## Phase 8 Features
+## Phase 9 Features
 
-- **Coupled Gear Simulation (`src/mechanics/`)**: Simplified gameplay mechanical transmission featuring conserved interchangeable bronze/iron gears (`12T Small` `r=15px`, `24T Medium` `r=30px`, `36T Large` `r=45px`, `48T Heavy` `r=60px` at `PITCH_MODULE_PX = 2.5`), external meshing (`ω_out = -ω_in × Z_in / Z_out`, `ratio = Z_out / Z_in`, `τ_out = τ_in × ratio × η`, `η = 90%` per mesh), coaxial countershaft rigid coupling, energy conservation enforcement (`P_out <= P_in`), and automatic fault detection (`missing_gear`, `disconnected_transmission`, `gear_overlap`, `gear_jam`, `incorrect_direction`, `insufficient_torque`, `excessive_speed`, `mechanical_overload`).
-- **Foothill Forge Puzzle 1 — "The Broken Transmission"**: Built on a `(45, 75, 90) px` shaft spacing triangle bridging a `60 RPM CW` (`12` simulated torque units) hand-crank Input Shaft to the Bellows Output Shaft (`15–30 RPM CW`, `≥20` simulated torque units, `10s` continuous run verification, `4` progressive hints). Primary idler solution (`12T → 24T → 36T`) delivers `+20.0 RPM CW`, `3.00:1` compound ratio, `81%` efficiency, and `29.16` simulated torque units.
-- **Gear-Driven Bellows Automation & Objectives 14–21**: Engaging the valid transmission couples the output shaft through `BellowsDriveAdapter` into `AirflowSystem`/`BellowsController`, driving steady cadence-scaled bellows strokes (`0.333 Hz` at `20 RPM`, settling around `68–77%` Optimal airflow with Draft Vent open) and locking manual pumping while engaged. Extends Foothill Forge to **21 objectives** (`14–21`) culminating in automated `60–80%` airflow (`15s`) and `850–950°C` hearth equilibrium (`20s`).
-- **Live Canvas & Procedural Audio Synchronization**: `GearPlaceholder` renders installed gears at exact tooth counts, radii, and signed angular velocities, overhead bellows drive linkage reciprocation, red jam/overload shake (`reducedMotion` aware), and `BellowsRig` gear-coupling rings; `AudioManager` synthesizes placement/removal clanks, crank engagement, RPM-scaled gear ticks, and jam/overload alerts; `storage.ts` persists validated `SavedMechanicalState` with full backwards compatibility for Phases 2–7 saves.
+- **Barometric Tube Boiling Simulation (`src/barometric/`)**: Three independent vertical glass water columns (`Tube A`, `Tube B`, `Tube C`) coupled to Cinder Hearth heat via individual `0–100%` brass heat control valves, delta-time heat transfer (`efficiency = 0.78`), ambient cooling, latent vaporization clamping at pressure-dependent boiling temperature, and 7 operating states (`cold`, `heating`, `near_boiling`, `boiling`, `cooling`, `low_water`, `empty`).
+- **Antoine Pressure–Boiling Model**: Vented to Foothill Forge's configurable atmospheric pressure (`93.65 kPa` → `97.8°C` theoretical boiling point; validated across `101.325 kPa → 100.0°C`, `90 kPa → 96.7°C`, `80 kPa → 93.5°C`, `70 kPa → 90.0°C`, `60 kPa → 86.0°C`), completely independent from bellows airflow pressure and with elevation calculation deferred to later phases.
+- **Conserved Water Reservoir & Automatic Heat Isolation**: Enforces a strict `3750 mL` water conservation invariant (`3000 mL` reservoir + `3 × 250 mL` initial tubes, `500 mL` max per tube, `+100 mL` refill batches with thermal mixing, `≤ 80 mL` low-water warning, automatic empty-tube heat isolation at `0 mL`, and anti-duplication save checks).
+- **Barometric Tube Control Panel & Objectives 22–27**: Forged brass/copper/iron scientific instrument modal featuring 3 animated glass tubes, individual thermometers, atmospheric pressure dial, furnace heat supply telemetry, `15s` consecutive stable-boiling timer, and validated `Record Reading` capture (`±1.0°C` boiling window) exposing read-only calibration data for future Hypsometer phases. Extends Foothill Forge to **27 objectives** (`22–27`, preserving Level 2 locked) with Phase 8→9 save migration.
+- **Synchronized Canvas & Procedural Audio**: `PipeAssembly` renders 3 live glass water columns with temperature-graded fluid tint, boiling bubbles, escaping steam plumes (`reducedMotion` aware), low-water bands, and valve gauges; `AudioManager` synthesizes water pours, brass valve clicks, boiling bubble/steam ticks, measurement chimes, and experiment completion fanfare; `storage.ts` validates `SavedBarometricState` backwards-compatibly with Phases 2–8 saves.
 
 ## Development & Verification
 

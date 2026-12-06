@@ -1,3 +1,5 @@
+import { TubeId } from '../barometric/BarometricConfiguration';
+import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { GameState } from '../engine/types';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { getStationInteractionMeta } from '../interaction/InteractionManager';
@@ -5,6 +7,7 @@ import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
 import { formatDirectionLabel } from '../mechanics/Gear';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
+import { BarometricTubeControlPanel } from './BarometricTubeControlPanel';
 import { BellowsControlPanel } from './BellowsControlPanel';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
@@ -22,9 +25,11 @@ interface ForgeOverlayProps {
   interactionMessage: string | null;
   heat: HeatSystemSnapshot;
   mechanics: MechanicalSimulationSnapshot;
+  barometric: BarometricSimulationSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;
+  barometricPanelOpen: boolean;
   reducedMotion: boolean;
   debugEnabled: boolean;
   muted: boolean;
@@ -33,6 +38,11 @@ interface ForgeOverlayProps {
   onCloseFurnacePanel: () => void;
   onCloseBellowsPanel: () => void;
   onCloseGearPanel: () => void;
+  onCloseBarometricPanel: () => void;
+  onSelectBarometricTube: (tubeId: TubeId) => void;
+  onSetBarometricValve: (tubeId: TubeId, nextPct: number) => void;
+  onRefillBarometricTube: (tubeId: TubeId) => void;
+  onRecordBarometricMeasurement: (tubeId: TubeId) => void;
   onPlaceGear: (slotId: string, gearId: string) => void;
   onRemoveGear: (slotId: string) => void;
   onResetGearPuzzle: () => void;
@@ -70,9 +80,11 @@ export function ForgeOverlay({
   interactionMessage,
   heat,
   mechanics,
+  barometric,
   furnacePanelOpen,
   bellowsPanelOpen,
   gearPanelOpen,
+  barometricPanelOpen,
   reducedMotion,
   debugEnabled,
   muted,
@@ -81,6 +93,11 @@ export function ForgeOverlay({
   onCloseFurnacePanel,
   onCloseBellowsPanel,
   onCloseGearPanel,
+  onCloseBarometricPanel,
+  onSelectBarometricTube,
+  onSetBarometricValve,
+  onRefillBarometricTube,
+  onRecordBarometricMeasurement,
   onPlaceGear,
   onRemoveGear,
   onResetGearPuzzle,
@@ -116,6 +133,9 @@ export function ForgeOverlay({
   const isHearthInRange = nearbyStationIds.includes('cinder-hearth');
   const isBellowsInRange = nearbyStationIds.includes('bellows-assembly');
   const isGearsInRange = nearbyStationIds.includes('coupled-gear-mechanism');
+  const isBarometricInRange = nearbyStationIds.includes('barometric-tubes');
+  const selectedBarometricTube =
+    barometric.tubes.find((t) => t.id === barometric.selectedTubeId) ?? barometric.tubes[0];
 
   const heatPercent = Math.max(
     0,
@@ -172,6 +192,15 @@ export function ForgeOverlay({
       100,
       (heat.automatedEquilibriumHoldSeconds /
         Math.max(1, heat.automatedEquilibriumHoldDurationSeconds)) *
+        100,
+    ),
+  );
+  const stableBoilingHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (barometric.stableBoilingHoldSeconds /
+        Math.max(1, barometric.stableBoilingHoldDurationSeconds)) *
         100,
     ),
   );
@@ -235,6 +264,9 @@ export function ForgeOverlay({
       const ratioText =
         mechanics.compoundGearRatio > 0 ? `${mechanics.compoundGearRatio.toFixed(2)}:1` : 'Disconnected';
       return `Gears: ${mechanics.statusLabel} · Out: ${mechanics.outputRpmMagnitude.toFixed(1)} RPM ${formatDirectionLabel(mechanics.outputDirection)} (${ratioText}, ${mechanics.outputTorqueUnits.toFixed(1)} torque u)${inRange ? ' · Press E to Configure Gears' : ' · Approach gear wall to configure'}`;
+    }
+    if (stationId === 'barometric-tubes') {
+      return `Tubes: ${barometric.boilingTubeCount}/3 Boiling · Tube ${selectedBarometricTube.shortLabel}: ${selectedBarometricTube.temperatureC.toFixed(1)}°C (${Math.round(selectedBarometricTube.waterMl)} mL) · Atm ${barometric.atmosphericPressureKpa.toFixed(1)} kPa (Tbp ${barometric.theoreticalBoilingPointC.toFixed(1)}°C) · Reservoir ${Math.round(barometric.reservoirMl)} mL${inRange ? ' · Press E for Barometric Controls' : ' · Approach workbench tubes to operate'}`;
     }
     return null;
   };
@@ -395,6 +427,39 @@ export function ForgeOverlay({
                 {heat.bellowsAutomated ? 'Auto Bellows' : 'Manual'}
               </span>
             </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden xl:inline">|</span>
+
+            {/* Barometric Tube Telemetry */}
+            <div
+              className="flex items-center gap-1.5 font-mono-tabular"
+              title="Selected Barometric Tube temperature, Atmospheric Pressure, Water Reservoir, and Boiling Stability."
+            >
+              <span className="text-stone-400">Tube {selectedBarometricTube.shortLabel}</span>
+              <strong
+                className={
+                  selectedBarometricTube.isEmpty
+                    ? 'text-red-400'
+                    : selectedBarometricTube.isBoiling
+                      ? 'text-amber-300'
+                      : 'text-sky-300'
+                }
+              >
+                {selectedBarometricTube.temperatureC.toFixed(1)}°C
+              </strong>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className="text-stone-300">
+                {barometric.atmosphericPressureKpa.toFixed(1)} kPa
+              </span>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className="text-sky-300">
+                {Math.round(barometric.reservoirMl)} mL
+              </span>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className={barometric.allTubesBoiling ? 'text-amber-300' : 'text-stone-300'}>
+                Boil {barometric.boilingTubeCount}/3
+              </span>
+            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
@@ -525,6 +590,20 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
+            {!heat.tutorialCompleted && heat.objectiveIndex === 25 && (
+              <>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="font-mono-tabular text-amber-300 font-semibold">
+                  Boiling {barometric.stableBoilingHoldSeconds.toFixed(1)}/{barometric.stableBoilingHoldDurationSeconds.toFixed(1)}s
+                </span>
+                <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                  <span
+                    className="block h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${stableBoilingHoldPercent}%` }}
+                  />
+                </span>
+              </>
+            )}
             <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
           </div>
 
@@ -600,6 +679,22 @@ export function ForgeOverlay({
         />
       )}
 
+      {/* Barometric Tube Control Panel (opened by pressing E near Barometric Tubes) */}
+      {barometricPanelOpen && !isPaused && !showLevelIntro && (
+        <BarometricTubeControlPanel
+          barometric={barometric}
+          heat={heat}
+          isInRange={isBarometricInRange}
+          reducedMotion={reducedMotion}
+          onSelectTube={onSelectBarometricTube}
+          onSetValve={onSetBarometricValve}
+          onRefillTube={onRefillBarometricTube}
+          onRecordMeasurement={onRecordBarometricMeasurement}
+          onClose={onCloseBarometricPanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
       {/* Bottom Floor Equipment Information & Controls Panel (sits below y=595) */}
       <section
         aria-label="Equipment Information Panel"
@@ -670,7 +765,9 @@ export function ForgeOverlay({
                           : 'Press E to Operate Bellows'
                         : nearbyStation.id === 'coupled-gear-mechanism'
                           ? 'Press E to Configure Gears'
-                          : 'Press E to Inspect'}
+                          : nearbyStation.id === 'barometric-tubes'
+                            ? 'Press E to Operate Barometric Tubes'
+                            : 'Press E to Inspect'}
                 </span>
                 {nearbyStationIds.length > 1 && (
                   <>
@@ -689,19 +786,19 @@ export function ForgeOverlay({
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Bellows & Coupled Gears'}
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Gears & Barometric Tubes'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Fire the Cinder Hearth, regulate Bellows airflow (60–80%), and restore the Coupled Gear drive'}
+                  : 'Heat the Cinder Hearth, regulate Bellows & Gears, and boil all 3 Barometric Tubes'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
+            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
           </p>
         </div>
 

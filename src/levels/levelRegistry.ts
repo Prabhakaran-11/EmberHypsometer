@@ -45,10 +45,10 @@ export const FORGE_WORKSTATIONS: readonly StationPlacement[] = [
   {
     id: 'barometric-tubes',
     label: 'Barometric Tubes',
-    shortRole: 'Boiling Vapor Columns',
+    shortRole: 'Three-Tube Boiling Columns',
     description:
-      'Twin vertical glass barometric vessels braced by copper manifold collars and steam condensers.',
-    plannedMechanicsNote: 'Active mechanics (boiling equilibrium & pressure reading) arrive in later phases.',
+      'Three independent vertical glass water tubes braced by copper manifold collars, brass heat valves, and atmospheric steam vents.',
+    plannedMechanicsNote: 'Active mechanics (heat transfer, boiling equilibrium & water management) calibrated.',
     priority: 1,
     x: 552,
     y: 168,
