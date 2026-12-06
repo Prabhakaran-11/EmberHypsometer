@@ -73,10 +73,10 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 2 Forge Preview
+            Available Now · Phase 4 Apprentice Exploration
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Explore the blacksmith forge bay, hover over stations to inspect placeholder machinery, click the cinder-hearth furnace to stir embers, and press <span className="font-mono-tabular text-stone-100">Esc</span> to open the pause menu.
+            Walk through Foothill Forge with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span>, jump onto the charcoal bunker and workbench with <span className="font-mono-tabular text-stone-100">W / ↑</span>, press <span className="font-mono-tabular text-stone-100">E</span> or click to inspect equipment, press <span className="font-mono-tabular text-stone-100">Space</span> to test mechanism availability, and press <span className="font-mono-tabular text-stone-100">Esc</span> to pause.
           </p>
         </section>
 
@@ -85,7 +85,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 3–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 5–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

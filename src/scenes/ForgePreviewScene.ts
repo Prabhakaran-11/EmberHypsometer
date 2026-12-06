@@ -1,4 +1,5 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { PlayerController } from '../engine/PlayerController';
 import { findStationAtPoint, getStationById } from '../levels/levelRegistry';
 import { StationPlacement } from '../levels/levelTypes';
 import { BackgroundGears } from '../objects/BackgroundGears';
@@ -16,7 +17,7 @@ import { Renderer } from '../rendering/Renderer';
 import { hexToRgba } from '../utils/color';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
 import { randomRange } from '../utils/math';
-import { ParticleDensity } from '../utils/storage';
+import { ParticleDensity, SavedPlayerState } from '../utils/storage';
 import { BaseScene, SceneUpdateContext } from './BaseScene';
 
 export class ForgePreviewScene implements BaseScene {
@@ -32,6 +33,7 @@ export class ForgePreviewScene implements BaseScene {
   private readonly embers = new EmberPool(96);
   private readonly atmospheric = new EnvironmentalParticlePool(120);
   private readonly smoke = new SmokePool(30);
+  private readonly playerController = new PlayerController();
 
   private spawnTimer = 0;
   private sparkTimer = 0;
@@ -45,6 +47,7 @@ export class ForgePreviewScene implements BaseScene {
   private parallaxY = 0;
 
   private hoveredStation: StationPlacement | null = null;
+  private nearbyStation: StationPlacement | null = null;
   private selectedStationId: string | null = null;
   private selectPulse = 0;
 
@@ -53,6 +56,28 @@ export class ForgePreviewScene implements BaseScene {
     if (stationId) {
       this.selectPulse = 1;
     }
+  }
+
+  public spawnPlayer(savedState?: SavedPlayerState): void {
+    this.playerController.spawn(savedState);
+    this.nearbyStation = this.playerController.getNearbyStation();
+  }
+
+  public resetPlayer(): void {
+    this.playerController.resetToSpawn();
+    this.nearbyStation = this.playerController.getNearbyStation();
+  }
+
+  public getPlayerSavedState(): SavedPlayerState {
+    return this.playerController.getSavedState();
+  }
+
+  public getNearbyStationId(): string | null {
+    return this.nearbyStation?.id ?? null;
+  }
+
+  public triggerInspectAnimation(): void {
+    this.playerController.triggerInspectAnimation();
   }
 
   public onEnter(): void {
@@ -64,6 +89,8 @@ export class ForgePreviewScene implements BaseScene {
     this.selectPulse = 0;
     this.parallaxX = 0;
     this.parallaxY = 0;
+    this.playerController.spawn();
+    this.nearbyStation = this.playerController.getNearbyStation();
 
     const origin = this.furnace.getEmberOrigin();
     for (let i = 0; i < 28; i++) {
@@ -82,6 +109,7 @@ export class ForgePreviewScene implements BaseScene {
     this.atmospheric.clear();
     this.smoke.clear();
     this.hoveredStation = null;
+    this.nearbyStation = null;
     this.selectedStationId = null;
   }
 
@@ -92,8 +120,15 @@ export class ForgePreviewScene implements BaseScene {
       physics,
       particleDensity,
       reducedMotion,
+      canControlPlayer = false,
       onStationHover,
       onStationSelect,
+      onNearbyStationChange,
+      onPlayerInspect,
+      onPlayerActivateAttempt,
+      onPlayerFootstep,
+      onPlayerJump,
+      onPlayerLand,
       onEmberStir,
     } = context;
     const elapsed = physics.getElapsedTime();
@@ -123,32 +158,62 @@ export class ForgePreviewScene implements BaseScene {
     this.workbench.update(dt, elapsed, reducedMotion);
     this.gearPlaceholder.update(dt, elapsed, reducedMotion);
 
+    // Player movement, physics, and proximity interaction (active only during unpaused gameplay)
+    if (canControlPlayer) {
+      const playerEvents = this.playerController.update(dt, input, reducedMotion);
+      this.nearbyStation = playerEvents.nearbyStation;
+
+      if (playerEvents.footstep) {
+        onPlayerFootstep?.();
+      }
+      if (playerEvents.jumped) {
+        onPlayerJump?.();
+      }
+      if (playerEvents.landed) {
+        onPlayerLand?.();
+      }
+      if (playerEvents.nearbyChanged) {
+        onNearbyStationChange?.(playerEvents.nearbyStation?.id ?? null);
+      }
+
+      if (playerEvents.inspectPressed && playerEvents.nearbyStation) {
+        this.selectedStationId = playerEvents.nearbyStation.id;
+        this.selectPulse = 1;
+        this.playerController.triggerInspectAnimation();
+        if (playerEvents.nearbyStation.id === 'cinder-hearth') {
+          this.triggerHearthFlare(particleDensity);
+        }
+        onPlayerInspect?.(playerEvents.nearbyStation.id);
+      }
+
+      if (playerEvents.activatePressed) {
+        this.playerController.triggerInteractAnimation();
+        onPlayerActivateAttempt?.(
+          this.selectedStationId,
+          playerEvents.nearbyStation?.id ?? null,
+        );
+      }
+    }
+
     const pointer = input.getPointer();
     const prevHoverId = this.hoveredStation?.id ?? null;
-    this.hoveredStation = pointer.insideCanvas ? findStationAtPoint(pointer.x, pointer.y) : null;
+    this.hoveredStation =
+      canControlPlayer && pointer.insideCanvas ? findStationAtPoint(pointer.x, pointer.y) : null;
     const nextHoverId = this.hoveredStation?.id ?? null;
 
     if (nextHoverId !== prevHoverId) {
       onStationHover?.(nextHoverId);
     }
 
-    if (pointer.justPressed) {
+    if (canControlPlayer && pointer.justPressed) {
       if (this.hoveredStation) {
         this.selectedStationId = this.hoveredStation.id;
         this.selectPulse = 1;
+        this.playerController.triggerInspectAnimation();
         onStationSelect?.(this.hoveredStation.id);
 
         if (this.hoveredStation.id === 'cinder-hearth') {
-          this.furnace.triggerFlare();
-          const origin = this.furnace.getEmberOrigin();
-          const emberCount = particleDensity === 'low' ? 4 : particleDensity === 'medium' ? 8 : 12;
-          const sparkCount = particleDensity === 'low' ? 3 : particleDensity === 'medium' ? 6 : 10;
-          for (let i = 0; i < emberCount; i++) {
-            this.embers.spawn(origin.x + randomRange(-36, 36), origin.y + randomRange(-12, 8), 1.35);
-          }
-          for (let i = 0; i < sparkCount; i++) {
-            this.atmospheric.spawnSpark(origin.x + randomRange(-28, 28), origin.y, 1.2);
-          }
+          this.triggerHearthFlare(particleDensity);
           onEmberStir?.();
         }
       } else {
@@ -198,6 +263,19 @@ export class ForgePreviewScene implements BaseScene {
     physics.step(dt, this.embers.particles, this.atmospheric.particles, reducedMotion);
   }
 
+  private triggerHearthFlare(particleDensity: ParticleDensity): void {
+    this.furnace.triggerFlare();
+    const origin = this.furnace.getEmberOrigin();
+    const emberCount = particleDensity === 'low' ? 4 : particleDensity === 'medium' ? 8 : 12;
+    const sparkCount = particleDensity === 'low' ? 3 : particleDensity === 'medium' ? 6 : 10;
+    for (let i = 0; i < emberCount; i++) {
+      this.embers.spawn(origin.x + randomRange(-36, 36), origin.y + randomRange(-12, 8), 1.35);
+    }
+    for (let i = 0; i < sparkCount; i++) {
+      this.atmospheric.spawnSpark(origin.x + randomRange(-28, 28), origin.y, 1.2);
+    }
+  }
+
   public render(renderer: Renderer): void {
     const ctx = renderer.beginFrame();
 
@@ -214,7 +292,7 @@ export class ForgePreviewScene implements BaseScene {
     this.backgroundGears.render(ctx);
     ctx.restore();
 
-    // 3. Interactive equipment layer (1:1 logical coordinates for exact pointer mapping)
+    // 3. Interactive equipment layer (1:1 logical coordinates for exact pointer & collision mapping)
     this.pipeAssembly.render(ctx);
     this.bellows.render(ctx);
     this.smoke.render(ctx, this.density);
@@ -223,14 +301,24 @@ export class ForgePreviewScene implements BaseScene {
     this.charcoalStorage.render(ctx);
     this.workbench.render(ctx);
 
-    // 4. Lighting, volumetric shaft, & all particle pools
+    // 4. Playable blacksmith apprentice character with shadow & dynamic hearth lighting
     const center = this.furnace.getHearthCenter();
-    renderer.lighting.renderHearthLighting(ctx, center.x, center.y, this.furnace.getGlowIntensity());
+    const hearthIntensity = this.furnace.getGlowIntensity();
+    const playerRender = this.playerController.getRenderState();
+    playerRender.entity.render(ctx, {
+      hearthCenter: center,
+      hearthIntensity,
+      supportY: playerRender.supportY,
+      pose: playerRender.pose,
+    });
+
+    // 5. Lighting, volumetric shaft, & all particle pools
+    renderer.lighting.renderHearthLighting(ctx, center.x, center.y, hearthIntensity);
     renderer.lighting.renderVolumetricLightShafts(ctx, this.elapsedTime, this.reducedMotion);
     this.embers.render(ctx, this.density);
     this.atmospheric.render(ctx, this.density);
 
-    // 5. Foreground corner framing (subtle reverse parallax)
+    // 6. Foreground corner framing (subtle reverse parallax)
     ctx.save();
     ctx.translate(-this.parallaxX * 0.35, -this.parallaxY * 0.35);
     renderer.environment.renderForegroundDecorations(ctx);
@@ -238,15 +326,29 @@ export class ForgePreviewScene implements BaseScene {
 
     renderer.lighting.renderAtmosphereAndVignette(ctx, 0.04);
 
-    // 6. Selected & hovered workstation highlights
+    // 7. Selected, nearby proximity, & mouse-hovered workstation highlights
     const selectedStation = getStationById(this.selectedStationId);
     if (selectedStation) {
-      this.renderStationBracket(ctx, selectedStation, true);
+      const promptSuffix =
+        this.nearbyStation?.id === selectedStation.id ? ' · [Space] Test' : '';
+      this.renderStationBracket(ctx, selectedStation, true, `${selectedStation.label}${promptSuffix}`);
     }
-    if (this.hoveredStation && this.hoveredStation.id !== this.selectedStationId) {
-      this.renderStationBracket(ctx, this.hoveredStation, false);
-    } else if (this.hoveredStation && this.hoveredStation.id === this.selectedStationId) {
-      this.renderNameplate(ctx, this.hoveredStation);
+
+    if (this.nearbyStation && this.nearbyStation.id !== this.selectedStationId) {
+      this.renderStationBracket(
+        ctx,
+        this.nearbyStation,
+        false,
+        `${this.nearbyStation.label} · [E] Inspect`,
+      );
+    }
+
+    if (
+      this.hoveredStation &&
+      this.hoveredStation.id !== this.selectedStationId &&
+      this.hoveredStation.id !== this.nearbyStation?.id
+    ) {
+      this.renderStationBracket(ctx, this.hoveredStation, false, this.hoveredStation.label);
     }
   }
 
@@ -254,6 +356,7 @@ export class ForgePreviewScene implements BaseScene {
     ctx: CanvasRenderingContext2D,
     station: StationPlacement,
     isSelected: boolean,
+    labelText: string,
   ): void {
     ctx.save();
 
@@ -269,11 +372,10 @@ export class ForgePreviewScene implements BaseScene {
     }
 
     ctx.strokeStyle = isSelected
-      ? hexToRgba(FORGE_PALETTE.glowingAmber, 0.85)
-      : hexToRgba(FORGE_PALETTE.amberGlow, 0.55);
+      ? hexToRgba(FORGE_PALETTE.glowingAmber, 0.88)
+      : hexToRgba(FORGE_PALETTE.amberGlow, 0.62);
     ctx.lineWidth = isSelected ? 2 : 1.5;
 
-    // Corner bracket accents instead of loud full-dashed boxes
     const corner = 16;
     ctx.beginPath();
     ctx.moveTo(x, y + corner);
@@ -294,28 +396,35 @@ export class ForgePreviewScene implements BaseScene {
     ctx.stroke();
 
     ctx.restore();
-    this.renderNameplate(ctx, station);
+    this.renderNameplate(ctx, station, labelText);
   }
 
-  private renderNameplate(ctx: CanvasRenderingContext2D, station: StationPlacement): void {
+  private renderNameplate(
+    ctx: CanvasRenderingContext2D,
+    station: StationPlacement,
+    labelText: string,
+  ): void {
     ctx.save();
     ctx.font = '600 13px "Plus Jakarta Sans", system-ui, sans-serif';
-    const textWidth = ctx.measureText(station.label).width;
+    const textWidth = ctx.measureText(labelText).width;
     const boxW = textWidth + 24;
     const boxH = 26;
-    const boxX = Math.max(16, Math.min(LOGICAL_WIDTH - boxW - 16, station.x + station.width * 0.5 - boxW * 0.5));
+    const boxX = Math.max(
+      16,
+      Math.min(LOGICAL_WIDTH - boxW - 16, station.x + station.width * 0.5 - boxW * 0.5),
+    );
     const boxY = Math.max(66, station.y - 34);
 
-    ctx.fillStyle = 'rgba(13, 12, 11, 0.9)';
+    ctx.fillStyle = 'rgba(13, 12, 11, 0.92)';
     ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = hexToRgba(FORGE_PALETTE.copper, 0.78);
+    ctx.strokeStyle = hexToRgba(FORGE_PALETTE.copper, 0.8);
     ctx.lineWidth = 1;
     ctx.strokeRect(boxX, boxY, boxW, boxH);
 
     ctx.fillStyle = '#F5EDE4';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(station.label, boxX + boxW * 0.5, boxY + boxH * 0.5 + 0.5);
+    ctx.fillText(labelText, boxX + boxW * 0.5, boxY + boxH * 0.5 + 0.5);
     ctx.restore();
   }
 }

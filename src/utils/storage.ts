@@ -7,6 +7,13 @@ import {
 import { clamp } from './math';
 
 export type ParticleDensity = 'low' | 'medium' | 'high';
+export type PlayerFacing = 'left' | 'right';
+
+export interface SavedPlayerState {
+  x: number;
+  y: number;
+  facing: PlayerFacing;
+}
 
 export interface GameSettings {
   schemaVersion: number;
@@ -23,6 +30,7 @@ export interface SaveData {
   gameVersion: string;
   currentLevelId: string;
   completedLevelIds: string[];
+  playerState?: SavedPlayerState;
   updatedAt: string;
 }
 
@@ -76,6 +84,33 @@ function isStorageAvailable(): boolean {
 
 function isValidDensity(value: unknown): value is ParticleDensity {
   return value === 'low' || value === 'medium' || value === 'high';
+}
+
+function parseSavedPlayerState(raw: unknown): { valid: boolean; value?: SavedPlayerState } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const candidate = raw as Partial<SavedPlayerState>;
+  if (
+    typeof candidate.x !== 'number' ||
+    !Number.isFinite(candidate.x) ||
+    typeof candidate.y !== 'number' ||
+    !Number.isFinite(candidate.y) ||
+    (candidate.facing !== 'left' && candidate.facing !== 'right')
+  ) {
+    return { valid: false };
+  }
+  return {
+    valid: true,
+    value: {
+      x: candidate.x,
+      y: candidate.y,
+      facing: candidate.facing,
+    },
+  };
 }
 
 export function loadSettings(): GameSettings {
@@ -175,6 +210,11 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
       return { status: 'corrupted', saveData: null };
     }
 
+    const playerCheck = parseSavedPlayerState(parsed.playerState);
+    if (!playerCheck.valid) {
+      return { status: 'corrupted', saveData: null };
+    }
+
     return {
       status: 'valid',
       saveData: {
@@ -182,6 +222,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
         gameVersion: typeof parsed.gameVersion === 'string' ? parsed.gameVersion : GAME_VERSION,
         currentLevelId: parsed.currentLevelId,
         completedLevelIds,
+        playerState: playerCheck.value,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       },
     };
@@ -190,12 +231,17 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
   }
 }
 
-export function createNewSaveData(levelId: string, completedLevelIds: string[] = []): SaveData {
+export function createNewSaveData(
+  levelId: string,
+  completedLevelIds: string[] = [],
+  playerState?: SavedPlayerState,
+): SaveData {
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     gameVersion: GAME_VERSION,
     currentLevelId: levelId,
     completedLevelIds: [...completedLevelIds],
+    playerState: playerState ? { ...playerState } : undefined,
     updatedAt: new Date().toISOString(),
   };
 }

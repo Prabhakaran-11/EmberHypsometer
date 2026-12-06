@@ -1,5 +1,5 @@
 import { ScaledViewport } from '../rendering/CanvasScaler';
-import { GameSettings, SaveData } from '../utils/storage';
+import { GameSettings, SaveData, SavedPlayerState } from '../utils/storage';
 
 export type GameState =
   | 'MAIN_MENU'
@@ -22,6 +22,9 @@ export interface EngineSnapshot {
   showLevelIntro: boolean;
   hoveredStationId: string | null;
   selectedStationId: string | null;
+  nearbyStationId: string | null;
+  interactionMessage: string | null;
+  playerPosition: SavedPlayerState;
   hasSaveData: boolean;
   corruptedSaveDetected: boolean;
   saveData: SaveData | null;

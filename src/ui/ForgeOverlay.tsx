@@ -7,6 +7,8 @@ interface ForgeOverlayProps {
   showLevelIntro: boolean;
   hoveredStationId: string | null;
   selectedStationId: string | null;
+  nearbyStationId: string | null;
+  interactionMessage: string | null;
   muted: boolean;
   onSelectStation: (stationId: string | null) => void;
   onDismissLevelIntro: () => void;
@@ -25,6 +27,8 @@ export function ForgeOverlay({
   showLevelIntro,
   hoveredStationId,
   selectedStationId,
+  nearbyStationId,
+  interactionMessage,
   muted,
   onSelectStation,
   onDismissLevelIntro,
@@ -39,6 +43,7 @@ export function ForgeOverlay({
   const isPaused = gameState === 'PAUSED';
   const level = getLevelById(activeLevelId);
   const selectedStation = getStationById(selectedStationId);
+  const nearbyStation = getStationById(nearbyStationId);
   const hoveredStation = getStationById(hoveredStationId);
 
   const cycleStation = (direction: 1 | -1): void => {
@@ -71,7 +76,10 @@ export function ForgeOverlay({
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
-            onClick={onToggleMute}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleMute();
+            }}
             onMouseEnter={onButtonHover}
             className="min-h-[38px] px-3 py-1.5 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
@@ -79,7 +87,10 @@ export function ForgeOverlay({
           </button>
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenSettings();
+            }}
             onMouseEnter={onButtonHover}
             className="min-h-[38px] px-3 py-1.5 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
@@ -87,7 +98,10 @@ export function ForgeOverlay({
           </button>
           <button
             type="button"
-            onClick={onReturnToMenu}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onReturnToMenu();
+            }}
             onMouseEnter={onButtonHover}
             className="min-h-[38px] px-3 py-1.5 bg-[#14110F]/92 hover:bg-[#231D19] border border-stone-700/90 hover:border-[#B86B35]/70 text-stone-300 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
@@ -95,7 +109,10 @@ export function ForgeOverlay({
           </button>
           <button
             type="button"
-            onClick={onPause}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onPause();
+            }}
             onMouseEnter={onButtonHover}
             className="min-h-[38px] px-3.5 py-1.5 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
@@ -104,13 +121,26 @@ export function ForgeOverlay({
         </div>
       </header>
 
-      {/* Bottom Floor Inspection Panel (sits cleanly over lower stone floor without covering stations) */}
+      {/* Bottom Floor Inspection & Controls Bar (sits strictly over lower stone floor below y=595) */}
       <section
         aria-label="Equipment Inspection Panel"
         className="pointer-events-auto bg-[#110E0C]/92 border border-[#8C6239]/65 px-4 py-2.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
       >
-        <div className="min-w-0 flex-1 space-y-0.5">
-          {selectedStation ? (
+        <div className="min-w-0 flex-1 space-y-1">
+          {interactionMessage ? (
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-amber-300">Mechanism Notice</span>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="text-stone-200">{interactionMessage}</span>
+              </div>
+              {selectedStation && (
+                <p className="text-xs text-stone-400 leading-snug truncate">
+                  Inspecting {selectedStation.label}: {selectedStation.description}
+                </p>
+              )}
+            </div>
+          ) : selectedStation ? (
             <>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-display font-bold text-amber-300 tracking-wide">
@@ -127,28 +157,49 @@ export function ForgeOverlay({
                 {selectedStation.description}
               </p>
             </>
+          ) : nearbyStation ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-display font-bold text-amber-300 tracking-wide">
+                  Nearby: {nearbyStation.label}
+                </span>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="text-stone-100 font-medium">Press E to Inspect</span>
+                <span aria-hidden="true" className="text-stone-600 hidden md:inline">·</span>
+                <span className="text-stone-400 hidden md:inline">{nearbyStation.shortRole}</span>
+              </div>
+              <p className="text-xs text-stone-400 leading-snug truncate">
+                {nearbyStation.plannedMechanicsNote}
+              </p>
+            </>
           ) : (
             <>
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-semibold text-stone-200">
-                  {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Equipment Inspection Ready'}
+                  {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Workshop Exploration'}
                 </span>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="text-stone-400">
-                  {hoveredStation ? hoveredStation.shortRole : 'Click any forge fixture or cycle stations'}
+                  {hoveredStation
+                    ? `${hoveredStation.shortRole} · Click to inspect`
+                    : 'Approach any apparatus or click a fixture to inspect'}
                 </span>
               </div>
-              <p className="text-xs text-stone-400 leading-snug">
-                8 workstations available for inspection. Gameplay mechanics unlock in upcoming phases.
-              </p>
             </>
           )}
+
+          <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
+            A/D or ←/→ Move · W/↑ Jump · E Inspect · Space Activate · Esc Pause
+          </p>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => cycleStation(-1)}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              cycleStation(-1);
+            }}
             onMouseEnter={onButtonHover}
             aria-label="Previous equipment station"
             className="min-h-[34px] px-2.5 py-1 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
@@ -157,7 +208,10 @@ export function ForgeOverlay({
           </button>
           <button
             type="button"
-            onClick={() => cycleStation(1)}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              cycleStation(1);
+            }}
             onMouseEnter={onButtonHover}
             aria-label="Next equipment station"
             className="min-h-[34px] px-2.5 py-1 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
@@ -167,7 +221,10 @@ export function ForgeOverlay({
           {selectedStation && (
             <button
               type="button"
-              onClick={() => onSelectStation(null)}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSelectStation(null);
+              }}
               onMouseEnter={onButtonHover}
               className="min-h-[34px] px-2.5 py-1 bg-[#161311] hover:bg-[#241A15] border border-stone-800 text-stone-400 hover:text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
             >
@@ -201,7 +258,7 @@ export function ForgeOverlay({
                 {level.introTagline}
               </p>
               <p className="text-xs text-stone-400">
-                Objective: {level.objectiveLabel}. Click any apparatus to inspect its role.
+                Move with A/D or arrows, jump onto benches with W, and press E or click any apparatus to inspect it.
               </p>
             </div>
 

@@ -194,6 +194,129 @@ export class AudioManager {
     osc.stop(now + 0.18);
   }
 
+  public playFootstep(): void {
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    const pitchJitter = 92 + Math.random() * 24;
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(pitchJitter, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.045);
+
+    const peak = clamp(this.settings.sfxVolume * 0.045, 0, 0.09);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  public playJump(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.09);
+
+    const peak = clamp(this.settings.sfxVolume * 0.065, 0, 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  public playLand(): void {
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.085);
+
+    const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.18);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  public playMechanismBlocked(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.setValueAtTime(165, now + 0.045);
+
+    const peak = clamp(this.settings.sfxVolume * 0.045, 0, 0.1);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
   private playBellowsPuff(): void {
     if (!this.context || !this.masterGain) return;
     const sampleRate = this.context.sampleRate;

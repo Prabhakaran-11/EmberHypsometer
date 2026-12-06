@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineSnapshot } from '../engine/types';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
+import { DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
 import { createDefaultSettings, inspectSaveData } from '../utils/storage';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -20,6 +21,9 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   showLevelIntro: false,
   hoveredStationId: null,
   selectedStationId: null,
+  nearbyStationId: null,
+  interactionMessage: null,
+  playerPosition: { ...DEFAULT_FORGE_SPAWN },
   hasSaveData: false,
   corruptedSaveDetected: false,
   saveData: null,
@@ -141,6 +145,8 @@ export function GameViewport() {
               showLevelIntro={snapshot.showLevelIntro}
               hoveredStationId={snapshot.hoveredStationId}
               selectedStationId={snapshot.selectedStationId}
+              nearbyStationId={snapshot.nearbyStationId}
+              interactionMessage={snapshot.interactionMessage}
               muted={snapshot.settings.muted}
               onSelectStation={(stationId) => engine?.selectStation(stationId)}
               onDismissLevelIntro={() => engine?.dismissLevelIntro()}
