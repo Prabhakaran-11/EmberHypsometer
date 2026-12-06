@@ -10,6 +10,8 @@ export interface SceneUpdateContext {
   particleDensity: ParticleDensity;
   reducedMotion: boolean;
   activeLevelId: string;
+  onStationHover?: (stationId: string | null) => void;
+  onStationSelect?: (stationId: string | null) => void;
   onEmberStir?: () => void;
 }
 

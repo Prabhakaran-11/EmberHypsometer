@@ -31,6 +31,7 @@ export class GameEngine {
   private readonly physics: PhysicsWorld;
   private readonly stateManager: GameStateManager;
   private readonly sceneManager: SceneManager;
+  private readonly forgePreviewScene: ForgePreviewScene;
   private readonly audio: AudioManager;
   private readonly loop: GameLoop;
 
@@ -44,6 +45,8 @@ export class GameEngine {
   private corruptedSaveDetected = false;
   private activeLevelId: string = PLAYABLE_LEVELS[0].id;
   private showLevelIntro = false;
+  private hoveredStationId: string | null = null;
+  private selectedStationId: string | null = null;
   private isFullscreen = false;
   private viewport: ScaledViewport;
   private destroyed = false;
@@ -65,9 +68,11 @@ export class GameEngine {
     this.audio.applySettings(this.settings);
     this.refreshSaveInspection();
 
+    this.forgePreviewScene = new ForgePreviewScene();
     this.sceneManager.register('menu-preview', new MenuPreviewScene());
-    this.sceneManager.register('forge-preview', new ForgePreviewScene());
+    this.sceneManager.register('forge-preview', this.forgePreviewScene);
     this.sceneManager.switchTo('menu-preview');
+    this.audio.setSimulationState(false, false);
 
     this.onWindowResizeBound = this.handleResize.bind(this);
     this.onFullscreenChangeBound = this.handleFullscreenChange.bind(this);
@@ -107,6 +112,8 @@ export class GameEngine {
       activeSceneId: this.sceneManager.getActiveSceneId(),
       activeLevelId: this.activeLevelId,
       showLevelIntro: this.showLevelIntro,
+      hoveredStationId: this.hoveredStationId,
+      selectedStationId: this.selectedStationId,
       hasSaveData: this.saveData !== null,
       corruptedSaveDetected: this.corruptedSaveDetected,
       saveData: this.saveData ? { ...this.saveData, completedLevelIds: [...this.saveData.completedLevelIds] } : null,
@@ -118,6 +125,17 @@ export class GameEngine {
 
   public playHoverSfx(): void {
     this.audio.playUiHover();
+  }
+
+  public selectStation(stationId: string | null): void {
+    this.selectedStationId = stationId;
+    this.forgePreviewScene.setSelectedStationId(stationId);
+    if (stationId) {
+      this.audio.playStationInteract(stationId);
+    } else {
+      this.audio.playUiClick();
+    }
+    this.notify();
   }
 
   public requestNewGame(): void {
@@ -145,9 +163,12 @@ export class GameEngine {
     this.audio.playUiClick();
     this.activeLevelId = this.saveData.currentLevelId;
     this.showLevelIntro = false;
+    this.hoveredStationId = null;
+    this.selectedStationId = null;
     this.physics.reset();
     this.sceneManager.switchTo('forge-preview');
     this.stateManager.setState('FORGE_PREVIEW');
+    this.audio.setSimulationState(true, false);
     this.notify();
   }
 
@@ -177,10 +198,13 @@ export class GameEngine {
     this.corruptedSaveDetected = false;
     this.activeLevelId = levelId;
     this.showLevelIntro = showIntro;
+    this.hoveredStationId = null;
+    this.selectedStationId = null;
 
     this.physics.reset();
     this.sceneManager.switchTo('forge-preview');
     this.stateManager.setState('FORGE_PREVIEW');
+    this.audio.setSimulationState(true, false);
     this.notify();
   }
 
@@ -220,6 +244,7 @@ export class GameEngine {
   public confirmExit(): void {
     this.audio.playUiClick();
     this.stateManager.setState('EXITED');
+    this.audio.setSimulationState(false, true);
     this.notify();
   }
 
@@ -227,12 +252,17 @@ export class GameEngine {
     this.audio.playUiClick();
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
+    this.audio.setSimulationState(false, false);
     this.notify();
   }
 
   public closeOverlay(): void {
     this.audio.playUiClick();
-    this.stateManager.closeOverlay();
+    const next = this.stateManager.closeOverlay();
+    this.audio.setSimulationState(
+      this.sceneManager.getActiveSceneId() === 'forge-preview',
+      next === 'PAUSED',
+    );
     this.notify();
   }
 
@@ -240,6 +270,7 @@ export class GameEngine {
     if (this.stateManager.getState() !== 'FORGE_PREVIEW') return;
     this.audio.playUiClick();
     this.stateManager.setState('PAUSED');
+    this.audio.setSimulationState(true, true);
     this.notify();
   }
 
@@ -247,16 +278,20 @@ export class GameEngine {
     if (this.stateManager.getState() !== 'PAUSED') return;
     this.audio.playUiClick();
     this.stateManager.setState('FORGE_PREVIEW');
+    this.audio.setSimulationState(true, false);
     this.notify();
   }
 
   public restartLevel(): void {
     this.audio.playUiClick();
     this.physics.reset();
+    this.hoveredStationId = null;
+    this.selectedStationId = null;
     this.sceneManager.switchTo('menu-preview');
     this.sceneManager.switchTo('forge-preview');
     this.showLevelIntro = true;
     this.stateManager.setState('FORGE_PREVIEW');
+    this.audio.setSimulationState(true, false);
     this.notify();
   }
 
@@ -264,9 +299,12 @@ export class GameEngine {
     this.audio.playUiClick();
     this.physics.reset();
     this.showLevelIntro = false;
+    this.hoveredStationId = null;
+    this.selectedStationId = null;
     this.refreshSaveInspection();
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
+    this.audio.setSimulationState(false, false);
     this.notify();
   }
 
@@ -326,6 +364,9 @@ export class GameEngine {
     this.handleGlobalShortcuts();
 
     if (!this.stateManager.isSimulationPaused()) {
+      const canInspectCanvas =
+        this.stateManager.getState() === 'FORGE_PREVIEW' && !this.showLevelIntro;
+
       this.sceneManager.update({
         dt,
         input: this.input,
@@ -333,6 +374,24 @@ export class GameEngine {
         particleDensity: this.settings.particleDensity,
         reducedMotion: this.settings.reducedMotion,
         activeLevelId: this.activeLevelId,
+        onStationHover: canInspectCanvas
+          ? (stationId) => {
+              this.hoveredStationId = stationId;
+              if (stationId) {
+                this.audio.playUiHover();
+              }
+              this.notify();
+            }
+          : undefined,
+        onStationSelect: canInspectCanvas
+          ? (stationId) => {
+              this.selectedStationId = stationId;
+              if (stationId) {
+                this.audio.playStationInteract(stationId);
+              }
+              this.notify();
+            }
+          : undefined,
         onEmberStir: () => this.audio.playEmberStir(),
       });
     }
@@ -355,6 +414,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.selectedStationId !== null) {
+          this.selectStation(null);
         } else {
           this.pauseGame();
         }

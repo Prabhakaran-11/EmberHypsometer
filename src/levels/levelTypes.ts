@@ -1,6 +1,10 @@
 export interface StationPlacement {
   id: string;
   label: string;
+  shortRole: string;
+  description: string;
+  plannedMechanicsNote: string;
+  priority: number;
   x: number;
   y: number;
   width: number;
@@ -19,6 +23,7 @@ export interface LevelConfig {
   ambientBoilingPointC: number;
   hearthBaseIntensity: number;
   introTagline: string;
+  objectiveLabel: string;
   description: string;
   previewImageUrl?: string;
   stations: StationPlacement[];

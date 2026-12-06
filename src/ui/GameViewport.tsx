@@ -18,6 +18,8 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   activeSceneId: 'menu-preview',
   activeLevelId: PLAYABLE_LEVELS[0].id,
   showLevelIntro: false,
+  hoveredStationId: null,
+  selectedStationId: null,
   hasSaveData: false,
   corruptedSaveDetected: false,
   saveData: null,
@@ -92,6 +94,11 @@ export function GameViewport() {
       snapshot.gameState === 'HOW_TO_PLAY' ||
       snapshot.gameState === 'SETTINGS');
 
+  const canvasCursorClass =
+    snapshot.gameState === 'FORGE_PREVIEW' && !snapshot.showLevelIntro && snapshot.hoveredStationId
+      ? 'cursor-pointer'
+      : 'cursor-default';
+
   return (
     <main
       data-reduced-motion={snapshot.settings.reducedMotion ? 'true' : 'false'}
@@ -108,7 +115,7 @@ export function GameViewport() {
           <canvas
             ref={canvasRef}
             aria-label="Ember Hypsometer Forge Canvas"
-            className="block w-full h-full"
+            className={`block w-full h-full ${canvasCursorClass}`}
           />
 
           {showMainMenu && (
@@ -132,7 +139,10 @@ export function GameViewport() {
               gameState={snapshot.gameState}
               activeLevelId={snapshot.activeLevelId}
               showLevelIntro={snapshot.showLevelIntro}
+              hoveredStationId={snapshot.hoveredStationId}
+              selectedStationId={snapshot.selectedStationId}
               muted={snapshot.settings.muted}
+              onSelectStation={(stationId) => engine?.selectStation(stationId)}
               onDismissLevelIntro={() => engine?.dismissLevelIntro()}
               onToggleMute={() => engine?.toggleMute()}
               onPause={() => engine?.pauseGame()}

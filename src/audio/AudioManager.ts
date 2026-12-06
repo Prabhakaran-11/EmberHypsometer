@@ -6,12 +6,21 @@ export class AudioManager {
   private masterGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
+  private gearIntervalId: number | null = null;
   private settings: GameSettings = createDefaultSettings();
   private isAmbientRunning = false;
+  private simulationPaused = false;
+  private inForgeScene = false;
   private lastHoverAtMs = 0;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
+    this.syncVolumes();
+  }
+
+  public setSimulationState(inForge: boolean, paused: boolean): void {
+    this.inForgeScene = inForge;
+    this.simulationPaused = paused;
     this.syncVolumes();
   }
 
@@ -43,10 +52,17 @@ export class AudioManager {
     if (!this.isAmbientRunning) {
       this.startHearthAmbience();
     }
+
+    if (this.gearIntervalId === null) {
+      this.gearIntervalId = window.setInterval(() => {
+        if (this.inForgeScene && !this.simulationPaused) {
+          this.playMechanicalGearTick();
+        }
+      }, 1450);
+    }
   }
 
   public playUiHover(): void {
-    // Only play hover ticks once audio context has already been unlocked by a gesture
     if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
       return;
     }
@@ -65,7 +81,7 @@ export class AudioManager {
     osc.frequency.setValueAtTime(520, now);
     osc.frequency.exponentialRampToValueAtTime(380, now + 0.028);
 
-    const peak = clamp(this.settings.sfxVolume * 0.045, 0, 0.1);
+    const peak = clamp(this.settings.sfxVolume * 0.04, 0, 0.09);
     gain.gain.setValueAtTime(0.0005, now);
     gain.gain.exponentialRampToValueAtTime(peak, now + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
@@ -103,6 +119,55 @@ export class AudioManager {
     osc.stop(now + 0.07);
   }
 
+  public playStationInteract(stationId: string): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    if (stationId === 'cinder-hearth') {
+      this.playEmberStir();
+      return;
+    }
+
+    if (stationId === 'bellows-assembly') {
+      this.playBellowsPuff();
+      return;
+    }
+
+    if (stationId === 'charcoal-storage') {
+      this.playCoalShift();
+      return;
+    }
+
+    // Metallic bronze/iron inspection chime for gears, pipes, gauge, workbench, and hypsometer
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    const baseFreq =
+      stationId === 'hypsometer-instrument'
+        ? 620
+        : stationId === 'pressure-gauge'
+          ? 510
+          : stationId === 'coupled-gear-mechanism'
+            ? 280
+            : 410;
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, now + 0.12);
+
+    const peak = clamp(this.settings.sfxVolume * 0.08, 0, 0.18);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
   public playEmberStir(): void {
     this.unlock();
     if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
@@ -114,19 +179,90 @@ export class AudioManager {
     const gain = this.context.createGain();
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(195, now);
-    osc.frequency.exponentialRampToValueAtTime(92, now + 0.14);
+    osc.frequency.setValueAtTime(205, now);
+    osc.frequency.exponentialRampToValueAtTime(88, now + 0.16);
 
-    const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.22);
+    const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.22);
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
 
     osc.connect(gain);
     gain.connect(this.masterGain);
 
     osc.start(now);
-    osc.stop(now + 0.17);
+    osc.stop(now + 0.18);
+  }
+
+  private playBellowsPuff(): void {
+    if (!this.context || !this.masterGain) return;
+    const sampleRate = this.context.sampleRate;
+    const length = Math.floor(sampleRate * 0.18);
+    const buf = this.context.createBuffer(1, length, sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+    }
+
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(360, this.context.currentTime);
+    filter.Q.setValueAtTime(1.4, this.context.currentTime);
+
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.11, 0, 0.2);
+    gain.gain.setValueAtTime(0.001, this.context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(peak, this.context.currentTime + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, this.context.currentTime + 0.18);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start();
+  }
+
+  private playCoalShift(): void {
+    if (!this.context || !this.masterGain) return;
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(128, now);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 0.1);
+
+    const peak = clamp(this.settings.sfxVolume * 0.1, 0, 0.2);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  private playMechanicalGearTick(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.03);
+
+    const peak = clamp(this.settings.sfxVolume * 0.018, 0, 0.045);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.04);
   }
 
   private startHearthAmbience(): void {
@@ -144,7 +280,7 @@ export class AudioManager {
       for (let i = 0; i < bufferLength; i++) {
         const white = Math.random() * 2 - 1;
         lastOut = (lastOut + 0.025 * white) / 1.025;
-        const crackle = Math.random() > 0.9987 ? (Math.random() * 2 - 1) * 0.35 : 0;
+        const crackle = Math.random() > 0.9982 ? (Math.random() * 2 - 1) * 0.42 : 0;
         data[i] = clamp(lastOut * 2.4 + crackle, -0.9, 0.9);
       }
 
@@ -154,7 +290,7 @@ export class AudioManager {
 
       const lowpass = this.context.createBiquadFilter();
       lowpass.type = 'lowpass';
-      lowpass.frequency.setValueAtTime(240, this.context.currentTime);
+      lowpass.frequency.setValueAtTime(260, this.context.currentTime);
 
       source.connect(lowpass);
       lowpass.connect(this.ambientGain);
@@ -171,15 +307,19 @@ export class AudioManager {
   private syncVolumes(): void {
     if (!this.context || !this.masterGain || !this.ambientGain) return;
     const now = this.context.currentTime;
-    const master = this.settings.muted ? 0 : clamp(this.settings.masterVolume, 0, 1);
-    // Scale forge ambience by SFX/effects slider since no background music track exists in Phase 2
-    const ambient = clamp(this.settings.sfxVolume * 0.11, 0, 0.22);
+    const master = this.settings.muted || this.simulationPaused ? 0 : clamp(this.settings.masterVolume, 0, 1);
+    const ambient = clamp(this.settings.sfxVolume * 0.12, 0, 0.24);
 
     this.masterGain.gain.setTargetAtTime(master, now, 0.03);
     this.ambientGain.gain.setTargetAtTime(ambient, now, 0.05);
   }
 
   public destroy(): void {
+    if (this.gearIntervalId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.gearIntervalId);
+      this.gearIntervalId = null;
+    }
+
     if (this.ambientSource) {
       try {
         this.ambientSource.stop();

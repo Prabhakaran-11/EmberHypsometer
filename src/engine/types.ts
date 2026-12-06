@@ -20,6 +20,8 @@ export interface EngineSnapshot {
   activeSceneId: SceneId;
   activeLevelId: string;
   showLevelIntro: boolean;
+  hoveredStationId: string | null;
+  selectedStationId: string | null;
   hasSaveData: boolean;
   corruptedSaveDetected: boolean;
   saveData: SaveData | null;

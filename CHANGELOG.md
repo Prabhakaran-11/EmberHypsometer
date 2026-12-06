@@ -2,6 +2,21 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.3.0] - Phase 03: Game Environment and Background
+
+### Added
+- **Layered Blacksmith Bellows Room**: Transformed `ForgePreviewScene` and `ForgeEnvironmentRenderer` into a multi-layered side-view forge featuring a distant twilight casement vista, stone masonry walls, oak support beams, riveted iron catwalk (`buildIronPlateTexture`), wall tool rack, swaying hanging chains, and foreground iron framing.
+- **Detailed Equipment & Mechanical Animations**: Added `CharcoalStorage` and upgraded `Furnace` (multi-tongue animated flames, coal mounds, cast shadows, heat shimmer), `BellowsRig` (idle bellows breathing + air-blast tuyere + pull chain), `PipeAssembly` (vibrating copper steam manifold, bubbling `Barometric Tubes`, oscillating `Pressure Gauge`), `Workbench` (anvil, tools, and `Hypsometer Instrument`), and `GearPlaceholder` (3-gear meshing train + vertical reciprocating shaft).
+- **5-Type Object-Pooled Particles & Dynamic Lighting**: Added `EnvironmentalParticlePool` (`spark`, `dust`, `ash`) alongside `EmberPool` and `SmokePool`, stepped via `ParticlePhysics.updateAtmospheric()`, plus volumetric light shafts, localized warm equipment lighting, and corner vignette in `LightingRenderer`.
+- **8 Inspectable Workstations & Minimal HUD**: Registered all 8 priority-resolved workstations in `FORGE_WORKSTATIONS` (`Cinder Hearth`, `Bellows Assembly`, `Charcoal Storage`, `Barometric Tubes`, `Pressure Gauge`, `Hypsometer Instrument`, `Blacksmith Workbench`, `Coupled Gear Mechanism`), canvas corner-bracket hover/selection highlights, and `ForgeOverlay` inspection bar with accessible `Prev` / `Next` / `Clear` cycling and explicit future-phase mechanic notes.
+- **Environmental Audio Cues**: Extended `AudioManager` with simulation/pause gating, periodic mechanical gear ticks, bellows puff, charcoal shift, and metallic station interaction chimes.
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified all 8 workstation hitboxes and overlap priorities, 16:9 `CanvasScaler` responsive pointer mapping into station bounds, 5-type particle pool stepping/clearing, idle equipment updates, `GameStateManager`/`SceneManager` transitions, and `AudioManager` lifecycle in Node + esbuild verification scripts.
+- Automated headless browser rendering/Web Audio playback tests could not be run in this container because no browser binary is installed.
+
 ## [0.2.0] - Phase 02: Main Menu and Game Navigation
 
 ### Added

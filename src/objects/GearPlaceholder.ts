@@ -2,22 +2,28 @@ import { FORGE_PALETTE } from '../assets/ForgePalette';
 import { GameObject } from './GameObject';
 
 export class GearPlaceholder implements GameObject {
-  public readonly id = 'gear-mount';
+  public readonly id = 'coupled-gear-mechanism';
   public x: number;
   public y: number;
   public width: number;
   public height: number;
   public readonly layer = 2;
 
-  constructor(x = 960, y = 280, width = 195, height = 285) {
+  private mainAngle = 0.15;
+  private shaftPhase = 0;
+
+  constructor(x = 955, y = 252, width = 235, height = 326) {
     this.x = x;
     this.y = y;
     this.width = width;
     this.height = height;
   }
 
-  public update(_dt: number, _elapsedTime: number): void {
-    // Uncoupled mechanical placeholder in Phase 1 (rotational coupling added in later phases).
+  public update(dt: number, elapsedTime: number, reducedMotion = false): void {
+    if (reducedMotion) return;
+    // Slow environmental rotation in Phase 3 (no functional gear ratio puzzles yet)
+    this.mainAngle = (this.mainAngle + dt * 0.24) % (Math.PI * 2);
+    this.shaftPhase = elapsedTime;
   }
 
   private drawGearWheel(
@@ -26,10 +32,12 @@ export class GearPlaceholder implements GameObject {
     cy: number,
     radius: number,
     teeth: number,
+    angle: number,
     color: string,
   ): void {
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.rotate(angle);
 
     const outerR = radius + 8;
     const innerR = radius - 3;
@@ -58,7 +66,6 @@ export class GearPlaceholder implements GameObject {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Inner cutout ring & spokes
     ctx.fillStyle = FORGE_PALETTE.ironDark;
     ctx.beginPath();
     ctx.arc(0, 0, radius * 0.62, 0, Math.PI * 2);
@@ -74,7 +81,6 @@ export class GearPlaceholder implements GameObject {
       ctx.stroke();
     }
 
-    // Center axle pin
     ctx.fillStyle = FORGE_PALETTE.ironRim;
     ctx.beginPath();
     ctx.arc(0, 0, 9, 0, Math.PI * 2);
@@ -89,16 +95,30 @@ export class GearPlaceholder implements GameObject {
 
     // Cast-iron mounting backplate anchored to stone wall
     ctx.fillStyle = FORGE_PALETTE.ironDark;
-    ctx.fillRect(x + 12, y + 12, width - 24, height - 24);
+    ctx.fillRect(x + 10, y + 14, width - 20, height - 24);
     ctx.strokeStyle = FORGE_PALETTE.ironMid;
     ctx.lineWidth = 3;
-    ctx.strokeRect(x + 12, y + 12, width - 24, height - 24);
+    ctx.strokeRect(x + 10, y + 14, width - 20, height - 24);
+
+    // Vertical mechanical drive shaft running through right bay with reciprocating collar
+    const shaftX = x + width - 34;
+    ctx.fillStyle = FORGE_PALETTE.ironMid;
+    ctx.fillRect(shaftX - 5, 62, 10, y + height - 74);
+    ctx.fillStyle = FORGE_PALETTE.ironRim;
+    ctx.fillRect(shaftX - 5, 62, 3, y + height - 74);
+
+    const collarOffset = Math.sin(this.shaftPhase * 1.4) * 16;
+    ctx.fillStyle = FORGE_PALETTE.bronzeLight;
+    ctx.fillRect(shaftX - 12, y + 128 + collarOffset, 24, 16);
+    ctx.strokeStyle = FORGE_PALETTE.ironDark;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(shaftX - 12, y + 128 + collarOffset, 24, 16);
 
     // Corner mounting bolts
     ctx.fillStyle = FORGE_PALETTE.bronze;
     const bolts = [
-      [x + 24, y + 24],
-      [x + width - 24, y + 24],
+      [x + 24, y + 28],
+      [x + width - 24, y + 28],
       [x + 24, y + height - 24],
       [x + width - 24, y + height - 24],
     ];
@@ -108,16 +128,10 @@ export class GearPlaceholder implements GameObject {
       ctx.fill();
     }
 
-    // Two uncoupled bronze gears (spaced slightly apart to indicate placeholder state)
-    this.drawGearWheel(ctx, x + 76, y + 104, 46, 12, FORGE_PALETTE.bronze);
-    this.drawGearWheel(ctx, x + 132, y + 202, 34, 10, FORGE_PALETTE.copper);
-
-    // Empty idler pin socket waiting for coupling gear
-    ctx.strokeStyle = FORGE_PALETTE.ironRim;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x + 138, y + 86, 10, 0, Math.PI * 2);
-    ctx.stroke();
+    // Three slowly meshing bronze, copper, and iron gears
+    this.drawGearWheel(ctx, x + 82, y + 114, 52, 14, this.mainAngle, FORGE_PALETTE.bronze);
+    this.drawGearWheel(ctx, x + 150, y + 194, 38, 10, -this.mainAngle * 1.4 + 0.25, FORGE_PALETTE.copper);
+    this.drawGearWheel(ctx, x + 76, y + 252, 30, 8, this.mainAngle * 1.75, FORGE_PALETTE.ironRim);
 
     ctx.restore();
   }

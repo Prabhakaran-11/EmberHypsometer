@@ -18,13 +18,19 @@ export class AssetRegistry {
       this.manifest.set('forge-stone-wall', {
         id: 'forge-stone-wall',
         category: 'texture',
-        description: 'Procedural weathered stone masonry backdrop',
+        description: 'Procedural weathered ash-grey stone masonry backdrop',
         loaded: true,
       });
       this.manifest.set('forge-timber-grain', {
         id: 'forge-timber-grain',
         category: 'texture',
-        description: 'Procedural oak beam grain pattern',
+        description: 'Procedural dark oak beam grain pattern',
+        loaded: true,
+      });
+      this.manifest.set('forge-iron-plate', {
+        id: 'forge-iron-plate',
+        category: 'texture',
+        description: 'Procedural brushed weathered iron plate pattern',
         loaded: true,
       });
     }
