@@ -1,4 +1,5 @@
 import { InputManager } from '../input/InputManager';
+import { InteractionAttemptResult } from '../interaction/InteractionTypes';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Renderer } from '../rendering/Renderer';
 import { ParticleDensity } from '../utils/storage';
@@ -11,11 +12,19 @@ export interface SceneUpdateContext {
   reducedMotion: boolean;
   activeLevelId: string;
   canControlPlayer?: boolean;
+  selectedStationId?: string | null;
+  debugEnabled?: boolean;
+  fps?: number;
   onStationHover?: (stationId: string | null) => void;
   onStationSelect?: (stationId: string | null) => void;
-  onNearbyStationChange?: (stationId: string | null) => void;
+  onNearbyStationsUpdate?: (
+    focusedId: string | null,
+    eligibleIds: string[],
+    nearestDistance: number | null,
+  ) => void;
   onPlayerInspect?: (stationId: string) => void;
-  onPlayerActivateAttempt?: (selectedStationId: string | null, nearbyStationId: string | null) => void;
+  onPlayerActivateAttempt?: (result: InteractionAttemptResult) => void;
+  onPlayerCycleNearby?: (focusedId: string | null) => void;
   onPlayerFootstep?: () => void;
   onPlayerJump?: () => void;
   onPlayerLand?: () => void;

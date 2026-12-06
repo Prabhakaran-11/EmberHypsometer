@@ -1,5 +1,6 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
 import { PlayerController } from '../engine/PlayerController';
+import { Interactable } from '../interaction/InteractionTypes';
 import { findStationAtPoint, getStationById } from '../levels/levelRegistry';
 import { StationPlacement } from '../levels/levelTypes';
 import { BackgroundGears } from '../objects/BackgroundGears';
@@ -13,6 +14,7 @@ import { PipeAssembly } from '../objects/PipeAssembly';
 import { SmokePool } from '../objects/SmokeParticle';
 import { Workbench } from '../objects/Workbench';
 import { damp } from '../physics/MathPhysics';
+import { CollisionDebugRenderer } from '../rendering/CollisionDebugRenderer';
 import { Renderer } from '../rendering/Renderer';
 import { hexToRgba } from '../utils/color';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
@@ -34,6 +36,8 @@ export class ForgePreviewScene implements BaseScene {
   private readonly atmospheric = new EnvironmentalParticlePool(120);
   private readonly smoke = new SmokePool(30);
   private readonly playerController = new PlayerController();
+  private readonly debugRenderer = new CollisionDebugRenderer();
+  private readonly highlightAlphaMap: Map<string, number> = new Map();
 
   private spawnTimer = 0;
   private sparkTimer = 0;
@@ -45,27 +49,34 @@ export class ForgePreviewScene implements BaseScene {
   private elapsedTime = 0;
   private parallaxX = 0;
   private parallaxY = 0;
+  private debugEnabled = false;
+  private currentFps = 60;
 
   private hoveredStation: StationPlacement | null = null;
-  private nearbyStation: StationPlacement | null = null;
+  private nearbyInteractable: Interactable | null = null;
+  private eligibleNearbyCount = 0;
   private selectedStationId: string | null = null;
   private selectPulse = 0;
+  private interactionFeedbackPulse = 0;
 
   public setSelectedStationId(stationId: string | null): void {
     this.selectedStationId = stationId;
     if (stationId) {
       this.selectPulse = 1;
     }
+    this.playerController.getInteractionManager().syncStates(stationId);
   }
 
   public spawnPlayer(savedState?: SavedPlayerState): void {
     this.playerController.spawn(savedState);
-    this.nearbyStation = this.playerController.getNearbyStation();
+    this.nearbyInteractable = this.playerController.getNearbyInteractable();
+    this.eligibleNearbyCount = this.playerController.getEligibleNearbyIds().length;
   }
 
   public resetPlayer(): void {
     this.playerController.resetToSpawn();
-    this.nearbyStation = this.playerController.getNearbyStation();
+    this.nearbyInteractable = this.playerController.getNearbyInteractable();
+    this.eligibleNearbyCount = this.playerController.getEligibleNearbyIds().length;
   }
 
   public getPlayerSavedState(): SavedPlayerState {
@@ -73,24 +84,54 @@ export class ForgePreviewScene implements BaseScene {
   }
 
   public getNearbyStationId(): string | null {
-    return this.nearbyStation?.id ?? null;
+    return this.nearbyInteractable?.id ?? null;
+  }
+
+  public getNearbyStationIds(): string[] {
+    return this.playerController.getEligibleNearbyIds();
+  }
+
+  public getNearestDistance(): number | null {
+    return this.playerController.getNearestDistance();
+  }
+
+  public getSelectedStationState(): Interactable['state'] | null {
+    return (
+      this.playerController
+        .getInteractionManager()
+        .getInteractableById(this.selectedStationId)?.state ?? null
+    );
+  }
+
+  public isStationInRange(stationId: string | null): boolean {
+    return this.playerController.getInteractionManager().isStationInRange(stationId);
+  }
+
+  public cycleNearbyTarget(): string | null {
+    const next = this.playerController.cycleNearbyTarget();
+    this.nearbyInteractable = next;
+    return next?.id ?? null;
   }
 
   public triggerInspectAnimation(): void {
     this.playerController.triggerInspectAnimation();
+    this.interactionFeedbackPulse = 1;
   }
 
   public onEnter(): void {
     this.embers.clear();
     this.atmospheric.clear();
     this.smoke.clear();
+    this.highlightAlphaMap.clear();
     this.hoveredStation = null;
     this.selectedStationId = null;
     this.selectPulse = 0;
+    this.interactionFeedbackPulse = 0;
     this.parallaxX = 0;
     this.parallaxY = 0;
     this.playerController.spawn();
-    this.nearbyStation = this.playerController.getNearbyStation();
+    this.nearbyInteractable = this.playerController.getNearbyInteractable();
+    this.eligibleNearbyCount = this.playerController.getEligibleNearbyIds().length;
 
     const origin = this.furnace.getEmberOrigin();
     for (let i = 0; i < 28; i++) {
@@ -108,8 +149,10 @@ export class ForgePreviewScene implements BaseScene {
     this.embers.clear();
     this.atmospheric.clear();
     this.smoke.clear();
+    this.highlightAlphaMap.clear();
     this.hoveredStation = null;
-    this.nearbyStation = null;
+    this.nearbyInteractable = null;
+    this.eligibleNearbyCount = 0;
     this.selectedStationId = null;
   }
 
@@ -121,24 +164,32 @@ export class ForgePreviewScene implements BaseScene {
       particleDensity,
       reducedMotion,
       canControlPlayer = false,
+      selectedStationId = this.selectedStationId,
+      debugEnabled = false,
+      fps = 60,
       onStationHover,
       onStationSelect,
-      onNearbyStationChange,
+      onNearbyStationsUpdate,
       onPlayerInspect,
       onPlayerActivateAttempt,
+      onPlayerCycleNearby,
       onPlayerFootstep,
       onPlayerJump,
       onPlayerLand,
       onEmberStir,
     } = context;
+
     const elapsed = physics.getElapsedTime();
     this.elapsedTime = elapsed;
     this.density = particleDensity;
     this.reducedMotion = reducedMotion;
+    this.selectedStationId = selectedStationId;
+    this.debugEnabled = debugEnabled;
+    this.currentFps = fps;
 
     this.selectPulse = Math.max(0, this.selectPulse - dt * 2.2);
+    this.interactionFeedbackPulse = Math.max(0, this.interactionFeedbackPulse - dt * 2.6);
 
-    // Subtle parallax applied ONLY to distant background & foreground framing so interactive hitboxes remain 1:1 exact
     if (reducedMotion) {
       this.parallaxX = damp(this.parallaxX, 0, 8, dt);
       this.parallaxY = damp(this.parallaxY, 0, 8, dt);
@@ -158,10 +209,10 @@ export class ForgePreviewScene implements BaseScene {
     this.workbench.update(dt, elapsed, reducedMotion);
     this.gearPlaceholder.update(dt, elapsed, reducedMotion);
 
-    // Player movement, physics, and proximity interaction (active only during unpaused gameplay)
     if (canControlPlayer) {
-      const playerEvents = this.playerController.update(dt, input, reducedMotion);
-      this.nearbyStation = playerEvents.nearbyStation;
+      const playerEvents = this.playerController.update(dt, input, reducedMotion, selectedStationId);
+      this.nearbyInteractable = playerEvents.nearbyInteractable;
+      this.eligibleNearbyCount = playerEvents.eligibleIds.length;
 
       if (playerEvents.footstep) {
         onPlayerFootstep?.();
@@ -173,26 +224,34 @@ export class ForgePreviewScene implements BaseScene {
         onPlayerLand?.();
       }
       if (playerEvents.nearbyChanged) {
-        onNearbyStationChange?.(playerEvents.nearbyStation?.id ?? null);
-      }
-
-      if (playerEvents.inspectPressed && playerEvents.nearbyStation) {
-        this.selectedStationId = playerEvents.nearbyStation.id;
-        this.selectPulse = 1;
-        this.playerController.triggerInspectAnimation();
-        if (playerEvents.nearbyStation.id === 'cinder-hearth') {
-          this.triggerHearthFlare(particleDensity);
-        }
-        onPlayerInspect?.(playerEvents.nearbyStation.id);
-      }
-
-      if (playerEvents.activatePressed) {
-        this.playerController.triggerInteractAnimation();
-        onPlayerActivateAttempt?.(
-          this.selectedStationId,
-          playerEvents.nearbyStation?.id ?? null,
+        onNearbyStationsUpdate?.(
+          playerEvents.nearbyInteractable?.id ?? null,
+          playerEvents.eligibleIds,
+          playerEvents.nearestDistance,
         );
       }
+      if (playerEvents.cycledNearby) {
+        this.interactionFeedbackPulse = 0.7;
+        onPlayerCycleNearby?.(playerEvents.cycledNearby.id);
+      }
+
+      if (playerEvents.inspectResult && playerEvents.inspectResult.outcome === 'inspected' && playerEvents.inspectResult.interactable) {
+        const target = playerEvents.inspectResult.interactable;
+        this.selectedStationId = target.id;
+        this.selectPulse = 1;
+        this.interactionFeedbackPulse = 1;
+        if (target.id === 'cinder-hearth') {
+          this.triggerHearthFlare(particleDensity);
+        }
+        onPlayerInspect?.(target.id);
+      }
+
+      if (playerEvents.activateResult) {
+        this.interactionFeedbackPulse = 1;
+        onPlayerActivateAttempt?.(playerEvents.activateResult);
+      }
+    } else {
+      this.playerController.getInteractionManager().syncStates(selectedStationId);
     }
 
     const pointer = input.getPointer();
@@ -209,6 +268,7 @@ export class ForgePreviewScene implements BaseScene {
       if (this.hoveredStation) {
         this.selectedStationId = this.hoveredStation.id;
         this.selectPulse = 1;
+        this.interactionFeedbackPulse = 0.85;
         this.playerController.triggerInspectAnimation();
         onStationSelect?.(this.hoveredStation.id);
 
@@ -220,6 +280,20 @@ export class ForgePreviewScene implements BaseScene {
         this.selectedStationId = null;
         onStationSelect?.(null);
       }
+    }
+
+    // Smooth highlight transitions for all 8 workstations (respecting reducedMotion)
+    const interactables = this.playerController.getInteractionManager().getAllInteractables();
+    for (let i = 0; i < interactables.length; i++) {
+      const item = interactables[i];
+      const isTarget =
+        item.id === this.selectedStationId ||
+        item.id === this.nearbyInteractable?.id ||
+        item.id === this.hoveredStation?.id;
+      const targetAlpha = isTarget ? 1 : 0;
+      const prevAlpha = this.highlightAlphaMap.get(item.id) ?? 0;
+      const nextAlpha = reducedMotion ? targetAlpha : damp(prevAlpha, targetAlpha, 14, dt);
+      this.highlightAlphaMap.set(item.id, nextAlpha < 0.01 ? 0 : nextAlpha);
     }
 
     const emberInterval = particleDensity === 'low' ? 0.24 : particleDensity === 'medium' ? 0.14 : 0.085;
@@ -279,20 +353,20 @@ export class ForgePreviewScene implements BaseScene {
   public render(renderer: Renderer): void {
     const ctx = renderer.beginFrame();
 
-    // 1. Distant twilight sky & mountain silhouette (subtle parallax)
+    // 1. Distant sky & mountain silhouette
     ctx.save();
     ctx.translate(this.parallaxX * 0.4, this.parallaxY * 0.4);
     renderer.environment.renderDistantBackground(ctx, this.elapsedTime, this.reducedMotion);
     ctx.restore();
 
-    // 2. Stone walls, timber beams, iron platform & background gears (light parallax)
+    // 2. Stone masonry, beams, catwalk, tools, chains & background gears
     ctx.save();
     ctx.translate(this.parallaxX * 0.65, this.parallaxY * 0.65);
     renderer.environment.renderArchitecture(ctx, renderer.assets, this.elapsedTime, this.reducedMotion);
     this.backgroundGears.render(ctx);
     ctx.restore();
 
-    // 3. Interactive equipment layer (1:1 logical coordinates for exact pointer & collision mapping)
+    // 3. Interactive forge equipment (1:1 logical coordinates)
     this.pipeAssembly.render(ctx);
     this.bellows.render(ctx);
     this.smoke.render(ctx, this.density);
@@ -301,7 +375,7 @@ export class ForgePreviewScene implements BaseScene {
     this.charcoalStorage.render(ctx);
     this.workbench.render(ctx);
 
-    // 4. Playable blacksmith apprentice character with shadow & dynamic hearth lighting
+    // 4. Playable blacksmith apprentice character
     const center = this.furnace.getHearthCenter();
     const hearthIntensity = this.furnace.getGlowIntensity();
     const playerRender = this.playerController.getRenderState();
@@ -312,13 +386,13 @@ export class ForgePreviewScene implements BaseScene {
       pose: playerRender.pose,
     });
 
-    // 5. Lighting, volumetric shaft, & all particle pools
+    // 5. Dynamic lighting & particles
     renderer.lighting.renderHearthLighting(ctx, center.x, center.y, hearthIntensity);
     renderer.lighting.renderVolumetricLightShafts(ctx, this.elapsedTime, this.reducedMotion);
     this.embers.render(ctx, this.density);
     this.atmospheric.render(ctx, this.density);
 
-    // 6. Foreground corner framing (subtle reverse parallax)
+    // 6. Foreground corner framing & vignette
     ctx.save();
     ctx.translate(-this.parallaxX * 0.35, -this.parallaxY * 0.35);
     renderer.environment.renderForegroundDecorations(ctx);
@@ -326,55 +400,123 @@ export class ForgePreviewScene implements BaseScene {
 
     renderer.lighting.renderAtmosphereAndVignette(ctx, 0.04);
 
-    // 7. Selected, nearby proximity, & mouse-hovered workstation highlights
+    // 7. Smooth interaction highlights, locked badges, & floating contextual prompts
+    const interactionManager = this.playerController.getInteractionManager();
     const selectedStation = getStationById(this.selectedStationId);
-    if (selectedStation) {
-      const promptSuffix =
-        this.nearbyStation?.id === selectedStation.id ? ' · [Space] Test' : '';
-      this.renderStationBracket(ctx, selectedStation, true, `${selectedStation.label}${promptSuffix}`);
+    const selectedInteractable = interactionManager.getInteractableById(this.selectedStationId);
+
+    if (selectedStation && selectedInteractable) {
+      const inRange = interactionManager.isStationInRange(selectedStation.id);
+      const isLocked = selectedInteractable.availability === 'locked';
+      const promptSuffix = inRange
+        ? isLocked
+          ? ' · [Space] Locked'
+          : ' · [Space] Test'
+        : ' · Remote Inspection';
+
+      this.renderStationHighlight(
+        ctx,
+        selectedStation,
+        true,
+        isLocked,
+        this.highlightAlphaMap.get(selectedStation.id) ?? 1,
+        `${selectedStation.label}${promptSuffix}`,
+      );
     }
 
-    if (this.nearbyStation && this.nearbyStation.id !== this.selectedStationId) {
-      this.renderStationBracket(
-        ctx,
-        this.nearbyStation,
-        false,
-        `${this.nearbyStation.label} · [E] Inspect`,
-      );
+    if (this.nearbyInteractable && this.nearbyInteractable.id !== this.selectedStationId) {
+      const nearbyPlacement = getStationById(this.nearbyInteractable.id);
+      if (nearbyPlacement) {
+        const isLocked = this.nearbyInteractable.availability === 'locked';
+        const switchHint = this.eligibleNearbyCount > 1 ? ' · [Q] Switch' : '';
+        const lockTag = isLocked ? ' · Locked' : '';
+        this.renderStationHighlight(
+          ctx,
+          nearbyPlacement,
+          false,
+          isLocked,
+          this.highlightAlphaMap.get(nearbyPlacement.id) ?? 1,
+          `${nearbyPlacement.label} · [E] Inspect${lockTag}${switchHint}`,
+        );
+      }
     }
 
     if (
       this.hoveredStation &&
       this.hoveredStation.id !== this.selectedStationId &&
-      this.hoveredStation.id !== this.nearbyStation?.id
+      this.hoveredStation.id !== this.nearbyInteractable?.id
     ) {
-      this.renderStationBracket(ctx, this.hoveredStation, false, this.hoveredStation.label);
+      const hoverItem = interactionManager.getInteractableById(this.hoveredStation.id);
+      const isLocked = hoverItem?.availability === 'locked';
+      this.renderStationHighlight(
+        ctx,
+        this.hoveredStation,
+        false,
+        Boolean(isLocked),
+        this.highlightAlphaMap.get(this.hoveredStation.id) ?? 1,
+        isLocked ? `${this.hoveredStation.label} · Locked` : this.hoveredStation.label,
+      );
+    }
+
+    // 8. Optional F3 collision & interaction debug visualization
+    if (this.debugEnabled) {
+      const collisionMgr = this.playerController.getCollisionManager();
+      const entity = playerRender.entity;
+      this.debugRenderer.render(ctx, {
+        bounds: collisionMgr.getBounds(),
+        colliders: collisionMgr.getColliders(),
+        triggerZones: collisionMgr.getTriggerZones(),
+        interactables: interactionManager.getAllInteractables(),
+        collisionSnapshot: collisionMgr.getDebugSnapshot(),
+        playerX: entity.x,
+        playerY: entity.y,
+        playerVx: entity.vx,
+        playerVy: entity.vy,
+        selectedId: this.selectedStationId,
+        nearbyId: this.nearbyInteractable?.id ?? null,
+        nearestDistance: this.playerController.getNearestDistance(),
+        fps: this.currentFps,
+      });
     }
   }
 
-  private renderStationBracket(
+  private renderStationHighlight(
     ctx: CanvasRenderingContext2D,
     station: StationPlacement,
     isSelected: boolean,
+    isLocked: boolean,
+    alpha: number,
     labelText: string,
   ): void {
+    const clampedAlpha = Math.max(0.15, Math.min(1, alpha));
     ctx.save();
 
-    const expand = isSelected ? this.selectPulse * 5 : 0;
+    const pulseWave = this.reducedMotion ? 0 : Math.sin(this.elapsedTime * 3.8) * 1.5;
+    const expand = (isSelected ? this.selectPulse * 5 : 0) + this.interactionFeedbackPulse * 3 + (isSelected ? pulseWave : 0);
     const x = station.x - expand;
     const y = station.y - expand;
     const w = station.width + expand * 2;
     const h = station.height + expand * 2;
 
     if (isSelected) {
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.06)';
+      ctx.fillStyle = isLocked
+        ? `rgba(180, 125, 75, ${(0.06 * clampedAlpha).toFixed(3)})`
+        : `rgba(245, 158, 11, ${(0.075 * clampedAlpha).toFixed(3)})`;
       ctx.fillRect(x, y, w, h);
     }
 
+    // Subtle full-outline glow on selected/active equipment
     ctx.strokeStyle = isSelected
-      ? hexToRgba(FORGE_PALETTE.glowingAmber, 0.88)
-      : hexToRgba(FORGE_PALETTE.amberGlow, 0.62);
-    ctx.lineWidth = isSelected ? 2 : 1.5;
+      ? hexToRgba(FORGE_PALETTE.glowingAmber, 0.32 * clampedAlpha)
+      : hexToRgba(FORGE_PALETTE.copperBright, 0.22 * clampedAlpha);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+
+    // Crisp corner brackets
+    ctx.strokeStyle = isSelected
+      ? hexToRgba(FORGE_PALETTE.glowingAmber, 0.92 * clampedAlpha)
+      : hexToRgba(FORGE_PALETTE.amberGlow, 0.72 * clampedAlpha);
+    ctx.lineWidth = isSelected ? 2.25 : 1.75;
 
     const corner = 16;
     ctx.beginPath();
@@ -395,16 +537,33 @@ export class ForgePreviewScene implements BaseScene {
     ctx.lineTo(x + w, y + h - corner);
     ctx.stroke();
 
+    // Floating bob indicator diamond over nearby/selected apparatus
+    if (!isSelected) {
+      const floatY = y - 10 + (this.reducedMotion ? 0 : Math.sin(this.elapsedTime * 3.2) * 2.5);
+      const midX = x + w * 0.5;
+      ctx.fillStyle = hexToRgba(FORGE_PALETTE.glowingAmber, 0.9 * clampedAlpha);
+      ctx.beginPath();
+      ctx.moveTo(midX, floatY - 5);
+      ctx.lineTo(midX + 5, floatY);
+      ctx.lineTo(midX, floatY + 5);
+      ctx.lineTo(midX - 5, floatY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     ctx.restore();
-    this.renderNameplate(ctx, station, labelText);
+    this.renderNameplate(ctx, station, labelText, isLocked, clampedAlpha);
   }
 
   private renderNameplate(
     ctx: CanvasRenderingContext2D,
     station: StationPlacement,
     labelText: string,
+    isLocked: boolean,
+    alpha: number,
   ): void {
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.font = '600 13px "Plus Jakarta Sans", system-ui, sans-serif';
     const textWidth = ctx.measureText(labelText).width;
     const boxW = textWidth + 24;
@@ -413,15 +572,17 @@ export class ForgePreviewScene implements BaseScene {
       16,
       Math.min(LOGICAL_WIDTH - boxW - 16, station.x + station.width * 0.5 - boxW * 0.5),
     );
-    const boxY = Math.max(66, station.y - 34);
+    const boxY = Math.max(66, station.y - 38);
 
     ctx.fillStyle = 'rgba(13, 12, 11, 0.92)';
     ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = hexToRgba(FORGE_PALETTE.copper, 0.8);
+    ctx.strokeStyle = isLocked
+      ? hexToRgba(FORGE_PALETTE.bronzeLight, 0.85)
+      : hexToRgba(FORGE_PALETTE.copper, 0.85);
     ctx.lineWidth = 1;
     ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-    ctx.fillStyle = '#F5EDE4';
+    ctx.fillStyle = isLocked ? '#E7D5B8' : '#F5EDE4';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(labelText, boxX + boxW * 0.5, boxY + boxH * 0.5 + 0.5);

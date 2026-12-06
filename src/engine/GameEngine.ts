@@ -1,6 +1,7 @@
 import { AudioManager } from '../audio/AudioManager';
 import { InputManager } from '../input/InputManager';
-import { getStationById, PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
+import { InteractionAttemptResult } from '../interaction/InteractionTypes';
+import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
 import { DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CanvasScaler, ScaledViewport } from '../rendering/CanvasScaler';
@@ -50,9 +51,13 @@ export class GameEngine {
   private hoveredStationId: string | null = null;
   private selectedStationId: string | null = null;
   private nearbyStationId: string | null = null;
+  private nearbyStationIds: string[] = [];
+  private nearbyDistance: number | null = null;
   private interactionMessage: string | null = null;
   private interactionMessageTimer = 0;
   private autoSaveElapsed = 0;
+  private debugEnabled = false;
+  private fps = 60;
   private isFullscreen = false;
   private viewport: ScaledViewport;
   private destroyed = false;
@@ -128,10 +133,10 @@ export class GameEngine {
   }
 
   public getSnapshot(): EngineSnapshot {
-    const playerPosition =
-      this.sceneManager.getActiveSceneId() === 'forge-preview'
-        ? this.forgePreviewScene.getPlayerSavedState()
-        : { ...DEFAULT_FORGE_SPAWN };
+    const isForgeActive = this.sceneManager.getActiveSceneId() === 'forge-preview';
+    const playerPosition = isForgeActive
+      ? this.forgePreviewScene.getPlayerSavedState()
+      : { ...DEFAULT_FORGE_SPAWN };
 
     return {
       gameState: this.stateManager.getState(),
@@ -141,9 +146,16 @@ export class GameEngine {
       showLevelIntro: this.showLevelIntro,
       hoveredStationId: this.hoveredStationId,
       selectedStationId: this.selectedStationId,
+      selectedStationState: isForgeActive
+        ? this.forgePreviewScene.getSelectedStationState()
+        : null,
       nearbyStationId: this.nearbyStationId,
+      nearbyStationIds: [...this.nearbyStationIds],
+      nearbyDistance: this.nearbyDistance,
       interactionMessage: this.interactionMessage,
       playerPosition,
+      debugEnabled: this.debugEnabled,
+      fps: Math.round(this.fps),
       hasSaveData: this.saveData !== null,
       corruptedSaveDetected: this.corruptedSaveDetected,
       saveData: this.saveData
@@ -159,20 +171,44 @@ export class GameEngine {
     };
   }
 
+  private syncNearbyFromScene(): void {
+    this.nearbyStationId = this.forgePreviewScene.getNearbyStationId();
+    this.nearbyStationIds = this.forgePreviewScene.getNearbyStationIds();
+    this.nearbyDistance = this.forgePreviewScene.getNearestDistance();
+  }
+
   public playHoverSfx(): void {
     this.audio.playUiHover();
   }
 
   public selectStation(stationId: string | null): void {
+    const prevId = this.selectedStationId;
     this.selectedStationId = stationId;
     this.interactionMessage = null;
     this.interactionMessageTimer = 0;
     this.forgePreviewScene.setSelectedStationId(stationId);
     if (stationId) {
       this.forgePreviewScene.triggerInspectAnimation();
+      if (prevId === null) {
+        this.audio.playPanelOpen();
+      } else if (prevId !== stationId) {
+        this.audio.playEquipmentSelect();
+      }
       this.audio.playStationInteract(stationId);
+    } else if (prevId !== null) {
+      this.audio.playPanelClose();
     } else {
       this.audio.playUiClick();
+    }
+    this.notify();
+  }
+
+  public cycleNearbyStation(): void {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return;
+    const nextId = this.forgePreviewScene.cycleNearbyTarget();
+    this.syncNearbyFromScene();
+    if (nextId) {
+      this.audio.playEquipmentSelect();
     }
     this.notify();
   }
@@ -210,7 +246,7 @@ export class GameEngine {
     this.physics.reset();
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.spawnPlayer(this.saveData.playerState);
-    this.nearbyStationId = this.forgePreviewScene.getNearbyStationId();
+    this.syncNearbyFromScene();
     this.stateManager.setState('FORGE_PREVIEW');
     this.audio.setSimulationState(true, false);
     this.notify();
@@ -246,7 +282,7 @@ export class GameEngine {
     this.physics.reset();
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
-    this.nearbyStationId = this.forgePreviewScene.getNearbyStationId();
+    this.syncNearbyFromScene();
 
     const freshSave = createNewSaveData(
       levelId,
@@ -349,7 +385,7 @@ export class GameEngine {
     this.sceneManager.switchTo('menu-preview');
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
-    this.nearbyStationId = this.forgePreviewScene.getNearbyStationId();
+    this.syncNearbyFromScene();
     this.persistActivePlayerState();
 
     this.showLevelIntro = true;
@@ -366,6 +402,9 @@ export class GameEngine {
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.nearbyStationId = null;
+    this.nearbyStationIds = [];
+    this.nearbyDistance = null;
+    this.debugEnabled = false;
     this.interactionMessage = null;
     this.interactionMessageTimer = 0;
     this.refreshSaveInspection();
@@ -425,21 +464,26 @@ export class GameEngine {
     this.notify();
   }
 
-  private handleActivateAttempt(selectedId: string | null, nearbyId: string | null): void {
-    this.audio.playMechanismBlocked();
-    const targetStation = getStationById(selectedId ?? nearbyId);
-    if (targetStation) {
-      this.interactionMessage = `${targetStation.label}: Mechanism activation is not yet available — puzzle systems arrive in later phases.`;
+  private handleActivateAttempt(result: InteractionAttemptResult): void {
+    if (result.outcome === 'locked') {
+      this.audio.playLockedMechanism();
     } else {
-      this.interactionMessage =
-        'No mechanism selected — approach an apparatus and press E to inspect first.';
+      this.audio.playMechanismBlocked();
     }
+    this.interactionMessage =
+      result.message ??
+      'No equipment nearby or selected — approach an apparatus and press E to inspect.';
     this.interactionMessageTimer = 4.2;
     this.notify();
   }
 
   private stepFrame(dt: number): void {
     if (this.destroyed) return;
+
+    if (dt > 0) {
+      const instantFps = Math.min(240, 1 / Math.max(dt, 0.001));
+      this.fps = this.fps * 0.9 + instantFps * 0.1;
+    }
 
     this.handleGlobalShortcuts();
 
@@ -471,6 +515,9 @@ export class GameEngine {
         reducedMotion: this.settings.reducedMotion,
         activeLevelId: this.activeLevelId,
         canControlPlayer,
+        selectedStationId: this.selectedStationId,
+        debugEnabled: this.debugEnabled,
+        fps: Math.round(this.fps),
         onStationHover: canControlPlayer
           ? (stationId) => {
               this.hoveredStationId = stationId;
@@ -482,33 +529,58 @@ export class GameEngine {
           : undefined,
         onStationSelect: canControlPlayer
           ? (stationId) => {
+              const prevId = this.selectedStationId;
               this.selectedStationId = stationId;
               this.interactionMessage = null;
               this.interactionMessageTimer = 0;
               if (stationId) {
+                if (prevId === null) {
+                  this.audio.playPanelOpen();
+                } else if (prevId !== stationId) {
+                  this.audio.playEquipmentSelect();
+                }
                 this.audio.playStationInteract(stationId);
+              } else if (prevId !== null) {
+                this.audio.playPanelClose();
               }
               this.notify();
             }
           : undefined,
-        onNearbyStationChange: canControlPlayer
-          ? (stationId) => {
-              this.nearbyStationId = stationId;
+        onNearbyStationsUpdate: canControlPlayer
+          ? (focusedId, eligibleIds, nearestDistance) => {
+              this.nearbyStationId = focusedId;
+              this.nearbyStationIds = eligibleIds;
+              this.nearbyDistance = nearestDistance;
               this.notify();
             }
           : undefined,
         onPlayerInspect: canControlPlayer
           ? (stationId) => {
+              const prevId = this.selectedStationId;
               this.selectedStationId = stationId;
               this.interactionMessage = null;
               this.interactionMessageTimer = 0;
+              if (prevId === null) {
+                this.audio.playPanelOpen();
+              } else if (prevId !== stationId) {
+                this.audio.playEquipmentSelect();
+              }
               this.audio.playStationInteract(stationId);
               this.notify();
             }
           : undefined,
         onPlayerActivateAttempt: canControlPlayer
-          ? (selectedId, nearbyId) => {
-              this.handleActivateAttempt(selectedId, nearbyId);
+          ? (result) => {
+              this.handleActivateAttempt(result);
+            }
+          : undefined,
+        onPlayerCycleNearby: canControlPlayer
+          ? (focusedId) => {
+              this.syncNearbyFromScene();
+              if (focusedId) {
+                this.audio.playEquipmentSelect();
+              }
+              this.notify();
             }
           : undefined,
         onPlayerFootstep: canControlPlayer ? () => this.audio.playFootstep() : undefined,
@@ -523,6 +595,16 @@ export class GameEngine {
   }
 
   private handleGlobalShortcuts(): void {
+    if (
+      this.input.wasKeyJustPressed('F3') &&
+      this.stateManager.getState() === 'FORGE_PREVIEW' &&
+      !this.showLevelIntro
+    ) {
+      this.debugEnabled = !this.debugEnabled;
+      this.audio.playUiClick();
+      this.notify();
+    }
+
     if (this.input.wasKeyJustPressed('Escape')) {
       const state = this.stateManager.getState();
       if (
@@ -536,6 +618,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.selectedStationId !== null) {
+          this.selectStation(null);
         } else {
           this.pauseGame();
         }

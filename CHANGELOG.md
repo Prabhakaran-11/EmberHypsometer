@@ -2,6 +2,20 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.5.0] - Phase 05: Collision and Interaction System
+
+### Added
+- **Reusable AABB Collision & Trigger Modules (`src/physics/`)**: Added `BoundingBox.ts`, `Collider.ts`, `TriggerZone.ts` (`TriggerTracker`), `CollisionResolver.ts`, and `CollisionManager.ts` supporting 6 collision categories (`player`, `solid_environment`, `interactive_equipment`, `decorative`, `trigger_zone`, `puzzle_mechanism`), zero-penetration resolution, elevated one-way platform support, and `ensureSafePosition()` anti-trapping guarantees while keeping `CollisionSystem.ts` as a backwards-compatible facade.
+- **Reusable Interaction System (`src/interaction/`)**: Added `InteractionTypes.ts` and `InteractionManager.ts` (with `InteractionSystem.ts` preserved as a thin adapter) managing all 8 forge workstations across 8 interaction states (`idle`, `nearby`, `selected`, `interacting`, `active`, `locked`, `unavailable`, `completed`), priority + nearest-distance proximity detection, `Q` overlapping-target switching, distance-gated `Space` activation (`out_of_range` / `locked` / `unavailable`), remote inspection via mouse/`Prev`/`Next`, and `registerFutureMechanismStub()` factories for `puzzle_ring`, `control_lever`, `mechanical_valve`, `calibration_node`, and `charcoal_draft`.
+- **Interaction Visuals, Audio & F3 Debug Overlay**: Added damped copper/amber highlight transitions, floating diamond prompts, `[E] Inspect` / `[Q] Switch` / `[Space] Test` / `[Space] Locked` / `Remote Inspection` nameplates in `ForgePreviewScene.ts`; added `playEquipmentSelect`, `playLockedMechanism`, `playPanelOpen`, and `playPanelClose` in `AudioManager.ts`; added `CollisionDebugRenderer.ts` toggled via `F3`; added held-key repeat suppression (`event.repeat`) and `F3` default-action prevention in `InputManager.ts`.
+- **Equipment Information Panel & Controls (`GameEngine`, `ForgeOverlay`, `HowToPlayModal`)**: Upgraded `ForgeOverlay` with equipment name, interaction status, purpose, availability/lock notice, `Switch (Q)` button for overlapping zones, and `Close` button (`Esc` closes active panel before pausing); updated `HowToPlayModal` for Phase 5 controls.
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified AABB math, `TriggerTracker` enter/stay/exit events without duplicates, `CollisionManager`/`CollisionResolver` wall/solid/platform collision and anti-trapping resolution, `InteractionManager` proximity/cycling/range-gating/locked-vs-unavailable outcomes/state transitions/future stubs, `InputManager` repeat filtering & `F3` handling, `AudioManager` Phase 5 cue methods, and backwards-compatible save loading via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, live keyboard DOM event dispatch, and Web Audio speaker output tests could not be run in this container because no browser binary is installed.
+
 ## [0.4.0] - Phase 04: Player Character and Movement
 
 ### Added

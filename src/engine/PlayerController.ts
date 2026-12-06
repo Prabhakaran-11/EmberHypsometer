@@ -1,9 +1,10 @@
 import { InputManager } from '../input/InputManager';
-import { InteractionSystem } from '../levels/InteractionSystem';
-import { StationPlacement } from '../levels/levelTypes';
+import { InteractionManager } from '../interaction/InteractionManager';
+import { Interactable, InteractionAttemptResult } from '../interaction/InteractionTypes';
+import { CollisionManager } from '../physics/CollisionManager';
+import { createForgeCollisionManager, DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
 import { PlayerAnimationController, PlayerPose } from '../objects/PlayerAnimationController';
 import { PlayerEntity } from '../objects/PlayerEntity';
-import { CollisionSystem, DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
 import { SavedPlayerState } from '../utils/storage';
 
 const MAX_WALK_SPEED = 265;
@@ -15,10 +16,13 @@ const GRAVITY = 1950;
 const JUMP_VELOCITY = -825;
 
 export interface PlayerStepEvents {
-  nearbyStation: StationPlacement | null;
+  nearbyInteractable: Interactable | null;
+  eligibleIds: string[];
+  nearestDistance: number | null;
   nearbyChanged: boolean;
-  inspectPressed: boolean;
-  activatePressed: boolean;
+  inspectResult: InteractionAttemptResult | null;
+  activateResult: InteractionAttemptResult | null;
+  cycledNearby: Interactable | null;
   jumped: boolean;
   landed: boolean;
   footstep: boolean;
@@ -27,18 +31,18 @@ export interface PlayerStepEvents {
 export class PlayerController {
   private readonly entity: PlayerEntity;
   private readonly animations: PlayerAnimationController;
-  private readonly collision: CollisionSystem;
-  private readonly interaction: InteractionSystem;
+  private readonly collisionManager: CollisionManager;
+  private readonly interactionManager: InteractionManager;
 
   private supportY: number = DEFAULT_FORGE_SPAWN.y;
-  private nearbyStation: StationPlacement | null = null;
+  private prevEligibleCount = 0;
 
   constructor(
-    collision: CollisionSystem = new CollisionSystem(),
-    interaction: InteractionSystem = new InteractionSystem(),
+    collisionManager: CollisionManager = createForgeCollisionManager(),
+    interactionManager: InteractionManager = new InteractionManager(true),
   ) {
-    this.collision = collision;
-    this.interaction = interaction;
+    this.collisionManager = collisionManager;
+    this.interactionManager = interactionManager;
     this.entity = new PlayerEntity(
       DEFAULT_FORGE_SPAWN.x,
       DEFAULT_FORGE_SPAWN.y,
@@ -47,10 +51,18 @@ export class PlayerController {
     this.animations = new PlayerAnimationController();
   }
 
+  public getCollisionManager(): CollisionManager {
+    return this.collisionManager;
+  }
+
+  public getInteractionManager(): InteractionManager {
+    return this.interactionManager;
+  }
+
   public spawn(savedState?: SavedPlayerState): void {
     const targetX = savedState ? savedState.x : DEFAULT_FORGE_SPAWN.x;
     const targetY = savedState ? savedState.y : DEFAULT_FORGE_SPAWN.y;
-    const safe = this.collision.ensureSafePosition(
+    const safe = this.collisionManager.ensureSafePosition(
       targetX,
       targetY,
       this.entity.width,
@@ -63,15 +75,17 @@ export class PlayerController {
     this.entity.vy = 0;
     this.entity.facing = savedState?.facing ?? DEFAULT_FORGE_SPAWN.facing;
     this.entity.grounded = true;
-    this.supportY = this.collision.computeShadowSurfaceY(
+    this.supportY = this.collisionManager.computeShadowSurfaceY(
       this.entity.x,
       this.entity.y,
       this.entity.width * 0.5,
     );
 
     this.animations.reset();
-    const proximity = this.interaction.findNearbyStation(this.entity);
-    this.nearbyStation = proximity.station;
+    this.interactionManager.reset();
+    const prox = this.interactionManager.evaluateProximity(this.entity);
+    this.prevEligibleCount = prox.eligible.length;
+    this.interactionManager.syncStates(null);
   }
 
   public resetToSpawn(): void {
@@ -90,8 +104,20 @@ export class PlayerController {
     };
   }
 
-  public getNearbyStation(): StationPlacement | null {
-    return this.nearbyStation;
+  public getNearbyInteractable(): Interactable | null {
+    return this.interactionManager.getFocusedNearby();
+  }
+
+  public getEligibleNearbyIds(): string[] {
+    return this.interactionManager.getEligibleNearby().map((item) => item.id);
+  }
+
+  public getNearestDistance(): number | null {
+    return this.interactionManager.getNearestDistance();
+  }
+
+  public cycleNearbyTarget(): Interactable | null {
+    return this.interactionManager.cycleNearbyTarget();
   }
 
   public getRenderState(): {
@@ -129,7 +155,12 @@ export class PlayerController {
     return document.activeElement.tagName === 'BUTTON';
   }
 
-  public update(dt: number, input: InputManager, reducedMotion: boolean): PlayerStepEvents {
+  public update(
+    dt: number,
+    input: InputManager,
+    reducedMotion: boolean,
+    selectedStationId: string | null = null,
+  ): PlayerStepEvents {
     const blockControls = this.isUiTextElementFocused();
 
     let moveDir = 0;
@@ -168,14 +199,13 @@ export class PlayerController {
       jumped = true;
     }
 
-    // Apply gravity
     this.entity.vy += GRAVITY * dt;
 
     const prevX = this.entity.x;
     const prevY = this.entity.y;
     const wasGrounded = this.entity.grounded;
 
-    const resolved = this.collision.resolveStep(
+    const resolved = this.collisionManager.stepBody(
       prevX,
       prevY,
       {
@@ -212,20 +242,44 @@ export class PlayerController {
       },
     );
 
-    const prevNearbyId = this.nearbyStation?.id ?? null;
-    const proximity = this.interaction.findNearbyStation(this.entity);
-    this.nearbyStation = proximity.station;
-    const nextNearbyId = this.nearbyStation?.id ?? null;
+    this.interactionManager.stepTimers(dt);
+    const proximity = this.interactionManager.evaluateProximity(this.entity);
+    const eligibleIds = proximity.eligible.map((item) => item.id);
+    const countChanged = eligibleIds.length !== this.prevEligibleCount;
+    this.prevEligibleCount = eligibleIds.length;
 
-    const inspectPressed = !blockControls && input.wasKeyJustPressed('KeyE');
-    const activatePressed =
-      !blockControls && !this.isButtonFocused() && input.wasKeyJustPressed('Space');
+    let cycledNearby: Interactable | null = null;
+    if (!blockControls && input.wasKeyJustPressed('KeyQ') && eligibleIds.length > 1) {
+      cycledNearby = this.interactionManager.cycleNearbyTarget();
+    }
+
+    // One physical interaction per key press (held keys ignored by InputManager)
+    let inspectResult: InteractionAttemptResult | null = null;
+    if (!blockControls && input.wasKeyJustPressed('KeyE')) {
+      inspectResult = this.interactionManager.attemptInspectNearby();
+      if (inspectResult.outcome === 'inspected') {
+        this.animations.triggerInspect();
+      }
+    }
+
+    let activateResult: InteractionAttemptResult | null = null;
+    if (!blockControls && !this.isButtonFocused() && input.wasKeyJustPressed('Space')) {
+      activateResult = this.interactionManager.attemptActivateMechanism(selectedStationId);
+      if (activateResult.outcome !== 'none') {
+        this.animations.triggerInteract();
+      }
+    }
+
+    this.interactionManager.syncStates(selectedStationId);
 
     return {
-      nearbyStation: this.nearbyStation,
-      nearbyChanged: prevNearbyId !== nextNearbyId,
-      inspectPressed,
-      activatePressed,
+      nearbyInteractable: this.interactionManager.getFocusedNearby(),
+      eligibleIds,
+      nearestDistance: this.interactionManager.getNearestDistance(),
+      nearbyChanged: proximity.changed || countChanged || cycledNearby !== null,
+      inspectResult,
+      activateResult,
+      cycledNearby,
       jumped,
       landed: resolved.landed,
       footstep,

@@ -1,4 +1,6 @@
 import { GameState } from '../engine/types';
+import { getStationInteractionMeta } from '../interaction/InteractionManager';
+import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
 
 interface ForgeOverlayProps {
@@ -7,10 +9,15 @@ interface ForgeOverlayProps {
   showLevelIntro: boolean;
   hoveredStationId: string | null;
   selectedStationId: string | null;
+  selectedStationState: InteractionState | null;
   nearbyStationId: string | null;
+  nearbyStationIds: string[];
+  nearbyDistance: number | null;
   interactionMessage: string | null;
+  debugEnabled: boolean;
   muted: boolean;
   onSelectStation: (stationId: string | null) => void;
+  onCycleNearby: () => void;
   onDismissLevelIntro: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -27,10 +34,15 @@ export function ForgeOverlay({
   showLevelIntro,
   hoveredStationId,
   selectedStationId,
+  selectedStationState,
   nearbyStationId,
+  nearbyStationIds,
+  nearbyDistance,
   interactionMessage,
+  debugEnabled,
   muted,
   onSelectStation,
+  onCycleNearby,
   onDismissLevelIntro,
   onToggleMute,
   onPause,
@@ -43,8 +55,31 @@ export function ForgeOverlay({
   const isPaused = gameState === 'PAUSED';
   const level = getLevelById(activeLevelId);
   const selectedStation = getStationById(selectedStationId);
+  const selectedMeta = getStationInteractionMeta(selectedStationId);
   const nearbyStation = getStationById(nearbyStationId);
+  const nearbyMeta = getStationInteractionMeta(nearbyStationId);
   const hoveredStation = getStationById(hoveredStationId);
+
+  const isSelectedInRange = Boolean(selectedStationId && nearbyStationIds.includes(selectedStationId));
+
+  const formatSelectedStatus = (): string => {
+    if (!selectedStation) return '';
+    if (selectedStationState === 'locked' || (selectedMeta?.availability === 'locked' && isSelectedInRange)) {
+      return 'Locked · In Range';
+    }
+    if (selectedMeta?.availability === 'locked') {
+      return isSelectedInRange ? 'Locked · In Range' : 'Locked · Remote Inspection';
+    }
+    return isSelectedInRange ? 'Selected · In Range' : 'Selected · Remote Inspection';
+  };
+
+  const formatNearbyStatus = (): string => {
+    if (!nearbyStation) return '';
+    const distLabel = nearbyDistance !== null ? `${nearbyDistance} px` : 'In Range';
+    return nearbyMeta?.availability === 'locked'
+      ? `Nearby · Locked (${distLabel})`
+      : `Nearby · ${distLabel}`;
+  };
 
   const cycleStation = (direction: 1 | -1): void => {
     const currentIndex = selectedStationId
@@ -71,6 +106,12 @@ export function ForgeOverlay({
           <span className="text-stone-300">
             Objective: {level.objectiveLabel}
           </span>
+          {debugEnabled && (
+            <>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className="font-mono-tabular text-[#D48349] font-semibold">F3 Debug On</span>
+            </>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
@@ -121,9 +162,9 @@ export function ForgeOverlay({
         </div>
       </header>
 
-      {/* Bottom Floor Inspection & Controls Bar (sits strictly over lower stone floor below y=595) */}
+      {/* Bottom Floor Equipment Information & Controls Panel (sits below y=595) */}
       <section
-        aria-label="Equipment Inspection Panel"
+        aria-label="Equipment Information Panel"
         className="pointer-events-auto bg-[#110E0C]/92 border border-[#8C6239]/65 px-4 py-2.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
       >
         <div className="min-w-0 flex-1 space-y-1">
@@ -136,7 +177,7 @@ export function ForgeOverlay({
               </div>
               {selectedStation && (
                 <p className="text-xs text-stone-400 leading-snug truncate">
-                  Inspecting {selectedStation.label}: {selectedStation.description}
+                  {selectedStation.label} ({formatSelectedStatus()}) · {selectedMeta?.purpose ?? selectedStation.description}
                 </p>
               )}
             </div>
@@ -147,53 +188,79 @@ export function ForgeOverlay({
                   {selectedStation.label}
                 </span>
                 <span aria-hidden="true" className="text-stone-600">·</span>
-                <span className="text-stone-300 font-medium">{selectedStation.shortRole}</span>
-                <span aria-hidden="true" className="text-stone-600 hidden md:inline">·</span>
-                <span className="text-stone-400 hidden md:inline">
-                  {selectedStation.plannedMechanicsNote}
+                <span className="text-stone-100 font-medium">{formatSelectedStatus()}</span>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="text-stone-300">{selectedStation.shortRole}</span>
+                <span aria-hidden="true" className="text-stone-600 hidden lg:inline">·</span>
+                <span className="text-stone-400 hidden lg:inline">
+                  {selectedMeta?.availabilityNote ?? selectedStation.plannedMechanicsNote}
                 </span>
               </div>
               <p className="text-xs text-stone-300 leading-snug truncate sm:whitespace-normal">
-                {selectedStation.description}
+                {selectedStation.description}{' '}
+                {selectedMeta ? (
+                  <span className="text-stone-400">Purpose: {selectedMeta.purpose}</span>
+                ) : null}
               </p>
             </>
           ) : nearbyStation ? (
             <>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-display font-bold text-amber-300 tracking-wide">
-                  Nearby: {nearbyStation.label}
+                  {nearbyStation.label}
                 </span>
                 <span aria-hidden="true" className="text-stone-600">·</span>
-                <span className="text-stone-100 font-medium">Press E to Inspect</span>
-                <span aria-hidden="true" className="text-stone-600 hidden md:inline">·</span>
-                <span className="text-stone-400 hidden md:inline">{nearbyStation.shortRole}</span>
+                <span className="font-mono-tabular text-stone-100 font-medium">{formatNearbyStatus()}</span>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="text-stone-200">Press E to Inspect</span>
+                {nearbyStationIds.length > 1 && (
+                  <>
+                    <span aria-hidden="true" className="text-stone-600">·</span>
+                    <span className="text-[#D48349]">
+                      Press Q to Switch ({nearbyStationIds.length} nearby)
+                    </span>
+                  </>
+                )}
               </div>
               <p className="text-xs text-stone-400 leading-snug truncate">
-                {nearbyStation.plannedMechanicsNote}
+                Purpose: {nearbyMeta?.purpose ?? nearbyStation.shortRole} ·{' '}
+                {nearbyMeta?.availabilityNote ?? nearbyStation.plannedMechanicsNote}
               </p>
             </>
           ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-semibold text-stone-200">
-                  {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Workshop Exploration'}
-                </span>
-                <span aria-hidden="true" className="text-stone-600">·</span>
-                <span className="text-stone-400">
-                  {hoveredStation
-                    ? `${hoveredStation.shortRole} · Click to inspect`
-                    : 'Approach any apparatus or click a fixture to inspect'}
-                </span>
-              </div>
-            </>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-stone-200">
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Workshop Exploration'}
+              </span>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className="text-stone-400">
+                {hoveredStation
+                  ? `${hoveredStation.shortRole} · Click to inspect remotely`
+                  : 'Approach any apparatus to inspect nearby, or click a fixture for remote inspection'}
+              </span>
+            </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Inspect · Space Activate · Esc Pause
+            A/D or ←/→ Move · W/↑ Jump · E Inspect · Space Test · Q Switch Nearby · Esc Close/Pause · F3 Debug
           </p>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {nearbyStationIds.length > 1 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onCycleNearby();
+              }}
+              onMouseEnter={onButtonHover}
+              aria-label="Switch focused nearby equipment"
+              className="min-h-[34px] px-2.5 py-1 bg-[#241B15] hover:bg-[#32241B] border border-[#8C6239]/80 text-amber-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            >
+              Switch (Q)
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -228,7 +295,7 @@ export function ForgeOverlay({
               onMouseEnter={onButtonHover}
               className="min-h-[34px] px-2.5 py-1 bg-[#161311] hover:bg-[#241A15] border border-stone-800 text-stone-400 hover:text-stone-200 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
             >
-              Clear
+              Close
             </button>
           )}
         </div>

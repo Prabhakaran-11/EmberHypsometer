@@ -1,3 +1,4 @@
+import { InteractionState } from '../interaction/InteractionTypes';
 import { ScaledViewport } from '../rendering/CanvasScaler';
 import { GameSettings, SaveData, SavedPlayerState } from '../utils/storage';
 
@@ -22,9 +23,14 @@ export interface EngineSnapshot {
   showLevelIntro: boolean;
   hoveredStationId: string | null;
   selectedStationId: string | null;
+  selectedStationState: InteractionState | null;
   nearbyStationId: string | null;
+  nearbyStationIds: string[];
+  nearbyDistance: number | null;
   interactionMessage: string | null;
   playerPosition: SavedPlayerState;
+  debugEnabled: boolean;
+  fps: number;
   hasSaveData: boolean;
   corruptedSaveDetected: boolean;
   saveData: SaveData | null;

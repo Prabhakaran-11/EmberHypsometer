@@ -21,9 +21,14 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   showLevelIntro: false,
   hoveredStationId: null,
   selectedStationId: null,
+  selectedStationState: null,
   nearbyStationId: null,
+  nearbyStationIds: [],
+  nearbyDistance: null,
   interactionMessage: null,
   playerPosition: { ...DEFAULT_FORGE_SPAWN },
+  debugEnabled: false,
+  fps: 60,
   hasSaveData: false,
   corruptedSaveDetected: false,
   saveData: null,
@@ -145,10 +150,15 @@ export function GameViewport() {
               showLevelIntro={snapshot.showLevelIntro}
               hoveredStationId={snapshot.hoveredStationId}
               selectedStationId={snapshot.selectedStationId}
+              selectedStationState={snapshot.selectedStationState}
               nearbyStationId={snapshot.nearbyStationId}
+              nearbyStationIds={snapshot.nearbyStationIds}
+              nearbyDistance={snapshot.nearbyDistance}
               interactionMessage={snapshot.interactionMessage}
+              debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
               onSelectStation={(stationId) => engine?.selectStation(stationId)}
+              onCycleNearby={() => engine?.cycleNearbyStation()}
               onDismissLevelIntro={() => engine?.dismissLevelIntro()}
               onToggleMute={() => engine?.toggleMute()}
               onPause={() => engine?.pauseGame()}

@@ -80,6 +80,10 @@ export class InputManager {
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
+    if (event.code === 'F3') {
+      event.preventDefault();
+    }
+    if (event.repeat) return;
     if (!this.keysDown.has(event.code)) {
       this.keysJustPressed.add(event.code);
     }

@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 4 of 20 — Player Character and Movement (Completed & Validated)
-- **Version**: `0.4.0`
+- **Current Milestone**: Phase 5 of 20 — Collision and Interaction System (Completed & Validated)
+- **Version**: `0.5.0`
 
 ## Core Architecture
 
@@ -16,35 +16,37 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth ambience, station SFX, and player foley
+├── audio/        # Web Audio API synthesizer for UI cues, hearth ambience, station SFX, player foley & lock cues
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
-├── input/        # Keyboard and DPR-scaled logical pointer input handling
-├── levels/       # Level configuration types, 8 forge workstation bounds, InteractionSystem proximity zones
+├── input/        # Keyboard (with held-key protection) and DPR-scaled logical pointer input handling
+├── interaction/  # Reusable InteractionTypes, InteractionManager (proximity, cycling, range gating, future stubs)
+├── levels/       # Level configuration types, 8 forge workstation bounds, InteractionSystem adapter
 ├── objects/      # PlayerEntity, PlayerAnimationController, forge equipment entities, and pooled particle systems
-├── physics/      # CollisionSystem (bounds, solids, elevated platforms), PhysicsWorld, and particle physics
-├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer
+├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
+├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
 ├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, proximity inspection)
 ├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay
 └── utils/        # Constants, math, color interpolation, and versioned localStorage persistence
 ```
 
-See `docs/ARCHITECTURE.md` for detailed module responsibilities and lifecycle notes.
+See `docs/ARCHITECTURE.md` for detailed module responsibilities, collision categories, interaction states, and extension patterns.
 
-## Phase 4 Controls
+## Phase 5 Controls
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
 - **Jump**: `W` or `Up Arrow` (climb onto the Charcoal Storage bunker and Blacksmith Workbench to reach elevated gauges and bellows)
-- **Inspect Nearby Equipment**: `E` (or click any station / use `Prev` and `Next` HUD buttons)
-- **Test Mechanism Activation**: `Space` (triggers interaction feedback and displays availability notice for upcoming puzzle phases)
-- **Pause / Resume**: `Escape` (gameplay controls automatically lock while menus, level intro, or pause dialogs are active)
+- **Inspect Nearby Equipment**: `E` (or click any station / use `Prev` and `Next` HUD buttons for remote inspection)
+- **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
+- **Test Mechanism**: `Space` (range-gated physical test displaying locked/unavailable status for upcoming puzzle phases)
+- **Close Panel / Pause**: `Escape` (closes active equipment inspection panel first, then pauses simulation)
+- **Toggle Collision Debug Mode**: `F3` (displays player AABB, solid/platform hitboxes, trigger zones, interaction zones, distance, and FPS)
 
-## Phase 4 Features
+## Phase 5 Features
 
-- **Medieval Blacksmith Apprentice Character**: Articulated 2D side-view apprentice with dark leather blacksmith apron, wool work tunic, rolled sleeves, protective gauntlets, utility belt with brass buckle and tongs loop, brown leather boots, ground contact shadow, and dynamic hearth rim lighting.
-- **Responsive Movement & Collision**: Delta-time-based horizontal acceleration/deceleration, gravity, jumping, room wall/floor boundaries, solid furnace pier and gear pedestal colliders, one-way elevated platforms (`charcoal-bunker-top`, `workbench-slab-top`), and safe spawn/restore clamping.
-- **Smooth Character Animation States**: Exponentially damped blending across `idle`, `walk`, `jump`, `fall`, `land`, `inspect`, and `interact` states, respecting `reducedMotion`.
-- **Proximity & Accessibility Inspection**: Automatic proximity highlighting and `[E] Inspect` / `[Space] Test` prompts across all 8 forge workstations while preserving mouse inspection and `Prev` / `Next` cycling, plus backwards-compatible save persistence (`playerState`).
-- **Procedural Player Audio**: Synthesized footsteps synced to walk strides, jump push, landing impact, and mechanism availability feedback synced with volume and mute settings.
+- **Reusable AABB Collision & Trigger Architecture (`src/physics/`)**: Modular `BoundingBox`, `Collider`, `CollisionResolver`, `CollisionManager`, and `TriggerZone` (`TriggerTracker` enter/stay/exit) supporting 6 collision categories, zero-penetration resolution, elevated one-way platforms, and safe positioning clamping (`ensureSafePosition`).
+- **Reusable Interaction System (`src/interaction/`)**: `InteractionManager` covering all 8 forge workstations plus factory registration (`registerFutureMechanismStub`) for future `puzzle_ring`, `control_lever`, `mechanical_valve`, `calibration_node`, and `charcoal_draft` mechanisms.
+- **Proximity Priority, Multi-Target Switching & Range Gating**: Evaluates player reach against expanded workstation zones, prioritizes upper-wall instruments when standing on elevated platforms, supports `Q` cycling across overlapping zones, allows remote inspection via mouse/`Prev`/`Next`, and restricts physical `Space` tests to in-range equipment while surfacing `locked` (`Coupled Gear Mechanism`, `Hypsometer Instrument`) vs `unavailable` states.
+- **Equipment Information Panel, Audio & Debug Overlay**: Upgraded HUD showing equipment name, purpose, interaction state (`Selected · In Range` / `Remote Inspection` / `Locked`), and availability notes; added procedural selection, lock, panel open, and panel close audio cues; added `F3` wireframe collision debug view.
 
 ## Development & Verification
 
