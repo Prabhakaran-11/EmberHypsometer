@@ -3,8 +3,11 @@ import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { getStationInteractionMeta } from '../interaction/InteractionManager';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
+import { formatDirectionLabel } from '../mechanics/Gear';
+import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import { BellowsControlPanel } from './BellowsControlPanel';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
+import { GearControlPanel } from './GearControlPanel';
 
 interface ForgeOverlayProps {
   gameState: GameState;
@@ -18,8 +21,10 @@ interface ForgeOverlayProps {
   nearbyDistance: number | null;
   interactionMessage: string | null;
   heat: HeatSystemSnapshot;
+  mechanics: MechanicalSimulationSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
+  gearPanelOpen: boolean;
   reducedMotion: boolean;
   debugEnabled: boolean;
   muted: boolean;
@@ -27,6 +32,16 @@ interface ForgeOverlayProps {
   onCycleNearby: () => void;
   onCloseFurnacePanel: () => void;
   onCloseBellowsPanel: () => void;
+  onCloseGearPanel: () => void;
+  onPlaceGear: (slotId: string, gearId: string) => void;
+  onRemoveGear: (slotId: string) => void;
+  onResetGearPuzzle: () => void;
+  onStartMechanicalDrive: () => void;
+  onStopMechanicalDrive: () => void;
+  onEngageGearTransmission: () => void;
+  onDisengageGearTransmission: () => void;
+  onTestGearTransmission: () => void;
+  onRequestGearHint: () => void;
   onPumpBellows: () => void;
   onSetDraftOpening: (nextPct: number) => void;
   onLoadCharcoal: () => void;
@@ -54,8 +69,10 @@ export function ForgeOverlay({
   nearbyDistance,
   interactionMessage,
   heat,
+  mechanics,
   furnacePanelOpen,
   bellowsPanelOpen,
+  gearPanelOpen,
   reducedMotion,
   debugEnabled,
   muted,
@@ -63,6 +80,16 @@ export function ForgeOverlay({
   onCycleNearby,
   onCloseFurnacePanel,
   onCloseBellowsPanel,
+  onCloseGearPanel,
+  onPlaceGear,
+  onRemoveGear,
+  onResetGearPuzzle,
+  onStartMechanicalDrive,
+  onStopMechanicalDrive,
+  onEngageGearTransmission,
+  onDisengageGearTransmission,
+  onTestGearTransmission,
+  onRequestGearHint,
   onPumpBellows,
   onSetDraftOpening,
   onLoadCharcoal,
@@ -88,6 +115,7 @@ export function ForgeOverlay({
   const isSelectedInRange = Boolean(selectedStationId && nearbyStationIds.includes(selectedStationId));
   const isHearthInRange = nearbyStationIds.includes('cinder-hearth');
   const isBellowsInRange = nearbyStationIds.includes('bellows-assembly');
+  const isGearsInRange = nearbyStationIds.includes('coupled-gear-mechanism');
 
   const heatPercent = Math.max(
     0,
@@ -127,6 +155,24 @@ export function ForgeOverlay({
     Math.min(
       100,
       (heat.equilibriumHoldSeconds / Math.max(1, heat.equilibriumHoldDurationSeconds)) * 100,
+    ),
+  );
+  const autoAirHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (heat.automatedAirflowHoldSeconds /
+        Math.max(1, heat.automatedAirflowHoldDurationSeconds)) *
+        100,
+    ),
+  );
+  const autoEquilibriumHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (heat.automatedEquilibriumHoldSeconds /
+        Math.max(1, heat.automatedEquilibriumHoldDurationSeconds)) *
+        100,
     ),
   );
 
@@ -183,7 +229,12 @@ export function ForgeOverlay({
       return `Hearth: ${Math.round(heat.temperatureC)}°C (${heat.operatingStateLabel}) · Hopper: ${heat.furnaceFuel.toFixed(1)}/${heat.furnaceFuelCapacity}${inRange ? ' · Press E for Furnace Controls' : ' · Approach hearth to operate'}`;
     }
     if (stationId === 'bellows-assembly') {
-      return `Airflow: ${Math.round(heat.effectiveAirflowPct)}% (${heat.airflowBandLabel}) · Draft: ${heat.draftOpeningPct}% · Combustion: ${heat.combustionEfficiency.toFixed(2)}×${inRange ? ' · Press E to Operate Bellows (Space to Pump)' : ' · Jump onto Charcoal Storage to operate'}`;
+      return `Airflow: ${Math.round(heat.effectiveAirflowPct)}% (${heat.airflowBandLabel}) · Draft: ${heat.draftOpeningPct}% · Drive: ${heat.bellowsAutomated ? 'Gear-Automated' : 'Manual'}${inRange ? ' · Press E for Bellows Controls' : ' · Jump onto Charcoal Storage to operate'}`;
+    }
+    if (stationId === 'coupled-gear-mechanism') {
+      const ratioText =
+        mechanics.compoundGearRatio > 0 ? `${mechanics.compoundGearRatio.toFixed(2)}:1` : 'Disconnected';
+      return `Gears: ${mechanics.statusLabel} · Out: ${mechanics.outputRpmMagnitude.toFixed(1)} RPM ${formatDirectionLabel(mechanics.outputDirection)} (${ratioText}, ${mechanics.outputTorqueUnits.toFixed(1)} torque u)${inRange ? ' · Press E to Configure Gears' : ' · Approach gear wall to configure'}`;
     }
     return null;
   };
@@ -315,6 +366,35 @@ export function ForgeOverlay({
                 {heat.fuelConsumptionRatePerSec.toFixed(2)} u/s
               </span>
             </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden xl:inline">|</span>
+
+            {/* Mechanical Drive & Bellows Automation Status */}
+            <div
+              className="flex items-center gap-1.5 font-mono-tabular"
+              title="Coupled Gear Mechanism drive status, output RPM, and Bellows Automation mode."
+            >
+              <span className="text-stone-400">Gears</span>
+              <strong
+                className={
+                  mechanics.bellowsAutomation.gearCoupled
+                    ? 'text-amber-300'
+                    : mechanics.operatingStatus === 'jammed' ||
+                        mechanics.operatingStatus === 'overload' ||
+                        mechanics.operatingStatus === 'fault'
+                      ? 'text-red-400'
+                      : 'text-stone-200'
+                }
+              >
+                {mechanics.driveRunning
+                  ? `${mechanics.outputRpmMagnitude.toFixed(0)} RPM ${formatDirectionLabel(mechanics.outputDirection)}`
+                  : 'Off'}
+              </strong>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className={heat.bellowsAutomated ? 'text-amber-200' : 'text-stone-400'}>
+                {heat.bellowsAutomated ? 'Auto Bellows' : 'Manual'}
+              </span>
+            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
@@ -417,6 +497,34 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
+            {!heat.tutorialCompleted && heat.objectiveIndex === 19 && (
+              <>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="font-mono-tabular text-amber-300 font-semibold">
+                  Auto Air {heat.automatedAirflowHoldSeconds.toFixed(1)}/{heat.automatedAirflowHoldDurationSeconds.toFixed(1)}s
+                </span>
+                <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                  <span
+                    className="block h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${autoAirHoldPercent}%` }}
+                  />
+                </span>
+              </>
+            )}
+            {!heat.tutorialCompleted && heat.objectiveIndex === 20 && (
+              <>
+                <span aria-hidden="true" className="text-stone-600">·</span>
+                <span className="font-mono-tabular text-amber-300 font-semibold">
+                  Auto Hearth {heat.automatedEquilibriumHoldSeconds.toFixed(1)}/{heat.automatedEquilibriumHoldDurationSeconds.toFixed(1)}s
+                </span>
+                <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                  <span
+                    className="block h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${autoEquilibriumHoldPercent}%` }}
+                  />
+                </span>
+              </>
+            )}
             <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
           </div>
 
@@ -467,6 +575,27 @@ export function ForgeOverlay({
           onPumpBellows={onPumpBellows}
           onSetDraftOpening={onSetDraftOpening}
           onClose={onCloseBellowsPanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
+      {/* Gear Control Panel (opened by pressing E near Coupled Gear Mechanism) */}
+      {gearPanelOpen && !isPaused && !showLevelIntro && (
+        <GearControlPanel
+          mechanics={mechanics}
+          heat={heat}
+          isInRange={isGearsInRange}
+          reducedMotion={reducedMotion}
+          onPlaceGear={onPlaceGear}
+          onRemoveGear={onRemoveGear}
+          onResetPuzzle={onResetGearPuzzle}
+          onStartDrive={onStartMechanicalDrive}
+          onStopDrive={onStopMechanicalDrive}
+          onEngageTransmission={onEngageGearTransmission}
+          onDisengageTransmission={onDisengageGearTransmission}
+          onTestTransmission={onTestGearTransmission}
+          onRequestHint={onRequestGearHint}
+          onClose={onCloseGearPanel}
           onButtonHover={onButtonHover}
         />
       )}
@@ -535,9 +664,13 @@ export function ForgeOverlay({
                       ? 'Press E to Open Furnace Controls'
                       : nearbyStation.id === 'bellows-assembly'
                         ? bellowsPanelOpen
-                          ? 'Press Space to Pump Bellows'
+                          ? heat.bellowsAutomated
+                            ? 'Gear-Driven Automation Active'
+                            : 'Press Space to Pump Bellows'
                           : 'Press E to Operate Bellows'
-                        : 'Press E to Inspect'}
+                        : nearbyStation.id === 'coupled-gear-mechanism'
+                          ? 'Press E to Configure Gears'
+                          : 'Press E to Inspect'}
                 </span>
                 {nearbyStationIds.length > 1 && (
                   <>
@@ -556,19 +689,19 @@ export function ForgeOverlay({
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth & Bellows Airflow'}
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Bellows & Coupled Gears'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Fire the Cinder Hearth and regulate airflow (60–80%) with the Bellows Assembly'}
+                  : 'Fire the Cinder Hearth, regulate Bellows airflow (60–80%), and restore the Coupled Gear drive'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Collect / Controls · Q Switch Nearby · Space Pump / Activate · Esc Close/Pause · F3 Debug
+            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
           </p>
         </div>
 
@@ -651,7 +784,7 @@ export function ForgeOverlay({
                 {level.introTagline}
               </p>
               <p className="text-xs text-stone-400">
-                Gather charcoal at the storage bunker, ignite the Cinder Hearth, and regulate the overhead Bellows &amp; Draft Vent to stabilize 850–950°C under Optimal 60–80% airflow.
+                Gather charcoal, fire the Cinder Hearth, regulate Bellows &amp; Draft Vent airflow (60–80%), and repair the Coupled Gear Mechanism to automate bellows operation at 850–950°C.
               </p>
             </div>
 

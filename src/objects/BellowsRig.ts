@@ -10,6 +10,7 @@ export interface BellowsVisualState {
   effectiveAirflowPct: number;
   draftOpeningPct: number;
   ductPulse: number;
+  gearAutomated?: boolean;
 }
 
 export class BellowsRig implements GameObject {
@@ -33,6 +34,7 @@ export class BellowsRig implements GameObject {
   private vibrationX = 0;
   private vibrationY = 0;
   private pumpFlare = 0;
+  private gearAutomated = false;
 
   constructor(x = 368, y = 162, width = 174, height = 146) {
     this.x = x;
@@ -61,6 +63,7 @@ export class BellowsRig implements GameObject {
       this.effectiveAirflowPct = clamp(visual.effectiveAirflowPct, 0, 100);
       this.draftOpeningPct = clamp(visual.draftOpeningPct, 0, 100);
       this.ductPulse = clamp(Math.max(visual.ductPulse, this.pumpFlare * 0.75), 0, 1);
+      this.gearAutomated = Boolean(visual.gearAutomated);
 
       const idleBreath = reducedMotion ? 0 : Math.sin(elapsedTime * 1.35) * 0.025;
       this.breathScale = clamp(1 - this.compressionRatio * 0.34 + idleBreath, 0.62, 1.06);
@@ -87,6 +90,7 @@ export class BellowsRig implements GameObject {
     this.effectiveAirflowPct = 40;
     this.draftOpeningPct = 100;
     this.ductPulse = 0.25;
+    this.gearAutomated = false;
     this.vibrationX = 0;
     this.vibrationY = 0;
 
@@ -238,10 +242,17 @@ export class BellowsRig implements GameObject {
     ctx.fillRect(-48, -4, 72, 8);
     ctx.fillStyle = FORGE_PALETTE.timberEdge;
     ctx.fillRect(10, -5, 22, 10);
-    ctx.fillStyle = FORGE_PALETTE.bronzeLight;
+    ctx.fillStyle = this.gearAutomated ? FORGE_PALETTE.glowingAmber : FORGE_PALETTE.bronzeLight;
     ctx.beginPath();
-    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.arc(0, 0, this.gearAutomated ? 6.5 : 5, 0, Math.PI * 2);
     ctx.fill();
+    if (this.gearAutomated) {
+      ctx.strokeStyle = FORGE_PALETTE.copperBright;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
 
     // Vertical linkage rod joining handle end to lower bellows plate

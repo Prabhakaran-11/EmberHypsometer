@@ -1,6 +1,7 @@
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
+import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Renderer } from '../rendering/Renderer';
 import { ParticleDensity } from '../utils/storage';
@@ -13,8 +14,10 @@ export interface SceneUpdateContext {
   reducedMotion: boolean;
   activeLevelId: string;
   canControlPlayer?: boolean;
+  blockGameplayInput?: boolean;
   selectedStationId?: string | null;
   heatSnapshot?: HeatSystemSnapshot;
+  mechanicalSnapshot?: MechanicalSimulationSnapshot;
   debugEnabled?: boolean;
   fps?: number;
   onStationHover?: (stationId: string | null) => void;

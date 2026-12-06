@@ -1,3 +1,12 @@
+import {
+  MechanicalFailureCode,
+  MechanicalSimulation,
+  ReadOnlyMechanicalTelemetry,
+} from '../mechanics/MechanicalSimulation';
+import {
+  DEFAULT_MECHANICAL_CONFIG,
+  MechanicalSystemConfig,
+} from '../mechanics/MechanicalConfiguration';
 import { clamp } from '../utils/math';
 import {
   AirflowBand,
@@ -37,7 +46,15 @@ export type TutorialObjectiveId =
   | 'reach-optimal-airflow'
   | 'adjust-draft-vent'
   | 'maintain-optimal-airflow'
-  | 'maintain-optimal-hearth-equilibrium';
+  | 'maintain-optimal-hearth-equilibrium'
+  | 'approach-gear-mechanism'
+  | 'inspect-mechanical-transmission'
+  | 'install-valid-gear-configuration'
+  | 'establish-transmission-path'
+  | 'achieve-output-speed-torque'
+  | 'engage-automatic-bellows'
+  | 'maintain-automated-airflow'
+  | 'maintain-automated-hearth-equilibrium';
 
 export interface TutorialObjectiveSpec {
   readonly id: TutorialObjectiveId;
@@ -125,6 +142,54 @@ export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'Hold 850–950°C with Optimal airflow for 15 seconds',
     hint: 'Keep hearth between 850–950°C while maintaining 60–80% effective airflow.',
   },
+  {
+    id: 'approach-gear-mechanism',
+    order: 14,
+    title: 'Approach the Coupled Gear Mechanism',
+    hint: 'Walk to the brass Coupled Gear Mechanism on the right forge wall.',
+  },
+  {
+    id: 'inspect-mechanical-transmission',
+    order: 15,
+    title: 'Inspect the Broken Transmission',
+    hint: 'Press E near the Coupled Gear Mechanism to open the Gear Control Panel.',
+  },
+  {
+    id: 'install-valid-gear-configuration',
+    order: 16,
+    title: 'Install a compatible gear configuration',
+    hint: 'Mount a meshing intermediate gear onto the empty countershaft without overlaps or jams.',
+  },
+  {
+    id: 'establish-transmission-path',
+    order: 17,
+    title: 'Establish a connected CW transmission path',
+    hint: 'Bridge Input Shaft (12T) to Output Shaft (36T) with an even number of meshes for CW rotation.',
+  },
+  {
+    id: 'achieve-output-speed-torque',
+    order: 18,
+    title: 'Achieve valid output speed and torque',
+    hint: 'Configure 15–30 RPM CW output and at least 20 simulated torque units (24T idler achieves 20 RPM, 29.2 torque).',
+  },
+  {
+    id: 'engage-automatic-bellows',
+    order: 19,
+    title: 'Engage automatic bellows operation',
+    hint: 'Click Start Drive and Engage Transmission in the Gear Control Panel.',
+  },
+  {
+    id: 'maintain-automated-airflow',
+    order: 20,
+    title: 'Maintain 60–80% airflow automatically for 15 seconds',
+    hint: 'Let gear-driven bellows sustain 60–80% effective airflow continuously for 15.0s.',
+  },
+  {
+    id: 'maintain-automated-hearth-equilibrium',
+    order: 21,
+    title: 'Hold 850–950°C automatically for 20 seconds',
+    hint: 'Keep furnace lit between 850–950°C with gear-driven Optimal airflow for 20.0s.',
+  },
 ];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
@@ -173,6 +238,7 @@ export interface HeatSystemSnapshot {
   pumpCooldownRemaining: number;
   pumpCooldownDuration: number;
   canPumpBellows: boolean;
+  bellowsAutomated: boolean;
   pumpCount: number;
   ductPulse: number;
 
@@ -196,6 +262,11 @@ export interface HeatSystemSnapshot {
   optimalAirflowHoldDurationSeconds: number;
   equilibriumHoldSeconds: number;
   equilibriumHoldDurationSeconds: number;
+  automatedAirflowHoldSeconds: number;
+  automatedAirflowHoldDurationSeconds: number;
+  automatedEquilibriumHoldSeconds: number;
+  automatedEquilibriumHoldDurationSeconds: number;
+  gearPanelInspected: boolean;
   tutorialCompleted: boolean;
   completedObjectiveIds: string[];
   activeWarning: HeatNotification | null;
@@ -206,6 +277,9 @@ export interface HeatStepEvents {
   enteredOverheating: boolean;
   enteredExcessiveAirflow: boolean;
   enteredExpanding: boolean;
+  automatedPulseTriggered: boolean;
+  mechanicalPuzzleSolved: boolean;
+  mechanicalFailureTriggered: MechanicalFailureCode | null;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
   warning: HeatNotification | null;
@@ -214,14 +288,19 @@ export interface HeatStepEvents {
 export class HeatSystem {
   public readonly config: HeatSystemConfig;
   public readonly airflowConfig: AirflowSystemConfig;
+  public readonly mechanicalConfig: MechanicalSystemConfig;
   public readonly resources: ResourceManager;
+  public readonly mechanics: MechanicalSimulation;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
   private targetHoldSeconds = 0;
   private optimalAirflowHoldSeconds = 0;
   private equilibriumHoldSeconds = 0;
+  private automatedAirflowHoldSeconds = 0;
+  private automatedEquilibriumHoldSeconds = 0;
   private bellowsOperated = false;
+  private gearPanelInspected = false;
   private tutorialCompleted = false;
 
   private belowTargetWarned = false;
@@ -238,14 +317,18 @@ export class HeatSystem {
   private poorCombustionLatched = false;
   private optimalAirflowLatched = false;
   private stableEquilibriumLatched = false;
+  private mechanicalFaultLatchedCode: MechanicalFailureCode | null = null;
 
   constructor(
     config: HeatSystemConfig = DEFAULT_HEAT_CONFIG,
     airflowConfig: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG,
+    mechanicalConfig: MechanicalSystemConfig = DEFAULT_MECHANICAL_CONFIG,
   ) {
     this.config = config;
     this.airflowConfig = airflowConfig;
+    this.mechanicalConfig = mechanicalConfig;
     this.resources = new ResourceManager(config, airflowConfig);
+    this.mechanics = new MechanicalSimulation(mechanicalConfig);
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -266,6 +349,8 @@ export class HeatSystem {
       FOOTHILL_TUTORIAL_OBJECTIVES[
         Math.min(this.currentObjectiveIndex, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1)
       ];
+
+    const automationStatus = this.mechanics.bellowsAdapter.evaluate(this.mechanics.transmission);
 
     return {
       temperatureC: temp,
@@ -304,7 +389,8 @@ export class HeatSystem {
       bellowsCompressionRatio: this.resources.airflow.bellows.getCompressionRatio(),
       pumpCooldownRemaining: Math.round(pumpCooldown * 100) / 100,
       pumpCooldownDuration: this.airflowConfig.pumpCooldownSeconds,
-      canPumpBellows: this.resources.airflow.bellows.canPump().allowed,
+      canPumpBellows: this.resources.airflow.bellows.canPump(automationStatus.gearCoupled).allowed,
+      bellowsAutomated: automationStatus.gearCoupled,
       pumpCount: this.resources.airflow.bellows.getPumpCount(),
       ductPulse: this.resources.airflow.getDuctPulse(),
 
@@ -319,10 +405,10 @@ export class HeatSystem {
       totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'Tutorial Complete — Hearth & Airflow Calibrated'
+        ? 'Automation Complete — Hearth & Bellows Calibrated'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? '850–950°C stabilized under Optimal 60–80% airflow. Barometric boiling arrives in later phases.'
+        ? '850–950°C sustained automatically via coupled bronze gears. Barometric boiling arrives in later phases.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
@@ -330,6 +416,12 @@ export class HeatSystem {
       optimalAirflowHoldDurationSeconds: this.airflowConfig.optimalAirflowHoldSeconds,
       equilibriumHoldSeconds: Math.round(this.equilibriumHoldSeconds * 10) / 10,
       equilibriumHoldDurationSeconds: this.airflowConfig.equilibriumHoldSeconds,
+      automatedAirflowHoldSeconds: Math.round(this.automatedAirflowHoldSeconds * 10) / 10,
+      automatedAirflowHoldDurationSeconds: this.mechanicalConfig.automatedAirflowHoldSeconds,
+      automatedEquilibriumHoldSeconds: Math.round(this.automatedEquilibriumHoldSeconds * 10) / 10,
+      automatedEquilibriumHoldDurationSeconds:
+        this.mechanicalConfig.automatedEquilibriumHoldSeconds,
+      gearPanelInspected: this.gearPanelInspected,
       tutorialCompleted: this.tutorialCompleted,
       completedObjectiveIds: Array.from(this.completedObjectiveIds),
       activeWarning: this.activeWarning ? { ...this.activeWarning } : null,
@@ -359,6 +451,10 @@ export class HeatSystem {
 
   public getReadOnlyAirflowTelemetry(): ReadOnlyAirflowTelemetry {
     return this.resources.airflow.getReadOnlyTelemetry();
+  }
+
+  public getReadOnlyMechanicalTelemetry(): ReadOnlyMechanicalTelemetry {
+    return this.mechanics.getReadOnlyTelemetry();
   }
 
   /**
@@ -495,6 +591,11 @@ export class HeatSystem {
     this.bellowsOperated = true;
   }
 
+  public markGearPanelInspected(): TutorialObjectiveSpec | null {
+    this.gearPanelInspected = true;
+    return this.evaluateObjectives([]).objectiveCompleted;
+  }
+
   public pumpBellows(): {
     pumped: boolean;
     effectiveAirflowPct: number;
@@ -503,8 +604,27 @@ export class HeatSystem {
     warning: HeatNotification | null;
     objectiveCompleted: TutorialObjectiveSpec | null;
   } {
+    const automation = this.mechanics.bellowsAdapter.evaluate(this.mechanics.transmission);
+    if (automation.gearCoupled) {
+      const evalNow = this.resources.airflow.getEvaluation();
+      const warning = this.emitWarning(
+        'bellows_gear_automated',
+        'info',
+        'Bellows is driven automatically by the Coupled Gear Mechanism — disengage transmission for manual pumping.',
+        3.4,
+      );
+      return {
+        pumped: false,
+        effectiveAirflowPct: Math.round(evalNow.effectiveAirflowPct * 10) / 10,
+        cooldownRemaining: Math.round(this.resources.airflow.bellows.getCooldownRemaining() * 100) / 100,
+        message: 'Bellows is gear-driven — disengage transmission for manual pumping.',
+        warning,
+        objectiveCompleted: null,
+      };
+    }
+
     this.bellowsOperated = true;
-    const res = this.resources.airflow.pump();
+    const res = this.resources.airflow.pump(false);
     const evalNow = this.resources.airflow.getEvaluation();
 
     if (!res.pumped) {
@@ -577,6 +697,207 @@ export class HeatSystem {
     };
   }
 
+  public placeGear(slotId: string, gearId: string): {
+    ok: boolean;
+    failureCode?: MechanicalFailureCode;
+    reason?: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.placeGear(slotId, gearId);
+    const warning = this.maybeEmitMechanicalWarning();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public removeGear(slotId: string): {
+    ok: boolean;
+    failureCode?: MechanicalFailureCode;
+    reason?: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.removeGear(slotId);
+    const warning = this.maybeEmitMechanicalWarning();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public resetGearPuzzle(): {
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    this.mechanics.resetPuzzle();
+    this.mechanicalFaultLatchedCode = null;
+    const obj = this.evaluateObjectives([]);
+    return {
+      warning: null,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public startMechanicalDrive(): {
+    ok: boolean;
+    failureCode?: MechanicalFailureCode;
+    reason?: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.startDrive();
+    const warning = !res.ok
+      ? this.emitWarning(
+          `mech_${res.failureCode ?? 'fault'}`,
+          res.failureCode === 'gear_jam' ||
+          res.failureCode === 'gear_overlap' ||
+          res.failureCode === 'mechanical_overload'
+            ? 'critical'
+            : 'warning',
+          res.reason ?? 'Unable to start mechanical drive.',
+          4.4,
+        )
+      : this.maybeEmitMechanicalWarning();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public stopMechanicalDrive(): {
+    ok: boolean;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.stopDrive();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public engageGearTransmission(): {
+    ok: boolean;
+    failureCode?: MechanicalFailureCode;
+    reason?: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.engageTransmission();
+    const warning = !res.ok
+      ? this.emitWarning(
+          `mech_${res.failureCode ?? 'engage_blocked'}`,
+          res.failureCode === 'gear_jam' ||
+          res.failureCode === 'gear_overlap' ||
+          res.failureCode === 'mechanical_overload'
+            ? 'critical'
+            : 'warning',
+          res.reason ?? 'Cannot engage transmission.',
+          4.2,
+        )
+      : this.emitWarning(
+          'mech_bellows_engaged',
+          'success',
+          'Bellows coupled to gear output — automatic airflow pulsing active.',
+          3.8,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public disengageGearTransmission(): {
+    ok: boolean;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.disengageTransmission();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public testGearTransmission(): {
+    ok: boolean;
+    failureCode?: MechanicalFailureCode;
+    reason?: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.testTransmission();
+    const warning = !res.ok
+      ? this.emitWarning(
+          `mech_${res.failureCode ?? 'test_fault'}`,
+          res.failureCode === 'gear_jam' ||
+          res.failureCode === 'gear_overlap' ||
+          res.failureCode === 'mechanical_overload'
+            ? 'critical'
+            : 'warning',
+          res.reason ?? 'Transmission diagnostic detected a fault.',
+          4.4,
+        )
+      : this.emitWarning(
+          'mech_test_ok',
+          'success',
+          res.reason ?? 'Transmission test successful.',
+          3.6,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  private maybeEmitMechanicalWarning(): HeatNotification | null {
+    const code = this.mechanics.transmission.getFailureCode();
+    const msg = this.mechanics.transmission.getFailureMessage();
+    if (code === 'none') {
+      this.mechanicalFaultLatchedCode = null;
+      return null;
+    }
+    if (
+      code === 'gear_jam' ||
+      code === 'gear_overlap' ||
+      code === 'mechanical_overload' ||
+      code === 'excessive_speed' ||
+      code === 'insufficient_torque' ||
+      code === 'incorrect_direction'
+    ) {
+      if (this.mechanicalFaultLatchedCode === code) {
+        return null;
+      }
+      this.mechanicalFaultLatchedCode = code;
+      const severity: HeatWarningSeverity =
+        code === 'gear_jam' || code === 'gear_overlap' || code === 'mechanical_overload'
+          ? 'critical'
+          : 'warning';
+      return this.emitWarning(`mech_${code}`, severity, msg ?? 'Mechanical fault detected.', 4.4);
+    }
+    return null;
+  }
+
   public step(dt: number, nearbyStationIds: readonly string[]): HeatStepEvents {
     const safeDt = Math.max(0, dt);
 
@@ -590,8 +911,10 @@ export class HeatSystem {
       this.warningCooldown = Math.max(0, this.warningCooldown - safeDt);
     }
 
+    const mechEvents = this.mechanics.step(safeDt);
+
     const prevAirEval = this.resources.airflow.getEvaluation();
-    const airStep = this.resources.airflow.step(safeDt);
+    const airStep = this.resources.airflow.step(safeDt, mechEvents.automation);
     const airEval = airStep.evaluation;
 
     const furnaceEvents = this.resources.furnace.step(safeDt, {
@@ -784,12 +1107,54 @@ export class HeatSystem {
       }
     }
 
+    // Phase 8 Mechanical Puzzle solved banner & Automated Airflow / Equilibrium Timers
+    if (mechEvents.puzzleJustSolved) {
+      warning =
+        warning ??
+        this.emitWarning(
+          'mech_puzzle_solved',
+          'success',
+          'Broken Transmission restored — coupled gear train verified under continuous drive!',
+          4.6,
+        );
+    }
+
+    if (mechEvents.failureTriggered && !warning) {
+      warning = this.maybeEmitMechanicalWarning();
+    }
+
+    const gearCoupled = mechEvents.automation.gearCoupled;
+    if (this.currentObjectiveIndex === 19 && !this.tutorialCompleted) {
+      if (gearCoupled && inOptimalAirflow) {
+        this.automatedAirflowHoldSeconds = Math.min(
+          this.mechanicalConfig.automatedAirflowHoldSeconds,
+          this.automatedAirflowHoldSeconds + safeDt,
+        );
+      } else {
+        this.automatedAirflowHoldSeconds = 0;
+      }
+    }
+
+    if (this.currentObjectiveIndex === 20 && !this.tutorialCompleted) {
+      if (gearCoupled && inOptimalAirflow && inEquilibriumTemp && isLit) {
+        this.automatedEquilibriumHoldSeconds = Math.min(
+          this.mechanicalConfig.automatedEquilibriumHoldSeconds,
+          this.automatedEquilibriumHoldSeconds + safeDt,
+        );
+      } else {
+        this.automatedEquilibriumHoldSeconds = 0;
+      }
+    }
+
     const objResult = this.evaluateObjectives(nearbyStationIds);
     return {
       fuelDepletedNow: furnaceEvents.fuelDepletedNow,
       enteredOverheating: furnaceEvents.enteredOverheating,
       enteredExcessiveAirflow,
       enteredExpanding: airStep.enteredExpanding,
+      automatedPulseTriggered: airStep.automatedPulseTriggered,
+      mechanicalPuzzleSolved: mechEvents.puzzleJustSolved,
+      mechanicalFailureTriggered: mechEvents.failureTriggered,
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
       warning,
@@ -845,6 +1210,10 @@ export class HeatSystem {
     const temp = this.resources.thermal.getTemperatureC();
     const isLit = this.resources.furnace.isActive();
     const effAir = this.resources.airflow.getEffectiveAirflowPct();
+    const mechEval = this.mechanics.transmission.getEvaluation();
+    const mechFailure = this.mechanics.transmission.getFailureCode();
+    const mechAutomation = this.mechanics.bellowsAdapter.evaluate(this.mechanics.transmission);
+    const hasIntermediateGear = Boolean(mechEval.slots['mid-primary']?.installedGearId);
 
     switch (id) {
       case 'approach-charcoal-storage':
@@ -886,17 +1255,53 @@ export class HeatSystem {
           this.equilibriumHoldSeconds >=
           this.airflowConfig.equilibriumHoldSeconds - 1e-4
         );
+      case 'approach-gear-mechanism':
+        return nearbyStationIds.includes('coupled-gear-mechanism') || this.gearPanelInspected;
+      case 'inspect-mechanical-transmission':
+        return this.gearPanelInspected;
+      case 'install-valid-gear-configuration':
+        return (
+          this.gearPanelInspected &&
+          mechEval.inputHasGear &&
+          mechEval.outputHasGear &&
+          hasIntermediateGear &&
+          !mechEval.hasAnyOverlap &&
+          !mechEval.hasContradictoryConstraint
+        );
+      case 'establish-transmission-path':
+        return (
+          mechEval.isPathConnected &&
+          mechEval.outputDirection === this.mechanicalConfig.requiredOutputDirection
+        );
+      case 'achieve-output-speed-torque':
+        return mechFailure === 'none';
+      case 'engage-automatic-bellows':
+        return mechAutomation.gearCoupled;
+      case 'maintain-automated-airflow':
+        return (
+          this.automatedAirflowHoldSeconds >=
+          this.mechanicalConfig.automatedAirflowHoldSeconds - 1e-4
+        );
+      case 'maintain-automated-hearth-equilibrium':
+        return (
+          this.automatedEquilibriumHoldSeconds >=
+          this.mechanicalConfig.automatedEquilibriumHoldSeconds - 1e-4
+        );
     }
   }
 
   public reset(): void {
     this.resources.reset();
+    this.mechanics.reset();
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
     this.optimalAirflowHoldSeconds = 0;
     this.equilibriumHoldSeconds = 0;
+    this.automatedAirflowHoldSeconds = 0;
+    this.automatedEquilibriumHoldSeconds = 0;
     this.bellowsOperated = false;
+    this.gearPanelInspected = false;
     this.tutorialCompleted = false;
     this.belowTargetWarned = false;
     this.reachedTargetWarned = false;
@@ -910,6 +1315,7 @@ export class HeatSystem {
     this.poorCombustionLatched = false;
     this.optimalAirflowLatched = false;
     this.stableEquilibriumLatched = false;
+    this.mechanicalFaultLatchedCode = null;
   }
 
   public restore(saved: {
@@ -935,8 +1341,32 @@ export class HeatSystem {
       equilibriumHoldSeconds?: number;
       bellowsOperated?: boolean;
     };
+    mechanicalState?: {
+      assignments: Record<string, string | null>;
+      driveRunning: boolean;
+      transmissionEngaged: boolean;
+      puzzleHoldSeconds: number;
+      puzzleSolved: boolean;
+      hintLevel?: number;
+      gearPanelInspected?: boolean;
+      automatedAirflowHoldSeconds?: number;
+      automatedEquilibriumHoldSeconds?: number;
+    };
   }): void {
     this.resources.restore(saved);
+    if (saved.mechanicalState) {
+      this.mechanics.restore({
+        assignments: saved.mechanicalState.assignments,
+        driveRunning: saved.mechanicalState.driveRunning,
+        transmissionEngaged: saved.mechanicalState.transmissionEngaged,
+        holdSeconds: saved.mechanicalState.puzzleHoldSeconds,
+        puzzleSolved: saved.mechanicalState.puzzleSolved,
+        hintLevel: saved.mechanicalState.hintLevel,
+      });
+    } else {
+      this.mechanics.reset();
+    }
+
     this.completedObjectiveIds = new Set(
       saved.completedObjectiveIds.filter((id) =>
         FOOTHILL_TUTORIAL_OBJECTIVES.some((spec) => spec.id === id),
@@ -945,15 +1375,25 @@ export class HeatSystem {
 
     const hasAirflowObjectivesDone =
       this.completedObjectiveIds.has('maintain-optimal-hearth-equilibrium');
-    // Preserve Phase 6 saves that had tutorialCompleted=true on Objective 7 by resuming at Objective 8!
+    const hasMechanicalObjectivesDone =
+      this.completedObjectiveIds.has('maintain-automated-hearth-equilibrium');
+
+    // Preserve Phase 6 saves (resumes at Objective 8) and Phase 7 saves (resumes at Objective 14)
     const wasPhase6CompletedSave =
       saved.tutorialCompleted &&
       !hasAirflowObjectivesDone &&
       saved.airflowState === undefined;
+    const wasPhase7CompletedSave =
+      saved.tutorialCompleted &&
+      !hasMechanicalObjectivesDone &&
+      saved.mechanicalState === undefined;
 
     if (wasPhase6CompletedSave) {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 7;
+    } else if (wasPhase7CompletedSave) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 13;
     } else {
       this.tutorialCompleted = Boolean(saved.tutorialCompleted);
       this.currentObjectiveIndex = this.tutorialCompleted
@@ -986,10 +1426,31 @@ export class HeatSystem {
             this.airflowConfig.equilibriumHoldSeconds,
           )
         : 0;
+    this.automatedAirflowHoldSeconds =
+      saved.mechanicalState?.automatedAirflowHoldSeconds !== undefined &&
+      Number.isFinite(saved.mechanicalState.automatedAirflowHoldSeconds)
+        ? clamp(
+            saved.mechanicalState.automatedAirflowHoldSeconds,
+            0,
+            this.mechanicalConfig.automatedAirflowHoldSeconds,
+          )
+        : 0;
+    this.automatedEquilibriumHoldSeconds =
+      saved.mechanicalState?.automatedEquilibriumHoldSeconds !== undefined &&
+      Number.isFinite(saved.mechanicalState.automatedEquilibriumHoldSeconds)
+        ? clamp(
+            saved.mechanicalState.automatedEquilibriumHoldSeconds,
+            0,
+            this.mechanicalConfig.automatedEquilibriumHoldSeconds,
+          )
+        : 0;
     this.bellowsOperated = Boolean(
       saved.airflowState?.bellowsOperated ||
         (saved.airflowState?.pumpCount ?? 0) > 0 ||
         this.currentObjectiveIndex > 8,
+    );
+    this.gearPanelInspected = Boolean(
+      saved.mechanicalState?.gearPanelInspected || this.currentObjectiveIndex > 14,
     );
 
     this.belowTargetWarned = false;
@@ -1005,5 +1466,6 @@ export class HeatSystem {
     this.poorCombustionLatched = false;
     this.optimalAirflowLatched = false;
     this.stableEquilibriumLatched = false;
+    this.mechanicalFaultLatchedCode = null;
   }
 }

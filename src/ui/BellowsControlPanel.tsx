@@ -86,15 +86,17 @@ export function BellowsControlPanel({
 
   const statusNote = !isInRange
     ? 'Out of range — jump onto Charcoal Storage beneath the Bellows Assembly.'
-    : heat.draftOpeningPct <= 5
-      ? 'Draft vent closed — open draft damper to restore airflow to the hearth.'
-      : heat.airflowBand === 'excessive'
-        ? 'Excessive airflow (>80%) — rapid charcoal waste and overheating risk.'
-        : heat.airflowBand === 'insufficient'
-          ? 'Insufficient airflow (<20%) — open draft or pump bellows for stronger fire.'
-          : heat.airflowBand === 'optimal'
-            ? 'Optimal 60–80% zone — best heat generated per unit of charcoal.'
-            : 'Pump steadily (Space) and tune Draft Vent (0–100%) to hold 60–80% Optimal airflow.';
+    : heat.bellowsAutomated
+      ? 'Gear-Driven Automation Active — bellows pumping is driven automatically by the Coupled Gear Mechanism. Adjust Draft Vent (0–100%) to fine-tune hearth airflow.'
+      : heat.draftOpeningPct <= 5
+        ? 'Draft vent closed — open draft damper to restore airflow to the hearth.'
+        : heat.airflowBand === 'excessive'
+          ? 'Excessive airflow (>80%) — rapid charcoal waste and overheating risk.'
+          : heat.airflowBand === 'insufficient'
+            ? 'Insufficient airflow (<20%) — open draft or pump bellows for stronger fire.'
+            : heat.airflowBand === 'optimal'
+              ? 'Optimal 60–80% zone — best heat generated per unit of charcoal.'
+              : 'Pump steadily (Space) and tune Draft Vent (0–100%) to hold 60–80% Optimal airflow.';
 
   return (
     <aside
@@ -137,6 +139,18 @@ export function BellowsControlPanel({
           Close
         </button>
       </header>
+
+      {heat.bellowsAutomated && (
+        <div
+          role="status"
+          className="bg-[#1C1710] border border-amber-400/75 px-3 py-1.5 text-xs flex items-center justify-between gap-2 text-amber-200"
+        >
+          <span className="font-semibold">Gear-Driven Automation Active</span>
+          <span className="font-mono-tabular text-[11px] text-amber-100">
+            Manual Pump Locked
+          </span>
+        </div>
+      )}
 
       {/* Mechanical Bellows Diagram + Analog Airflow Dial */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -198,6 +212,9 @@ export function BellowsControlPanel({
               <rect x="-32" y="-3" width="46" height="6" fill="#5A4B41" />
               <rect x="6" y="-4" width="14" height="8" fill="#8C6239" />
               <circle cx="0" cy="0" r="4" fill="#D48349" />
+              {heat.bellowsAutomated && (
+                <circle cx="0" cy="0" r="7" fill="none" stroke="#FBBF24" strokeWidth="1.5" strokeDasharray="3 2" />
+              )}
             </g>
             <line
               x1={110}
@@ -386,7 +403,7 @@ export function BellowsControlPanel({
         onMouseEnter={onButtonHover}
         className="relative w-full min-h-[42px] px-4 py-2 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px disabled:bg-[#211B18] disabled:text-stone-400 disabled:border disabled:border-stone-800 disabled:cursor-not-allowed text-stone-950 text-xs sm:text-sm font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
       >
-        {heat.pumpCooldownRemaining > 0 && (
+        {heat.pumpCooldownRemaining > 0 && !heat.bellowsAutomated && (
           <span
             aria-hidden="true"
             className="absolute inset-y-0 left-0 bg-[#D48349]/20"
@@ -394,9 +411,11 @@ export function BellowsControlPanel({
           />
         )}
         <span className="relative">
-          {heat.pumpCooldownRemaining > 0
-            ? `Resetting Bellows (${heat.pumpCooldownRemaining.toFixed(1)}s)`
-            : 'Pump Bellows (Space)'}
+          {heat.bellowsAutomated
+            ? 'Gear-Driven Automation Active'
+            : heat.pumpCooldownRemaining > 0
+              ? `Resetting Bellows (${heat.pumpCooldownRemaining.toFixed(1)}s)`
+              : 'Pump Bellows (Space)'}
         </span>
       </button>
 

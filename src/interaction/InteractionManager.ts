@@ -60,13 +60,13 @@ const STATION_METADATA: Record<
   'barometric-tubes': {
     purpose: 'Displays boiling vapor equilibrium across sealed barometric glass columns.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 7 — vapor equilibrium physics arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 8 — vapor equilibrium physics arrive in later phases.',
     archetype: 'mechanical_valve',
   },
   'pressure-gauge': {
     purpose: 'Indicates manifold steam pressure along the overhead copper conduit.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 7 — live pressure telemetry arrives in later phases.',
+    availabilityNote: 'Unavailable in Phase 8 — live pressure telemetry arrives in later phases.',
     archetype: 'calibration_node',
   },
   'hypsometer-instrument': {
@@ -78,13 +78,13 @@ const STATION_METADATA: Record<
   'blacksmith-workbench': {
     purpose: 'Provides heavy oak tooling surface for anvil work and brass instrument setup.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 7 — tool crafting & adjustments arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 8 — tool crafting & adjustments arrive in later phases.',
     archetype: 'station',
   },
   'coupled-gear-mechanism': {
-    purpose: 'Transfers rotational torque between bronze gears and vertical bellows drive shafts.',
-    availability: 'locked',
-    availabilityNote: 'Locked — gear ratio coupling & torque puzzle unlock in upcoming phases.',
+    purpose: 'Transfers rotational torque between bronze gears and the overhead Bellows Assembly.',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to open the Gear Control Panel and configure the transmission.',
     archetype: 'puzzle_ring',
   },
 };

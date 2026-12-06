@@ -14,6 +14,7 @@ import { GearPlaceholder } from '../objects/GearPlaceholder';
 import { PipeAssembly } from '../objects/PipeAssembly';
 import { SmokePool } from '../objects/SmokeParticle';
 import { Workbench } from '../objects/Workbench';
+import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import { damp } from '../physics/MathPhysics';
 import { CollisionDebugRenderer } from '../rendering/CollisionDebugRenderer';
 import { Renderer } from '../rendering/Renderer';
@@ -58,6 +59,7 @@ export class ForgePreviewScene implements BaseScene {
   private eligibleNearbyCount = 0;
   private selectedStationId: string | null = null;
   private latestHeat: HeatSystemSnapshot | null = null;
+  private latestMechanics: MechanicalSimulationSnapshot | null = null;
   private selectPulse = 0;
   private interactionFeedbackPulse = 0;
 
@@ -174,8 +176,10 @@ export class ForgePreviewScene implements BaseScene {
       particleDensity,
       reducedMotion,
       canControlPlayer = false,
+      blockGameplayInput = false,
       selectedStationId = this.selectedStationId,
       heatSnapshot,
+      mechanicalSnapshot,
       debugEnabled = false,
       fps = 60,
       onStationHover,
@@ -196,6 +200,7 @@ export class ForgePreviewScene implements BaseScene {
     this.reducedMotion = reducedMotion;
     this.selectedStationId = selectedStationId;
     this.latestHeat = heatSnapshot ?? null;
+    this.latestMechanics = mechanicalSnapshot ?? null;
     this.debugEnabled = debugEnabled;
     this.currentFps = fps;
 
@@ -236,6 +241,7 @@ export class ForgePreviewScene implements BaseScene {
         effectiveAirflowPct: heatSnapshot.effectiveAirflowPct,
         draftOpeningPct: heatSnapshot.draftOpeningPct,
         ductPulse: heatSnapshot.ductPulse,
+        gearAutomated: heatSnapshot.bellowsAutomated,
       });
       this.charcoalStorage.setFillRatio(
         heatSnapshot.storageCharcoalCapacity > 0
@@ -249,10 +255,16 @@ export class ForgePreviewScene implements BaseScene {
     this.charcoalStorage.update(dt, elapsed);
     this.pipeAssembly.update(dt, elapsed, reducedMotion);
     this.workbench.update(dt, elapsed, reducedMotion);
-    this.gearPlaceholder.update(dt, elapsed, reducedMotion);
+    this.gearPlaceholder.update(dt, elapsed, reducedMotion, mechanicalSnapshot);
 
     if (canControlPlayer) {
-      const playerEvents = this.playerController.update(dt, input, reducedMotion, selectedStationId);
+      const playerEvents = this.playerController.update(
+        dt,
+        input,
+        reducedMotion,
+        selectedStationId,
+        blockGameplayInput,
+      );
       this.nearbyInteractable = playerEvents.nearbyInteractable;
       this.eligibleNearbyCount = playerEvents.eligibleIds.length;
 
@@ -302,14 +314,16 @@ export class ForgePreviewScene implements BaseScene {
     const pointer = input.getPointer();
     const prevHoverId = this.hoveredStation?.id ?? null;
     this.hoveredStation =
-      canControlPlayer && pointer.insideCanvas ? findStationAtPoint(pointer.x, pointer.y) : null;
+      canControlPlayer && !blockGameplayInput && pointer.insideCanvas
+        ? findStationAtPoint(pointer.x, pointer.y)
+        : null;
     const nextHoverId = this.hoveredStation?.id ?? null;
 
     if (nextHoverId !== prevHoverId) {
       onStationHover?.(nextHoverId);
     }
 
-    if (canControlPlayer && pointer.justPressed) {
+    if (canControlPlayer && !blockGameplayInput && pointer.justPressed) {
       if (this.hoveredStation) {
         this.selectedStationId = this.hoveredStation.id;
         this.selectPulse = 1;
@@ -521,8 +535,10 @@ export class ForgePreviewScene implements BaseScene {
             ? selectedStation.id === 'charcoal-storage'
               ? ` · [E] Collect (${this.latestHeat?.storageCharcoal ?? 0} left)`
               : selectedStation.id === 'bellows-assembly'
-                ? ` · [E] Operate Bellows (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
-                : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+                ? ` · [E] ${this.latestHeat?.bellowsAutomated ? 'Auto Bellows' : 'Operate Bellows'} (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
+                : selectedStation.id === 'coupled-gear-mechanism'
+                  ? ` · [E] Configure Gears (${this.latestMechanics?.statusLabel ?? 'Ready'})`
+                  : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
             : ' · [Space] Test'
         : ' · Remote Inspection';
 
@@ -547,8 +563,10 @@ export class ForgePreviewScene implements BaseScene {
           ? nearbyPlacement.id === 'charcoal-storage'
             ? ` · [E] Collect (${this.latestHeat?.storageCharcoal ?? 0} left)`
             : nearbyPlacement.id === 'bellows-assembly'
-              ? ` · [E] Operate Bellows (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
-              : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+              ? ` · [E] ${this.latestHeat?.bellowsAutomated ? 'Auto Bellows' : 'Operate Bellows'} (${Math.round(this.latestHeat?.effectiveAirflowPct ?? 40)}% · ${this.latestHeat?.airflowBandLabel ?? 'Moderate'})`
+              : nearbyPlacement.id === 'coupled-gear-mechanism'
+                ? ` · [E] Configure Gears (${this.latestMechanics?.statusLabel ?? 'Ready'})`
+                : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
           : ' · [E] Inspect';
         this.renderStationHighlight(
           ctx,

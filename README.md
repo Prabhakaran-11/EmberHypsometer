@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 7 of 20 — Bellows and Airflow Management (Completed & Validated)
-- **Version**: `0.7.0`
+- **Current Milestone**: Phase 8 of 20 — Coupled Gear Mechanism (Completed & Validated)
+- **Version**: `0.8.0`
 
 ## Core Architecture
 
@@ -16,38 +16,40 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows compress/expand & furnace SFX
+├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows & mechanical gear SFX
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
-├── heat/         # Heat & Airflow simulation: HeatConfiguration, AirflowConfiguration, AirflowState, AirPressureSimulation, CombustionModel, DraftController, BellowsController, AirflowSystem, FurnaceState, CharcoalInventory, FuelSystem, ThermalSimulation, FurnaceController, ResourceManager, HeatSystem
+├── heat/         # Heat & Airflow simulation: HeatConfiguration, AirflowConfiguration, CombustionModel, AirflowSystem, ThermalSimulation, ResourceManager, HeatSystem
 ├── input/        # Keyboard (with held-key repeat protection) and DPR-scaled logical pointer input handling
 ├── interaction/  # Reusable InteractionTypes, InteractionManager (proximity, cycling, range gating, future stubs)
 ├── levels/       # Level configuration types, 8 forge workstation bounds, InteractionSystem adapter
-├── objects/      # PlayerEntity, PlayerAnimationController, dynamic Furnace, BellowsRig, CharcoalStorage & pooled particles
+├── mechanics/    # Coupled Gear simulation: MechanicalConfiguration, Gear, GearInventory, GearSlot, GearMesh, GearTrain, MechanicalDrive, TransmissionSystem, GearPuzzleController, BellowsDriveAdapter, MechanicalSimulation
+├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, CharcoalStorage & pooled particles
 ├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
-├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire & airflow effects)
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel
-└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState & airflowState)
+├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire, airflow & gear drive)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel
+└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState & mechanicalState)
 ```
 
-See `docs/ARCHITECTURE.md` for thermal and airflow simulation formulas, combustion curves, charcoal conservation rules, draft vent mechanics, furnace operating states, and extension patterns.
+See `docs/ARCHITECTURE.md` for thermal, airflow, and simplified mechanical transmission formulas, gear ratios, shaft geometry, failure states, and extension patterns.
 
-## Phase 7 Controls
+## Phase 8 Controls
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
 - **Jump**: `W` or `Up Arrow` (jump onto the Charcoal Storage bunker to reach the overhead **Bellows Assembly** or onto Blacksmith Workbench for elevated gauges)
-- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, or inspects non-operational fixtures (mouse / `Prev` / `Next` allow remote inspection only without operating mechanisms)
-- **Pump Bellows / Activate Mechanism**: `Space` — pumps the **Bellows Assembly** manually (`0.6s` mechanical cycle cooldown; repeat-hold ignored) when in range, or tests/reports locked/unavailable status for upcoming phases
+- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Transmission & Bellows Drive (Gear Control Panel)** at **Coupled Gear Mechanism**, or inspects non-operational fixtures
+- **Pump Bellows / Activate Mechanism**: `Space` — pumps the **Bellows Assembly** manually (`0.6s` cycle cooldown) when manual mode is active (blocked with clear notice while gear-driven automation is engaged)
+- **Gear Puzzle Interaction**: Click-to-select gears and click slots (or drag-and-drop gears onto mounting shafts) in `GearControlPanel`; run `Start Input Drive`, `Engage Transmission`, `Test Train`, `Reset Puzzle`, and progressive `Hint (1–4)`
 - **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
-- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Equipment panel first, then pauses simulation)
+- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Gear/Equipment panel first, then pauses simulation)
 - **Toggle Collision Debug Mode**: `F3` (displays player AABB, solid/platform hitboxes, trigger zones, interaction zones, distance, and FPS)
 
-## Phase 7 Features
+## Phase 8 Features
 
-- **Bellows & Airflow Simulation (`src/heat/`)**: Manual pumping (`+12%` airflow impulse, `0.6s` cooldown, `compressing`/`expanding`/`idle` cycle), continuous airflow decay (`3%/s` toward `40%` passive chimney draft), normalized workshop air pressure (`AirPressureSimulation`), adjustable `0–100%` furnace draft vent (`effectiveAirflowPct = generatedAirflowPct × draftOpeningPct / 100`), smooth piecewise combustion & fuel-burn curves (`CombustionModel`), and a `CoupledGearBellowsAutomationTarget` stub reserved for Phase 8+.
-- **Optimal Efficiency vs Excessive Waste**: Peak heat-per-charcoal efficiency occurs in the **Optimal (60–80%)** airflow band (`1.25×` combustion vs `1.15×` fuel burn = `1.087` efficiency index), whereas **Excessive (>80%)** airflow surges fuel burn (`1.65–1.75×`, `0.848` efficiency index) and pushes the hearth above `1000°C` into overheating.
-- **Bellows Control Panel & Extended HUD (`BellowsControlPanel.tsx`, `ForgeOverlay.tsx`)**: Animated SVG mechanical bellows & damper schematic, analog SVG airflow gauge (`0–100%`) with Optimal & Excessive arcs, normalized workshop pressure meter, live combustion efficiency (`×`) & charcoal burn rate (`u/s`), `0–100%` draft slider + `0%/50%/100%` presets, `Pump Bellows` button, extended **13-step Foothill Forge tutorial** (including consecutive `10s` Optimal airflow hold and `15s` `850–950°C` + `60–80%` airflow equilibrium hold), and threshold-hysteresis warnings.
-- **Dynamic Workshop Visuals, Audio & Persistence**: `BellowsRig` animates handle tilt, connecting rod, pleated leather compression/expansion, tuyere airflow pulses, vibration, and rotating damper plate; `Furnace` & `ForgePreviewScene` scale flame size/color, firebox glow, and ember/spark/smoke emission dynamically by effective airflow; `AudioManager` adds bellows compress/expand, draft vent movement, excessive airflow warnings, and airflow-scaled duct rush; `storage.ts` persists validated/clamped `SavedAirflowState` with full backwards compatibility for Phase 2–6 saves.
+- **Coupled Gear Simulation (`src/mechanics/`)**: Simplified gameplay mechanical transmission featuring conserved interchangeable bronze/iron gears (`12T Small` `r=15px`, `24T Medium` `r=30px`, `36T Large` `r=45px`, `48T Heavy` `r=60px` at `PITCH_MODULE_PX = 2.5`), external meshing (`ω_out = -ω_in × Z_in / Z_out`, `ratio = Z_out / Z_in`, `τ_out = τ_in × ratio × η`, `η = 90%` per mesh), coaxial countershaft rigid coupling, energy conservation enforcement (`P_out <= P_in`), and automatic fault detection (`missing_gear`, `disconnected_transmission`, `gear_overlap`, `gear_jam`, `incorrect_direction`, `insufficient_torque`, `excessive_speed`, `mechanical_overload`).
+- **Foothill Forge Puzzle 1 — "The Broken Transmission"**: Built on a `(45, 75, 90) px` shaft spacing triangle bridging a `60 RPM CW` (`12` simulated torque units) hand-crank Input Shaft to the Bellows Output Shaft (`15–30 RPM CW`, `≥20` simulated torque units, `10s` continuous run verification, `4` progressive hints). Primary idler solution (`12T → 24T → 36T`) delivers `+20.0 RPM CW`, `3.00:1` compound ratio, `81%` efficiency, and `29.16` simulated torque units.
+- **Gear-Driven Bellows Automation & Objectives 14–21**: Engaging the valid transmission couples the output shaft through `BellowsDriveAdapter` into `AirflowSystem`/`BellowsController`, driving steady cadence-scaled bellows strokes (`0.333 Hz` at `20 RPM`, settling around `68–77%` Optimal airflow with Draft Vent open) and locking manual pumping while engaged. Extends Foothill Forge to **21 objectives** (`14–21`) culminating in automated `60–80%` airflow (`15s`) and `850–950°C` hearth equilibrium (`20s`).
+- **Live Canvas & Procedural Audio Synchronization**: `GearPlaceholder` renders installed gears at exact tooth counts, radii, and signed angular velocities, overhead bellows drive linkage reciprocation, red jam/overload shake (`reducedMotion` aware), and `BellowsRig` gear-coupling rings; `AudioManager` synthesizes placement/removal clanks, crank engagement, RPM-scaled gear ticks, and jam/overload alerts; `storage.ts` persists validated `SavedMechanicalState` with full backwards compatibility for Phases 2–7 saves.
 
 ## Development & Verification
 

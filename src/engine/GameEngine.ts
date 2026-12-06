@@ -61,6 +61,7 @@ export class GameEngine {
   private interactionMessageTimer = 0;
   private furnacePanelOpen = false;
   private bellowsPanelOpen = false;
+  private gearPanelOpen = false;
   private autoSaveElapsed = 0;
   private hudSyncElapsed = 0;
   private lastHudSyncKey = '';
@@ -124,6 +125,7 @@ export class GameEngine {
 
   private buildSavedHeatState(): SavedHeatState {
     const snap = this.heatSystem.getSnapshot();
+    const mechSnap = this.heatSystem.mechanics.getSnapshot();
     const airflow = this.heatSystem.resources.airflow;
     return {
       playerCharcoal: snap.playerCharcoal,
@@ -150,6 +152,17 @@ export class GameEngine {
           snap.pumpCount > 0 ||
           airflow.draft.hasBeenAdjusted() ||
           snap.objectiveIndex > 8,
+      },
+      mechanicalState: {
+        assignments: this.heatSystem.mechanics.getInstalledAssignments(),
+        driveRunning: mechSnap.driveRunning,
+        transmissionEngaged: mechSnap.transmissionEngaged,
+        puzzleHoldSeconds: mechSnap.puzzleRequirements.holdSeconds,
+        puzzleSolved: mechSnap.puzzleRequirements.puzzleSolved,
+        hintLevel: mechSnap.hintLevel,
+        gearPanelInspected: snap.gearPanelInspected,
+        automatedAirflowHoldSeconds: snap.automatedAirflowHoldSeconds,
+        automatedEquilibriumHoldSeconds: snap.automatedEquilibriumHoldSeconds,
       },
     };
   }
@@ -184,6 +197,7 @@ export class GameEngine {
       ? this.forgePreviewScene.getPlayerSavedState()
       : { ...DEFAULT_FORGE_SPAWN };
     const heat = this.heatSystem.getSnapshot();
+    const mechanics = this.heatSystem.mechanics.getSnapshot();
 
     return {
       gameState: this.stateManager.getState(),
@@ -202,8 +216,10 @@ export class GameEngine {
       interactionMessage: this.interactionMessage,
       playerPosition,
       heat,
+      mechanics,
       furnacePanelOpen: this.furnacePanelOpen,
       bellowsPanelOpen: this.bellowsPanelOpen,
+      gearPanelOpen: this.gearPanelOpen,
       debugEnabled: this.debugEnabled,
       fps: Math.round(this.fps),
       hasSaveData: this.saveData !== null,
@@ -219,6 +235,12 @@ export class GameEngine {
                   completedObjectiveIds: [...this.saveData.heatState.completedObjectiveIds],
                   airflowState: this.saveData.heatState.airflowState
                     ? { ...this.saveData.heatState.airflowState }
+                    : undefined,
+                  mechanicalState: this.saveData.heatState.mechanicalState
+                    ? {
+                        ...this.saveData.heatState.mechanicalState,
+                        assignments: { ...this.saveData.heatState.mechanicalState.assignments },
+                      }
                     : undefined,
                 }
               : undefined,
@@ -250,6 +272,9 @@ export class GameEngine {
     }
     if (stationId !== 'bellows-assembly' && this.bellowsPanelOpen) {
       this.bellowsPanelOpen = false;
+    }
+    if (stationId !== 'coupled-gear-mechanism' && this.gearPanelOpen) {
+      this.gearPanelOpen = false;
     }
     this.forgePreviewScene.setSelectedStationId(stationId);
     if (stationId) {
@@ -320,12 +345,20 @@ export class GameEngine {
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
+    this.gearPanelOpen = false;
     const heatSnap = this.heatSystem.getSnapshot();
+    const mechSnap = this.heatSystem.mechanics.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.audio.setAirflowAudioState(
       heatSnap.effectiveAirflowPct,
       heatSnap.draftOpeningPct,
       heatSnap.airflowBand,
+    );
+    this.audio.setMechanicalAudioState(
+      mechSnap.driveRunning,
+      mechSnap.transmissionEngaged,
+      mechSnap.outputRpmMagnitude,
+      mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
     );
 
     this.stateManager.setState('FORGE_PREVIEW');
@@ -364,16 +397,24 @@ export class GameEngine {
     this.heatSystem.reset();
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
+    this.gearPanelOpen = false;
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
     this.syncNearbyFromScene();
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     const heatSnap = this.heatSystem.getSnapshot();
+    const mechSnap = this.heatSystem.mechanics.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.audio.setAirflowAudioState(
       heatSnap.effectiveAirflowPct,
       heatSnap.draftOpeningPct,
       heatSnap.airflowBand,
+    );
+    this.audio.setMechanicalAudioState(
+      mechSnap.driveRunning,
+      mechSnap.transmissionEngaged,
+      mechSnap.outputRpmMagnitude,
+      mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
     );
 
     const freshSave = createNewSaveData(
@@ -473,6 +514,7 @@ export class GameEngine {
     this.heatSystem.reset();
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
+    this.gearPanelOpen = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.interactionMessage = null;
@@ -484,11 +526,18 @@ export class GameEngine {
     this.syncNearbyFromScene();
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     const heatSnap = this.heatSystem.getSnapshot();
+    const mechSnap = this.heatSystem.mechanics.getSnapshot();
     this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
     this.audio.setAirflowAudioState(
       heatSnap.effectiveAirflowPct,
       heatSnap.draftOpeningPct,
       heatSnap.airflowBand,
+    );
+    this.audio.setMechanicalAudioState(
+      mechSnap.driveRunning,
+      mechSnap.transmissionEngaged,
+      mechSnap.outputRpmMagnitude,
+      mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
     );
     this.persistActivePlayerState();
 
@@ -504,6 +553,7 @@ export class GameEngine {
     this.physics.reset();
     this.furnacePanelOpen = false;
     this.bellowsPanelOpen = false;
+    this.gearPanelOpen = false;
     this.showLevelIntro = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
@@ -517,6 +567,7 @@ export class GameEngine {
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
     this.audio.setSimulationState(false, false);
+    this.audio.setMechanicalAudioState(false, false, 0, false);
     this.notify();
   }
 
@@ -569,6 +620,199 @@ export class GameEngine {
     if (!this.bellowsPanelOpen) return;
     this.bellowsPanelOpen = false;
     this.audio.playPanelClose();
+    this.notify();
+  }
+
+  public closeGearPanel(): void {
+    if (!this.gearPanelOpen) return;
+    this.gearPanelOpen = false;
+    this.audio.playPanelClose();
+    this.notify();
+  }
+
+  private syncMechanicalAudio(): void {
+    const mechSnap = this.heatSystem.mechanics.getSnapshot();
+    this.audio.setMechanicalAudioState(
+      mechSnap.driveRunning,
+      mechSnap.transmissionEngaged,
+      mechSnap.outputRpmMagnitude,
+      mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
+    );
+  }
+
+  private ensureGearStationInRange(actionDescription: string): boolean {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return false;
+    if (!this.forgePreviewScene.isStationInRange('coupled-gear-mechanism')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage(`Out of range — approach the Coupled Gear Mechanism to ${actionDescription}.`);
+      this.notify();
+      return false;
+    }
+    return true;
+  }
+
+  public placeGear(slotId: string, gearId: string): void {
+    if (!this.ensureGearStationInRange('install gears')) return;
+    const res = this.heatSystem.placeGear(slotId, gearId);
+    if (res.ok) {
+      if (res.failureCode === 'gear_jam' || res.failureCode === 'gear_overlap') {
+        this.audio.playGearJam();
+      } else if (res.failureCode === 'mechanical_overload') {
+        this.audio.playMechanicalOverload();
+      } else {
+        this.audio.playGearPlace();
+      }
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    if (res.reason) {
+      this.setTransientMessage(res.reason);
+    }
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public removeGear(slotId: string): void {
+    if (!this.ensureGearStationInRange('remove gears')) return;
+    const res = this.heatSystem.removeGear(slotId);
+    if (res.ok) {
+      this.audio.playGearRemove();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    if (res.reason) {
+      this.setTransientMessage(res.reason);
+    }
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public resetGearPuzzle(): void {
+    if (!this.ensureGearStationInRange('reset the gear puzzle')) return;
+    const res = this.heatSystem.resetGearPuzzle();
+    this.audio.playGearRemove();
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.persistActivePlayerState();
+    this.setTransientMessage('Broken Transmission reset to initial forge state.');
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public startMechanicalDrive(): void {
+    if (!this.ensureGearStationInRange('start the input drive')) return;
+    const res = this.heatSystem.startMechanicalDrive();
+    if (res.ok) {
+      this.audio.playMechanicalCrankStart();
+      this.forgePreviewScene.triggerInspectAnimation();
+      this.persistActivePlayerState();
+      this.setTransientMessage('Hand-crank Input Drive running (60 RPM CW · 12 torque units).');
+    } else {
+      if (res.failureCode === 'gear_jam' || res.failureCode === 'gear_overlap') {
+        this.audio.playGearJam();
+      } else if (res.failureCode === 'mechanical_overload') {
+        this.audio.playMechanicalOverload();
+      } else {
+        this.audio.playMechanismBlocked();
+      }
+      if (res.reason) this.setTransientMessage(res.reason);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public stopMechanicalDrive(): void {
+    if (!this.ensureGearStationInRange('stop the input drive')) return;
+    const res = this.heatSystem.stopMechanicalDrive();
+    this.audio.playGearDisengage();
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.persistActivePlayerState();
+    this.setTransientMessage('Input Drive halted — bellows automation paused.');
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public engageGearTransmission(): void {
+    if (!this.ensureGearStationInRange('engage the bellows transmission')) return;
+    const res = this.heatSystem.engageGearTransmission();
+    if (res.ok) {
+      this.audio.playGearEngage();
+      this.forgePreviewScene.triggerInspectAnimation();
+      this.persistActivePlayerState();
+      this.setTransientMessage('Gear transmission engaged — automatic bellows pumping active.');
+    } else {
+      if (res.failureCode === 'gear_jam' || res.failureCode === 'gear_overlap') {
+        this.audio.playGearJam();
+      } else if (res.failureCode === 'mechanical_overload') {
+        this.audio.playMechanicalOverload();
+      } else {
+        this.audio.playMechanismBlocked();
+      }
+      if (res.reason) this.setTransientMessage(res.reason);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public disengageGearTransmission(): void {
+    if (!this.ensureGearStationInRange('disengage the bellows transmission')) return;
+    const res = this.heatSystem.disengageGearTransmission();
+    this.audio.playGearDisengage();
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.persistActivePlayerState();
+    this.setTransientMessage('Transmission disengaged — manual bellows control restored.');
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public testGearTransmission(): void {
+    if (!this.ensureGearStationInRange('test the gear transmission')) return;
+    const res = this.heatSystem.testGearTransmission();
+    if (res.ok) {
+      this.audio.playMechanicalCrankStart();
+    } else if (res.failureCode === 'gear_jam' || res.failureCode === 'gear_overlap') {
+      this.audio.playGearJam();
+    } else if (res.failureCode === 'mechanical_overload') {
+      this.audio.playMechanicalOverload();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.persistActivePlayerState();
+    if (res.reason) {
+      this.setTransientMessage(res.reason);
+    }
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public requestGearHint(): void {
+    if (!this.ensureGearStationInRange('view transmission hints')) return;
+    const res = this.heatSystem.mechanics.requestHint();
+    this.audio.playUiClick();
+    this.persistActivePlayerState();
+    this.setTransientMessage(`Hint ${res.hintLevel}/${res.maxHints}: ${res.hint}`, 5.5);
     this.notify();
   }
 
@@ -754,6 +998,7 @@ export class GameEngine {
       this.forgePreviewScene.setSelectedStationId(stationId);
       this.furnacePanelOpen = false;
       this.bellowsPanelOpen = false;
+      this.gearPanelOpen = false;
       this.collectCharcoalAtStorage();
       return;
     }
@@ -768,6 +1013,7 @@ export class GameEngine {
       this.selectedStationId = stationId;
       this.forgePreviewScene.setSelectedStationId(stationId);
       this.bellowsPanelOpen = false;
+      this.gearPanelOpen = false;
       this.furnacePanelOpen = !this.furnacePanelOpen;
       if (this.furnacePanelOpen) {
         this.audio.playPanelOpen();
@@ -788,6 +1034,7 @@ export class GameEngine {
       this.selectedStationId = stationId;
       this.forgePreviewScene.setSelectedStationId(stationId);
       this.furnacePanelOpen = false;
+      this.gearPanelOpen = false;
       this.heatSystem.markBellowsOperated();
       const objRes = this.heatSystem.evaluateObjectives(this.nearbyStationIds);
       if (objRes.objectiveCompleted) {
@@ -810,6 +1057,31 @@ export class GameEngine {
         this.audio.playPanelClose();
       }
       this.notify();
+      return;
+    }
+
+    if (stationId === 'coupled-gear-mechanism') {
+      if (!this.forgePreviewScene.isStationInRange('coupled-gear-mechanism')) {
+        this.audio.playMechanismBlocked();
+        this.setTransientMessage('Out of range — approach the Coupled Gear Mechanism to configure gears.');
+        this.notify();
+        return;
+      }
+      this.selectedStationId = stationId;
+      this.forgePreviewScene.setSelectedStationId(stationId);
+      this.furnacePanelOpen = false;
+      this.bellowsPanelOpen = false;
+      this.gearPanelOpen = !this.gearPanelOpen;
+      if (this.gearPanelOpen) {
+        const completed = this.heatSystem.markGearPanelInspected();
+        if (completed) {
+          this.audio.playObjectiveComplete();
+        }
+        this.audio.playPanelOpen();
+      } else {
+        this.audio.playPanelClose();
+      }
+      this.notify();
     }
   }
 
@@ -819,7 +1091,8 @@ export class GameEngine {
       result.interactable &&
       (result.interactable.id === 'charcoal-storage' ||
         result.interactable.id === 'cinder-hearth' ||
-        result.interactable.id === 'bellows-assembly')
+        result.interactable.id === 'bellows-assembly' ||
+        result.interactable.id === 'coupled-gear-mechanism')
     ) {
       this.handleOperationalStationAction(result.interactable.id, true);
       return;
@@ -862,11 +1135,18 @@ export class GameEngine {
       if (canControlPlayer) {
         const heatEvents = this.heatSystem.step(dt, this.nearbyStationIds);
         const heatSnap = this.heatSystem.getSnapshot();
+        const mechSnap = this.heatSystem.mechanics.getSnapshot();
         this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
         this.audio.setAirflowAudioState(
           heatSnap.effectiveAirflowPct,
           heatSnap.draftOpeningPct,
           heatSnap.airflowBand,
+        );
+        this.audio.setMechanicalAudioState(
+          mechSnap.driveRunning,
+          mechSnap.transmissionEngaged,
+          mechSnap.outputRpmMagnitude,
+          mechSnap.operatingStatus === 'jammed' || mechSnap.operatingStatus === 'overload',
         );
 
         if (heatEvents.fuelDepletedNow) {
@@ -881,25 +1161,44 @@ export class GameEngine {
         if (heatEvents.enteredExpanding) {
           this.audio.playBellowsExpand();
         }
+        if (heatEvents.automatedPulseTriggered) {
+          this.audio.playBellowsCompress();
+          this.forgePreviewScene.triggerBellowsPumpVisual();
+        }
+        if (heatEvents.mechanicalPuzzleSolved) {
+          this.audio.playTransmissionSuccess();
+        }
+        if (
+          heatEvents.mechanicalFailureTriggered === 'gear_jam' ||
+          heatEvents.mechanicalFailureTriggered === 'gear_overlap'
+        ) {
+          this.audio.playGearJam();
+        } else if (heatEvents.mechanicalFailureTriggered === 'mechanical_overload') {
+          this.audio.playMechanicalOverload();
+        }
         if (heatEvents.objectiveCompleted) {
           this.audio.playObjectiveComplete();
           if (heatEvents.tutorialJustCompleted) {
             this.setTransientMessage(
-              'Tutorial Complete! Hearth stabilized (850–950°C) under Optimal 60–80% airflow.',
+              'Calibration Complete! Furnace & Gear-Driven Bellows stabilized at 850–950°C.',
               6.0,
             );
           }
         }
 
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.activeWarning?.code ?? ''}`;
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
           (this.hudSyncElapsed >= 0.1 ||
+            this.gearPanelOpen ||
             heatEvents.fuelDepletedNow ||
             heatEvents.enteredOverheating ||
             heatEvents.enteredExcessiveAirflow ||
             heatEvents.enteredExpanding ||
+            heatEvents.automatedPulseTriggered ||
+            heatEvents.mechanicalPuzzleSolved ||
+            heatEvents.mechanicalFailureTriggered !== null ||
             heatEvents.objectiveCompleted !== null)
         ) {
           this.lastHudSyncKey = syncKey;
@@ -915,6 +1214,7 @@ export class GameEngine {
       }
 
       const currentHeatSnapshot = this.heatSystem.getSnapshot();
+      const currentMechSnapshot = this.heatSystem.mechanics.getSnapshot();
 
       this.sceneManager.update({
         dt,
@@ -924,8 +1224,10 @@ export class GameEngine {
         reducedMotion: this.settings.reducedMotion,
         activeLevelId: this.activeLevelId,
         canControlPlayer,
+        blockGameplayInput: this.gearPanelOpen,
         selectedStationId: this.selectedStationId,
         heatSnapshot: currentHeatSnapshot,
+        mechanicalSnapshot: currentMechSnapshot,
         debugEnabled: this.debugEnabled,
         fps: Math.round(this.fps),
         onStationHover: canControlPlayer
@@ -948,6 +1250,9 @@ export class GameEngine {
               }
               if (stationId !== 'bellows-assembly' && this.bellowsPanelOpen) {
                 this.bellowsPanelOpen = false;
+              }
+              if (stationId !== 'coupled-gear-mechanism' && this.gearPanelOpen) {
+                this.gearPanelOpen = false;
               }
               if (stationId) {
                 if (prevId === null) {
@@ -975,6 +1280,10 @@ export class GameEngine {
                 this.bellowsPanelOpen = false;
                 this.audio.playPanelClose();
               }
+              if (this.gearPanelOpen && !eligibleIds.includes('coupled-gear-mechanism')) {
+                this.gearPanelOpen = false;
+                this.audio.playPanelClose();
+              }
               const objRes = this.heatSystem.evaluateObjectives(eligibleIds);
               if (objRes.objectiveCompleted) {
                 this.audio.playObjectiveComplete();
@@ -987,7 +1296,8 @@ export class GameEngine {
               if (
                 stationId === 'charcoal-storage' ||
                 stationId === 'cinder-hearth' ||
-                stationId === 'bellows-assembly'
+                stationId === 'bellows-assembly' ||
+                stationId === 'coupled-gear-mechanism'
               ) {
                 this.handleOperationalStationAction(stationId, false);
                 return;
@@ -1054,6 +1364,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.gearPanelOpen) {
+          this.closeGearPanel();
         } else if (this.bellowsPanelOpen) {
           this.closeBellowsPanel();
         } else if (this.furnacePanelOpen) {

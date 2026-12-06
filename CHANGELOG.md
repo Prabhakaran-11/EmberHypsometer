@@ -2,6 +2,20 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.8.0] - Phase 08: Coupled Gear Mechanism
+
+### Added
+- **Coupled Mechanical Simulation (`src/mechanics/`)**: Added `MechanicalConfiguration.ts`, `Gear.ts`, `GearInventory.ts`, `GearSlot.ts`, `GearMesh.ts`, `GearTrain.ts`, `MechanicalDrive.ts`, `TransmissionSystem.ts`, `GearPuzzleController.ts`, `BellowsDriveAdapter.ts`, and `MechanicalSimulation.ts`. Implemented conserved gear inventory (`12T Small`, `24T Medium`, `36T Large`, `48T Heavy`, `PITCH_MODULE_PX = 2.5`), simplified gameplay meshing math (`ω_out = -ω_in × Z_in / Z_out`, `ratio = Z_out / Z_in`, `τ_out = τ_in × ratio × 0.90` simulated torque units, `P_out <= P_in`), coaxial intermediate countershaft coupling, and automatic fault classification (`missing_gear`, `disconnected_transmission`, `gear_overlap`, `gear_jam`, `incorrect_direction`, `insufficient_torque`, `excessive_speed`, `mechanical_overload`).
+- **Broken Transmission Puzzle & Interactive Gear Control Panel (`GearControlPanel.tsx`)**: Added Foothill Forge Puzzle 1 (`(45, 75, 90) px` shaft spacing triangle bridging `60 RPM CW / 12 torque units` Input Drive to Output Bellows Shaft requiring `15–30 RPM CW`, `≥20` simulated torque units, and `10s` continuous run). Built `GearControlPanel.tsx` with interactive rotating SVG schematic (toothed gears, clearance/overlap indicators, direction badges, hand-crank, bellows linkage), click-to-select & HTML5 drag-and-drop placement across all 4 mounting slots (`Input`, `Mid Front`, `Mid Rear Coaxial`, `Output`), live telemetry, `Start/Stop Drive`, `Engage/Disengage Transmission`, `Test Train`, `Reset Puzzle`, and 4 progressive hints.
+- **Gear-Driven Bellows Automation & Objectives 14–21 (`HeatSystem`, `AirflowSystem`, `BellowsController`, `BellowsControlPanel`, `ForgeOverlay`)**: Connected engaged transmission output through `BellowsDriveAdapter` to drive automatic speed-dependent bellows pumping (`0.333 Hz` at `20 RPM` settling around `68–77%` Optimal airflow), disabled manual pumping with clear status banners while automated, extended Foothill Forge tutorial to **21 objectives** (`14–21`), and kept `ForgeOverlay` + `HowToPlayModal` synchronized.
+- **Synchronized Canvas, Procedural Audio & Save Persistence**: Updated `GearPlaceholder.ts` (live installed tooth counts/radii/angles, `EMPTY` shaft hub, bellows linkage collar, jam/overload shake), `BellowsRig.ts` (coupling indicator), `AudioManager.ts` (gear place/remove, crank start, engage/disengage, RPM-scaled ticks, jam/overload/success alerts), `PlayerController.ts` (gameplay input lock while gear modal open), `InteractionManager.ts` (`coupled-gear-mechanism` operational), `constants.ts` (`v0.8.0`), and `storage.ts` (`SavedMechanicalState` validation & zero-duplication checks, backwards-compatible with Phases 2–7 saves).
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified conserved 6-gear zero-duplication inventory, exact primary solution (`12T → 24T → 36T` = `+20.0 RPM CW`, `3.00:1`, `81%`, `29.16` torque units, `10s` solve), all failure detections (`gear_overlap`, `gear_jam`, `incorrect_direction`, `mechanical_overload`, `excessive_speed`, `insufficient_torque`, `disconnected_transmission`), coupled `HeatSystem` automatic bellows operation & manual pump locking across full Objectives `1–21` completion (`927.8°C`, `71.7%` airflow), Phase 6/7/8 backwards-compatible & corrupted save handling, pause gating, and `AudioManager` Phase 8 cues via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, DOM drag-and-drop dispatch, and Web Audio speaker output tests could not be run in this container because no browser binary is installed.
+
 ## [0.7.0] - Phase 07: Bellows and Airflow Management
 
 ### Added

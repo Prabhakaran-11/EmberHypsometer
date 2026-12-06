@@ -3,6 +3,7 @@ import { GameEngine } from '../engine/GameEngine';
 import { EngineSnapshot } from '../engine/types';
 import { HeatSystem } from '../heat/HeatSystem';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
+import { MechanicalSimulation } from '../mechanics/MechanicalSimulation';
 import { DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
 import { createDefaultSettings, inspectSaveData } from '../utils/storage';
@@ -29,8 +30,10 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   interactionMessage: null,
   playerPosition: { ...DEFAULT_FORGE_SPAWN },
   heat: new HeatSystem().getSnapshot(),
+  mechanics: new MechanicalSimulation().getSnapshot(),
   furnacePanelOpen: false,
   bellowsPanelOpen: false,
+  gearPanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -160,8 +163,10 @@ export function GameViewport() {
               nearbyDistance={snapshot.nearbyDistance}
               interactionMessage={snapshot.interactionMessage}
               heat={snapshot.heat}
+              mechanics={snapshot.mechanics}
               furnacePanelOpen={snapshot.furnacePanelOpen}
               bellowsPanelOpen={snapshot.bellowsPanelOpen}
+              gearPanelOpen={snapshot.gearPanelOpen}
               reducedMotion={snapshot.settings.reducedMotion}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
@@ -169,6 +174,16 @@ export function GameViewport() {
               onCycleNearby={() => engine?.cycleNearbyStation()}
               onCloseFurnacePanel={() => engine?.closeFurnacePanel()}
               onCloseBellowsPanel={() => engine?.closeBellowsPanel()}
+              onCloseGearPanel={() => engine?.closeGearPanel()}
+              onPlaceGear={(slotId, gearId) => engine?.placeGear(slotId, gearId)}
+              onRemoveGear={(slotId) => engine?.removeGear(slotId)}
+              onResetGearPuzzle={() => engine?.resetGearPuzzle()}
+              onStartMechanicalDrive={() => engine?.startMechanicalDrive()}
+              onStopMechanicalDrive={() => engine?.stopMechanicalDrive()}
+              onEngageGearTransmission={() => engine?.engageGearTransmission()}
+              onDisengageGearTransmission={() => engine?.disengageGearTransmission()}
+              onTestGearTransmission={() => engine?.testGearTransmission()}
+              onRequestGearHint={() => engine?.requestGearHint()}
               onPumpBellows={() => engine?.pumpBellows()}
               onSetDraftOpening={(nextPct) => engine?.setDraftOpening(nextPct)}
               onLoadCharcoal={() => engine?.loadCharcoalIntoFurnace()}

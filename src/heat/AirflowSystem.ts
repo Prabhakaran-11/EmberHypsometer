@@ -5,7 +5,11 @@ import {
   DEFAULT_AIRFLOW_CONFIG,
   getAirflowBandLabel,
 } from './AirflowConfiguration';
-import { BellowsCyclePhase, ReadOnlyAirflowTelemetry } from './AirflowState';
+import {
+  BellowsCyclePhase,
+  CoupledGearBellowsAutomationTarget,
+  ReadOnlyAirflowTelemetry,
+} from './AirflowState';
 import { AirPressureSimulation } from './AirPressureSimulation';
 import { BellowsController, PumpAttemptResult } from './BellowsController';
 import { CombustionEvaluation, CombustionModel } from './CombustionModel';
@@ -14,6 +18,7 @@ import { DraftController } from './DraftController';
 export interface AirflowStepEvents {
   readonly enteredExpanding: boolean;
   readonly completedCycle: boolean;
+  readonly automatedPulseTriggered: boolean;
   readonly evaluation: CombustionEvaluation;
 }
 
@@ -26,6 +31,8 @@ export class AirflowSystem {
 
   private generatedAirflowPct: number;
   private ductPulse = 0;
+  private gearAutomatedActive = false;
+  private crankStrokeAccumulator = 0;
 
   constructor(config: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG) {
     this.config = config;
@@ -53,12 +60,16 @@ export class AirflowSystem {
     return this.ductPulse;
   }
 
+  public isGearAutomated(): boolean {
+    return this.gearAutomatedActive;
+  }
+
   public getEvaluation(): CombustionEvaluation {
     return this.combustion.evaluate(this.getEffectiveAirflowPct());
   }
 
-  public pump(): PumpAttemptResult {
-    const res = this.bellows.triggerManualPump(this.generatedAirflowPct);
+  public pump(gearAutomated = this.gearAutomatedActive): PumpAttemptResult {
+    const res = this.bellows.triggerManualPump(this.generatedAirflowPct, gearAutomated);
     if (!res.pumped) {
       return res;
     }
@@ -77,9 +88,49 @@ export class AirflowSystem {
     return this.draft.setDraftOpeningPct(nextPct);
   }
 
-  public step(dt: number): AirflowStepEvents {
+  public step(
+    dt: number,
+    automationTarget?: CoupledGearBellowsAutomationTarget,
+  ): AirflowStepEvents {
     const safeDt = Math.max(0, dt);
     const bellowsEvents = this.bellows.step(safeDt);
+
+    const isCoupled = Boolean(
+      automationTarget?.gearCoupled && automationTarget.targetCadenceHz > 0,
+    );
+    let automatedPulseTriggered = false;
+
+    if (isCoupled && automationTarget) {
+      if (!this.gearAutomatedActive) {
+        // Trigger first mechanical compression stroke shortly after engagement
+        this.crankStrokeAccumulator = 0.85;
+      }
+      this.gearAutomatedActive = true;
+
+      if (safeDt > 0) {
+        this.crankStrokeAccumulator += automationTarget.targetCadenceHz * safeDt;
+        if (this.crankStrokeAccumulator >= 1) {
+          this.crankStrokeAccumulator %= 1;
+          const autoRes = this.bellows.triggerAutomatedPump(
+            this.generatedAirflowPct,
+            automationTarget.automatedAirflowTargetPct,
+          );
+          if (autoRes.pumped) {
+            this.generatedAirflowPct = clamp(
+              this.generatedAirflowPct + autoRes.airflowGainPct,
+              this.config.minAirflowPct,
+              this.config.maxAirflowPct,
+            );
+            this.pressure.injectPumpPulse(0.24);
+            this.ductPulse = 0.85;
+            automatedPulseTriggered = true;
+          }
+        }
+      }
+    } else {
+      this.gearAutomatedActive = false;
+      this.crankStrokeAccumulator = 0;
+    }
 
     if (safeDt > 0) {
       const target = this.config.passiveNaturalDraftPct;
@@ -104,6 +155,7 @@ export class AirflowSystem {
     return {
       enteredExpanding: bellowsEvents.enteredExpanding,
       completedCycle: bellowsEvents.completedCycle,
+      automatedPulseTriggered,
       evaluation,
     };
   }
@@ -135,6 +187,8 @@ export class AirflowSystem {
   public reset(): void {
     this.generatedAirflowPct = this.config.passiveNaturalDraftPct;
     this.ductPulse = 0;
+    this.gearAutomatedActive = false;
+    this.crankStrokeAccumulator = 0;
     this.bellows.reset();
     this.draft.reset();
     this.pressure.reset(this.generatedAirflowPct, this.draft.getDraftOpeningPct());
@@ -157,6 +211,8 @@ export class AirflowSystem {
         )
       : this.config.passiveNaturalDraftPct;
     this.ductPulse = 0;
+    this.gearAutomatedActive = false;
+    this.crankStrokeAccumulator = 0;
     this.draft.restore(params.draftOpeningPct, params.draftAdjusted);
     this.bellows.restore({
       phase: params.bellowsPhase,

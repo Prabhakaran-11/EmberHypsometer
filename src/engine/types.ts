@@ -1,5 +1,6 @@
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { InteractionState } from '../interaction/InteractionTypes';
+import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import { ScaledViewport } from '../rendering/CanvasScaler';
 import { GameSettings, SaveData, SavedPlayerState } from '../utils/storage';
 
@@ -31,8 +32,10 @@ export interface EngineSnapshot {
   interactionMessage: string | null;
   playerPosition: SavedPlayerState;
   heat: HeatSystemSnapshot;
+  mechanics: MechanicalSimulationSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
+  gearPanelOpen: boolean;
   debugEnabled: boolean;
   fps: number;
   hasSaveData: boolean;

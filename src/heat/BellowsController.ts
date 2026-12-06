@@ -9,7 +9,7 @@ export interface PumpAttemptResult {
   readonly pumped: boolean;
   readonly airflowGainPct: number;
   readonly cooldownRemaining: number;
-  readonly reason?: 'cooldown' | 'at_maximum';
+  readonly reason?: 'cooldown' | 'at_maximum' | 'gear_automated';
 }
 
 export interface BellowsStepEvents {
@@ -46,14 +46,31 @@ export class BellowsController {
     return this.pumpCount;
   }
 
-  public canPump(): { allowed: boolean; reason?: 'cooldown' } {
+  public canPump(gearAutomated = false): {
+    allowed: boolean;
+    reason?: 'cooldown' | 'gear_automated';
+  } {
+    if (gearAutomated) {
+      return { allowed: false, reason: 'gear_automated' };
+    }
     if (this.cooldownRemaining > 0.001) {
       return { allowed: false, reason: 'cooldown' };
     }
     return { allowed: true };
   }
 
-  public triggerManualPump(currentAirflowPct: number): PumpAttemptResult {
+  public triggerManualPump(
+    currentAirflowPct: number,
+    gearAutomated = false,
+  ): PumpAttemptResult {
+    if (gearAutomated) {
+      return {
+        pumped: false,
+        airflowGainPct: 0,
+        cooldownRemaining: this.cooldownRemaining,
+        reason: 'gear_automated',
+      };
+    }
     if (this.cooldownRemaining > 0.001) {
       return {
         pumped: false,
@@ -65,6 +82,34 @@ export class BellowsController {
 
     const headroom = Math.max(0, this.config.maxAirflowPct - currentAirflowPct);
     const gain = Math.min(this.config.pumpAirflowDeltaPct, headroom);
+
+    this.cooldownRemaining = this.config.pumpCooldownSeconds;
+    this.phase = 'compressing';
+    this.phaseTimer = this.config.compressionDurationSeconds;
+    this.pumpCount += 1;
+
+    return {
+      pumped: true,
+      airflowGainPct: gain,
+      cooldownRemaining: this.cooldownRemaining,
+    };
+  }
+
+  /**
+   * Executes one crank-driven bellows compression stroke when coupled to the
+   * Phase 8 gear transmission. Reuses the same bellows cycle and airflow caps.
+   */
+  public triggerAutomatedPump(
+    currentAirflowPct: number,
+    targetAirflowPct: number,
+  ): PumpAttemptResult {
+    const headroom = Math.max(0, this.config.maxAirflowPct - currentAirflowPct);
+    const deficit = Math.max(0, targetAirflowPct - currentAirflowPct);
+    const desiredBoost = Math.min(
+      deficit,
+      Math.max(this.config.pumpAirflowDeltaPct, deficit * 0.78),
+    );
+    const gain = Math.min(headroom, desiredBoost);
 
     this.cooldownRemaining = this.config.pumpCooldownSeconds;
     this.phase = 'compressing';
@@ -116,11 +161,12 @@ export class BellowsController {
     return { enteredExpanding, completedCycle };
   }
 
-  /**
-   * Reserved extension hook for Phase 8+ coupled gear automation.
-   * Disabled in Phase 7 per scope constraints.
-   */
-  public getGearAutomationTarget(): CoupledGearBellowsAutomationTarget {
+  public getGearAutomationTarget(
+    override?: CoupledGearBellowsAutomationTarget,
+  ): CoupledGearBellowsAutomationTarget {
+    if (override) {
+      return override;
+    }
     return {
       gearCoupled: false,
       targetCadenceHz: 0,

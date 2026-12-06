@@ -20,9 +20,15 @@ export class AudioManager {
   private effectiveAirflowPct = 40;
   private draftOpeningPct = 100;
   private airflowBand: AirflowBand = 'moderate';
+  private mechRunning = false;
+  private mechEngaged = false;
+  private mechOutputRpm = 0;
+  private mechJammed = false;
+  private lastMechTickAtMs = 0;
   private lastHoverAtMs = 0;
   private lastOverheatWarnAtMs = 0;
   private lastExcessiveAirWarnAtMs = 0;
+  private lastMechFaultAtMs = 0;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
@@ -64,6 +70,18 @@ export class AudioManager {
     }
   }
 
+  public setMechanicalAudioState(
+    running: boolean,
+    engaged: boolean,
+    outputRpm: number,
+    jammed: boolean,
+  ): void {
+    this.mechRunning = running;
+    this.mechEngaged = engaged;
+    this.mechOutputRpm = Number.isFinite(outputRpm) ? Math.max(0, Math.abs(outputRpm)) : 0;
+    this.mechJammed = jammed;
+  }
+
   public unlock(): void {
     if (typeof window === 'undefined') return;
     const AudioCtx =
@@ -98,7 +116,7 @@ export class AudioManager {
         if (this.inForgeScene && !this.simulationPaused) {
           this.playMechanicalGearTick();
         }
-      }, 1450);
+      }, 220);
     }
 
     if (this.crackleIntervalId === null) {
@@ -808,6 +826,196 @@ export class AudioManager {
     }
   }
 
+  public playGearPlace(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.07);
+    const peak = clamp(this.settings.sfxVolume * 0.095, 0, 0.2);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  public playGearRemove(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(135, now + 0.065);
+    const peak = clamp(this.settings.sfxVolume * 0.075, 0, 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
+
+  public playMechanicalCrankStart(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const freqs = [150, 210];
+    for (let i = 0; i < freqs.length; i++) {
+      const start = now + i * 0.055;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freqs[i], start);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i] * 1.18, start + 0.07);
+      const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.17);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.08);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.085);
+    }
+  }
+
+  public playGearEngage(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.11);
+    const peak = clamp(this.settings.sfxVolume * 0.1, 0, 0.2);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  public playGearDisengage(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.09);
+    const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  public playTransmissionSuccess(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [392, 493.88, 587.33, 783.99];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.065;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.18);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.21);
+    }
+  }
+
+  public playGearJam(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastMechFaultAtMs < 450) {
+      return;
+    }
+    this.lastMechFaultAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.16);
+    const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.18);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  public playMechanicalOverload(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastMechFaultAtMs < 650) {
+      return;
+    }
+    this.lastMechFaultAtMs = nowMs;
+
+    const now = this.context.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const start = now + i * 0.11;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(240 - i * 40, start);
+      osc.frequency.exponentialRampToValueAtTime(95, start + 0.09);
+      const peak = clamp(this.settings.sfxVolume * 0.08, 0, 0.17);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.1);
+    }
+  }
+
   private maybePlayFireCrackle(): void {
     if (
       !this.context ||
@@ -899,20 +1107,43 @@ export class AudioManager {
   }
 
   private playMechanicalGearTick(): void {
-    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
       return;
     }
+    // Only tick when the drive is actively spinning and not jammed
+    if (!this.mechRunning || this.mechJammed) {
+      return;
+    }
+    const effectiveRpm = Math.max(12, this.mechOutputRpm);
+    const intervalMs = clamp(18000 / effectiveRpm, 240, 1400);
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastMechTickAtMs < intervalMs) {
+      return;
+    }
+    this.lastMechTickAtMs = nowMs;
+
     const now = this.context.currentTime;
     const osc = this.context.createOscillator();
     const gain = this.context.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(92, now + 0.03);
+    const baseFreq = clamp(135 + effectiveRpm * 2.1, 135, 310);
+    osc.type = this.mechEngaged ? 'triangle' : 'square';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.62, now + 0.032);
 
-    const peak = clamp(this.settings.sfxVolume * 0.018, 0, 0.045);
+    const peak = clamp(
+      this.settings.sfxVolume * (this.mechEngaged ? 0.038 : 0.022),
+      0,
+      0.075,
+    );
     gain.gain.setValueAtTime(0.0005, now);
     gain.gain.exponentialRampToValueAtTime(peak, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
 
     osc.connect(gain);
     gain.connect(this.masterGain);

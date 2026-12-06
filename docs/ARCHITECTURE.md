@@ -5,35 +5,41 @@
 Ember Hypsometer separates deterministic Canvas simulation from React UI overlays:
 
 1. **Engine & Player Control (`src/engine/`)**:
-   - `GameEngine` owns all runtime subsystems, binds window/container resize + `beforeunload` + `visibilitychange` + `fullscreenchange` listeners, manages menu/pause/level-intro/furnace-panel/bellows-panel/station/debug state, coordinates save/settings persistence, and exposes imperative navigation methods plus `subscribe()` for React UI synchronization.
-   - `PlayerController` runs delta-time horizontal acceleration/deceleration, gravity, jump impulse, and keyboard action polling (`A`/`D` or arrows, `W`/Up, `E`, `Q`, `Space`), delegating spatial resolution to `CollisionManager`, proximity/interaction logic to `InteractionManager`, and pose blending to `PlayerAnimationController`.
+   - `GameEngine` owns all runtime subsystems, binds window/container resize + `beforeunload` + `visibilitychange` + `fullscreenchange` listeners, manages menu/pause/level-intro/furnace-panel/bellows-panel/gear-panel/station/debug state, coordinates save/settings persistence, and exposes imperative navigation methods plus `subscribe()` for React UI synchronization.
+   - `PlayerController` runs delta-time horizontal acceleration/deceleration, gravity, jump impulse, and keyboard action polling (`A`/`D` or arrows, `W`/Up, `E`, `Q`, `Space`), suppressing gameplay controls when modal panels (such as `GearControlPanel`) are open, and delegating spatial resolution to `CollisionManager`, proximity/interaction logic to `InteractionManager`, and pose blending to `PlayerAnimationController`.
    - `GameLoop` runs `requestAnimationFrame` with `performance.now()` delta-time computation clamped to `MAX_DELTA_TIME` (`0.05s`).
-   - `GameStateManager` governs `MAIN_MENU`, `LEVEL_SELECT`, `HOW_TO_PLAY`, `SETTINGS`, `CONFIRM_NEW_GAME`, `CONFIRM_EXIT`, `EXITED`, `FORGE_PREVIEW`, and `PAUSED`, gating player gameplay controls, airflow decay, and thermal simulation strictly to active unpaused `FORGE_PREVIEW`.
+   - `GameStateManager` governs `MAIN_MENU`, `LEVEL_SELECT`, `HOW_TO_PLAY`, `SETTINGS`, `CONFIRM_NEW_GAME`, `CONFIRM_EXIT`, `EXITED`, `FORGE_PREVIEW`, and `PAUSED`, gating player gameplay controls, airflow decay, thermal simulation, and mechanical crank progression strictly to active unpaused `FORGE_PREVIEW`.
    - `SceneManager` handles scene registration and clean `onEnter()` / `onExit()` lifecycle switching between `menu-preview` and `forge-preview`.
 
 2. **Heat, Charcoal & Airflow Simulation (`src/heat/`)**:
    - `HeatConfiguration.ts` & `AirflowConfiguration.ts`: Centralized balancing constants (`DEFAULT_HEAT_CONFIG`, `DEFAULT_AIRFLOW_CONFIG`), `classifyHeatBand()`, `classifyAirflowBand()`, and piecewise curve interpolation (`interpolateAirflowCurve()`).
-   - `FurnaceState.ts` & `AirflowState.ts`: Define `FurnaceOperatingState`, `BellowsCyclePhase` (`idle`, `compressing`, `expanding`), `ReadOnlyThermalTelemetry`, `ReadOnlyAirflowTelemetry`, `BarometricHeatTransferTarget` stub, and `CoupledGearBellowsAutomationTarget` stub (inactive in Phase 7).
+   - `FurnaceState.ts` & `AirflowState.ts`: Define `FurnaceOperatingState`, `BellowsCyclePhase` (`idle`, `compressing`, `expanding`), `ReadOnlyThermalTelemetry`, `ReadOnlyAirflowTelemetry`, `BarometricHeatTransferTarget` stub, and `CoupledGearBellowsAutomationTarget` interface.
    - `AirPressureSimulation.ts`: Models normalized workshop air pressure (`0..1`) from pumping impulses and duct backpressure.
    - `CombustionModel.ts`: Evaluates smooth airflow-dependent `combustionEfficiency`, `fuelConsumptionMultiplier`, `flueCoolingMultiplier`, and `charcoalEfficiencyIndex`.
-   - `DraftController.ts` & `BellowsController.ts`: Manage adjustable `0–100%` draft vent opening, manual pumping impulse (`+18%`), `0.6s` cycle cooldown, and leather compression ratio.
-   - `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `AirflowSystem.ts`, `ResourceManager.ts`, and `HeatSystem.ts`: Enforce charcoal conservation, step thermal + airflow physics together, manage the **13-step Foothill Forge tutorial**, emit hysteresis-gated warnings, and handle `reset()` / `restore()`.
+   - `DraftController.ts` & `BellowsController.ts`: Manage adjustable `0–100%` draft vent opening, manual pumping impulse (`+12%`, `0.6s` cooldown) blocked while gear-coupled (`'gear_automated'`), automated crank-synchronized pulses via `triggerAutomatedPump()`, and leather compression ratio.
+   - `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `AirflowSystem.ts`, `ResourceManager.ts`, and `HeatSystem.ts`: Enforce charcoal conservation, step thermal + airflow + mechanical simulation together, manage the **21-step Foothill Forge tutorial**, emit hysteresis-gated warnings, and handle `reset()` / `restore()`.
 
-3. **Rendering & Assets Layer (`src/rendering/`, `src/assets/`, `src/objects/`)**:
+3. **Coupled Gear & Transmission Simulation (`src/mechanics/`)**:
+   - `MechanicalConfiguration.ts`: Defines `PITCH_MODULE_PX = 2.5`, 4 interchangeable gear specs (`small` 12T `r=15px`, `medium` 24T `r=30px`, `large` 36T `r=45px`, `heavy` 48T `r=60px`), drive baseline (`60 RPM CW`, `12` simulated torque units, `90%` mesh efficiency), `(45, 75, 90) px` Broken Transmission geometry, initial conserved 6-gear allocation, and 4 progressive hints.
+   - `Gear.ts`, `GearInventory.ts`, `GearSlot.ts`, `GearMesh.ts`: Conserve total gears (`installed + available === 6`) without duplication, model pitch radii `r = teeth × module / 2`, external mesh clearances, and simulated power index `ω × τ`.
+   - `GearTrain.ts`, `MechanicalDrive.ts`, `TransmissionSystem.ts`: Solve connected graph topology (including rigid coaxial coupling between `mid-primary` & `mid-compound`), compute signed angular velocities, compound ratios, torque multiplication, and energy bounds, and detect `missing_gear`, `disconnected_transmission`, `gear_overlap`, `gear_jam`, `incorrect_direction`, `insufficient_torque`, `excessive_speed`, and `mechanical_overload`.
+   - `GearPuzzleController.ts`, `BellowsDriveAdapter.ts`, `MechanicalSimulation.ts`: Manage `"The Broken Transmission"` `10s` run verification and adapt output shaft speed/torque into `CoupledGearBellowsAutomationTarget` cadence & airflow target.
+
+4. **Rendering & Assets Layer (`src/rendering/`, `src/assets/`, `src/objects/`)**:
    - `CanvasScaler` fits a `1280 × 720` logical coordinate space inside any viewport while preserving 16:9 aspect ratio, scaling backing resolution by `devicePixelRatio` (capped at `2`), and translating pointer client coordinates back to logical space.
    - `ProceduralTextures` caches offscreen stone masonry, oak timber grain, and riveted iron plate canvases during initialization via `AssetRegistry`.
-   - `ForgeEnvironmentRenderer`, `BellowsRig`, `Furnace`, `CharcoalStorage`, and `LightingRenderer` render the layered workshop, articulated leather/handle/damper bellows assembly, airflow-reactive chamber flames and coals, pooled atmospheric particles (`EmberPool`, `EnvironmentalParticlePool`, `SmokePool`), contextual nameplates, and optional `CollisionDebugRenderer` wireframe overlay on `F3`.
+   - `ForgeEnvironmentRenderer`, `BellowsRig`, `GearPlaceholder`, `Furnace`, `CharcoalStorage`, and `LightingRenderer` render the layered workshop, articulated leather/handle/damper/gear-coupled bellows assembly, live installed coupled gear train & overhead crank linkage, airflow-reactive chamber flames and coals, pooled atmospheric particles (`EmberPool`, `EnvironmentalParticlePool`, `SmokePool`), contextual nameplates, and optional `CollisionDebugRenderer` wireframe overlay on `F3`.
 
-4. **Collision, Interaction, Input, Audio & Persistence (`src/physics/`, `src/interaction/`, `src/input/`, `src/audio/`, `src/utils/`)**:
+5. **Collision, Interaction, Input, Audio & Persistence (`src/physics/`, `src/interaction/`, `src/input/`, `src/audio/`, `src/utils/`)**:
    - `CollisionManager` (`CollisionSystem` facade) enforces room boundaries (`x: 68..1210`, `floorY: 595`, `minY: 56`), full solid obstacles, one-way elevated platforms, and `ensureSafePosition()` anti-trapping guarantees.
    - `InteractionManager` (`InteractionSystem` adapter) manages all 8 `FORGE_WORKSTATIONS`, priority + distance proximity detection, `Q` multi-target switching, remote inspection (mouse / `Prev` / `Next`) vs range-gated physical activation (`E` / `Space`).
    - `InputManager` ignores key-hold repeats (`event.repeat`) on single-press actions (`E`, `Q`, `Space`, `Escape`, `F3`), suppresses browser `F3` search popups, and clears held keys on `window.blur`.
-   - `AudioManager` synthesizes Web Audio API airflow-scaled hearth/duct ambience, fire crackles, bellows compress/expand rushes, draft damper clicks, charcoal collect/load thuds, ignition/extinguish bursts, overheat/excessive-airflow/fuel-depletion alerts, and UI/foley cues.
-   - `storage.ts` validates versioned `SaveData` (including clamped `heatState`, optional `airflowState` backwards-compatible with Phases 2–6 saves, and optional `playerState`) and `GameSettings` in `localStorage`.
+   - `AudioManager` synthesizes Web Audio API airflow-scaled hearth/duct ambience, fire crackles, bellows compress/expand rushes, draft damper clicks, charcoal collect/load thuds, ignition/extinguish bursts, gear placement/removal/engagement/RPM-tick/jam/overload cues, overheat/excessive-airflow/fuel-depletion alerts, and UI/foley cues.
+   - `storage.ts` validates versioned `SaveData` (including clamped `heatState`, optional `airflowState` & `mechanicalState` with zero-duplication slot checks backwards-compatible with Phases 2–7 saves, and optional `playerState`) and `GameSettings` in `localStorage`.
 
 ---
 
-## 2. Phase 7 Charcoal, Airflow & Draft Balancing Rules
+## 2. Phase 7–8 Charcoal, Airflow & Draft Balancing Rules
 
 | Parameter | Default Value | Rule / Guarantee |
 | :--- | :--- | :--- |
@@ -43,7 +49,7 @@ Ember Hypsometer separates deterministic Canvas simulation from React UI overlay
 | Minimum Ignition Fuel | `2` units | `Ignite Furnace` is disabled below `2` units with an explicit reason string. |
 | Base Fuel Burn Rate | `0.38` units/s (`0.6×` during ignition) | Multiplied by `fuelConsumptionMultiplier` (`0.60×`–`1.85×` by airflow); zero burn when paused/unlit. |
 | Passive Chimney Draft | `40%` (`Moderate` baseline) | Unpumped airflow decays smoothly at `3.0%/s` toward `40%`. |
-| Manual Bellows Pump | `+12%` airflow, `0.6s` cooldown | `0.18s` compression + `0.42s` expansion cycle; repeat-held keys ignored. |
+| Manual Bellows Pump | `+12%` airflow, `0.6s` cooldown | `0.18s` compression + `0.42s` expansion cycle; repeat-held keys ignored; locked while gear-coupled. |
 | Draft Vent Opening | `0–100%` (default `100%`) | `effectiveAirflowPct = generatedAirflowPct × (draftOpeningPct / 100)`. |
 | Conservation Invariant | `storage + carry + hopper + burned == 100` | No transfer path creates or destroys charcoal; restart resets all defaults cleanly. |
 
@@ -73,11 +79,35 @@ When unlit (`!isBurning`) or out of fuel (`fuelRatio <= 0`), `heatGain` is stric
 
 ---
 
-## 4. Range-Gated Equipment & Upcoming Extensions (`src/interaction/`)
+## 4. Phase 8 Simplified Mechanical Transmission & Bellows Automation (`src/mechanics/`)
 
-- **Operational in Phase 7**:
+All gear mechanics use a simplified gameplay simulation (`PITCH_MODULE_PX = 2.5`, simulated torque units rather than engineering N·m, and strict energy conservation `P_out <= P_in`):
+
+```text
+pitchRadiusPx          = (teeth * PITCH_MODULE_PX) / 2
+outputRpm              = -inputRpm * (driverTeeth / drivenTeeth)
+stageRatio             = drivenTeeth / driverTeeth
+compoundRatio          = product(stageRatio_i)
+totalEfficiency        = pow(0.90, meshCount)
+outputTorqueUnits      = inputTorqueUnits * compoundRatio * totalEfficiency
+bellowsCadenceHz       = (outputRpmMagnitude * strokesPerOutputRevolution) / 60
+automatedAirflowCeiling = clamp(64 + outputRpmMagnitude * 0.65, 40, 100)
+```
+
+- **Puzzle 1 Geometry (`(45, 75, 90) px` triangle)**:
+  - `input-shaft`: `(90, 155)` (`12T Small`, `r=15px`)
+  - `mid-primary` & `mid-compound` (`shaft-intermediate` coaxial pair): `(115, 117.583)` (`45 px` from Input, `75 px` from Output)
+  - `output-shaft`: `(180, 155)` (`36T Large`, `r=45px`, `90 px` from Input)
+- **Primary Solution**: Mounting `Medium Gear (24T, r=30px)` on `mid-primary` produces two external meshes (`12T → 24T → 36T`), yielding `+20.0 RPM CW` (inside `15–30 RPM`), `3.00:1` compound ratio, `81%` efficiency, `29.16` simulated torque units (`≥20`), `0.333 Hz` bellows cadence, and `~68–77%` Optimal automated airflow.
+
+---
+
+## 5. Range-Gated Equipment & Upcoming Extensions (`src/interaction/`)
+
+- **Operational in Phase 8**:
   - `charcoal-storage` (`E` / `Space` nearby collects `+5` charcoal).
   - `cinder-hearth` (`E` / `Space` nearby toggles `FurnaceControlPanel`).
-  - `bellows-assembly` (`E` nearby toggles `BellowsControlPanel`; `Space` pumps manually with `0.6s` cooldown; Draft Vent `0–100%` regulates tuyere opening).
-- **Upcoming Phases (8–20)**:
-  - `barometric-tubes`, `pressure-gauge`, `blacksmith-workbench` remain `unavailable`; `hypsometer-instrument` and `coupled-gear-mechanism` remain `locked`. Future phases activate mechanisms via `InteractionManager.registerInteractable()` and connect gear crank cadence through `CoupledGearBellowsAutomationTarget`.
+  - `bellows-assembly` (`E` nearby toggles `BellowsControlPanel`; `Space` pumps manually with `0.6s` cooldown when uncoupled; Draft Vent `0–100%` regulates tuyere opening).
+  - `coupled-gear-mechanism` (`E` nearby toggles `GearControlPanel`; configures interchangeable gears, operates input crank drive, and engages/disengages automated bellows transmission).
+- **Upcoming Phases (9–20)**:
+  - `barometric-tubes`, `pressure-gauge`, `blacksmith-workbench` remain `unavailable`; `hypsometer-instrument` remains `locked`. Future phases activate mechanisms via `InteractionManager.registerInteractable()` and couple thermal output via `BarometricHeatTransferTarget`.

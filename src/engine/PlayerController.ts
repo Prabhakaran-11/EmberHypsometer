@@ -174,8 +174,9 @@ export class PlayerController {
     input: InputManager,
     reducedMotion: boolean,
     selectedStationId: string | null = null,
+    blockGameplayInput = false,
   ): PlayerStepEvents {
-    const blockTextControls = this.isUiTextInputFocused();
+    const blockTextControls = blockGameplayInput || this.isUiTextInputFocused();
     const blockDirectionalControls = blockTextControls || this.isRangeInputFocused();
 
     let moveDir = 0;

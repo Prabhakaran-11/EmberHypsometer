@@ -3,6 +3,11 @@ import { BellowsCyclePhase, isValidBellowsCyclePhase } from '../heat/AirflowStat
 import { FurnaceOperatingState, isValidFurnaceOperatingState } from '../heat/FurnaceState';
 import { DEFAULT_HEAT_CONFIG } from '../heat/HeatConfiguration';
 import {
+  BROKEN_TRANSMISSION_SLOTS,
+  DEFAULT_MECHANICAL_CONFIG,
+  INITIAL_PUZZLE_GEARS,
+} from '../mechanics/MechanicalConfiguration';
+import {
   GAME_VERSION,
   SAVE_SCHEMA_VERSION,
   SETTINGS_SCHEMA_VERSION,
@@ -32,6 +37,18 @@ export interface SavedAirflowState {
   bellowsOperated?: boolean;
 }
 
+export interface SavedMechanicalState {
+  assignments: Record<string, string | null>;
+  driveRunning: boolean;
+  transmissionEngaged: boolean;
+  puzzleHoldSeconds: number;
+  puzzleSolved: boolean;
+  hintLevel?: number;
+  gearPanelInspected?: boolean;
+  automatedAirflowHoldSeconds?: number;
+  automatedEquilibriumHoldSeconds?: number;
+}
+
 export interface SavedHeatState {
   playerCharcoal: number;
   storageCharcoal: number;
@@ -44,6 +61,7 @@ export interface SavedHeatState {
   targetHoldSeconds: number;
   tutorialCompleted: boolean;
   airflowState?: SavedAirflowState;
+  mechanicalState?: SavedMechanicalState;
 }
 
 export interface GameSettings {
@@ -197,6 +215,97 @@ function parseSavedAirflowState(raw: unknown): { valid: boolean; value?: SavedAi
   };
 }
 
+function parseSavedMechanicalState(
+  raw: unknown,
+): { valid: boolean; value?: SavedMechanicalState } {
+  if (raw === undefined) {
+    // Phase 2–7 saves without mechanicalState remain valid
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<SavedMechanicalState>;
+  if (
+    !c.assignments ||
+    typeof c.assignments !== 'object' ||
+    typeof c.driveRunning !== 'boolean' ||
+    typeof c.transmissionEngaged !== 'boolean' ||
+    typeof c.puzzleHoldSeconds !== 'number' ||
+    !Number.isFinite(c.puzzleHoldSeconds) ||
+    typeof c.puzzleSolved !== 'boolean'
+  ) {
+    return { valid: false };
+  }
+
+  const validSlotIds = new Set(BROKEN_TRANSMISSION_SLOTS.map((s) => s.id));
+  const validGearIds = new Set(INITIAL_PUZZLE_GEARS.map((g) => g.id));
+  const usedGearIds = new Set<string>();
+  const cleanAssignments: Record<string, string | null> = {};
+
+  for (const [slotId, gearId] of Object.entries(c.assignments)) {
+    if (!validSlotIds.has(slotId)) {
+      return { valid: false };
+    }
+    if (gearId !== null) {
+      if (
+        typeof gearId !== 'string' ||
+        !validGearIds.has(gearId) ||
+        usedGearIds.has(gearId)
+      ) {
+        return { valid: false };
+      }
+      usedGearIds.add(gearId);
+    }
+    cleanAssignments[slotId] = gearId;
+  }
+
+  for (const slotId of validSlotIds) {
+    if (!(slotId in cleanAssignments)) {
+      cleanAssignments[slotId] = null;
+    }
+  }
+
+  return {
+    valid: true,
+    value: {
+      assignments: cleanAssignments,
+      driveRunning: c.driveRunning,
+      transmissionEngaged: c.transmissionEngaged,
+      puzzleHoldSeconds: clamp(
+        c.puzzleHoldSeconds,
+        0,
+        DEFAULT_MECHANICAL_CONFIG.puzzleHoldDurationSeconds,
+      ),
+      puzzleSolved: c.puzzleSolved,
+      hintLevel:
+        typeof c.hintLevel === 'number' && Number.isFinite(c.hintLevel)
+          ? clamp(Math.floor(c.hintLevel), 0, 4)
+          : 0,
+      gearPanelInspected:
+        typeof c.gearPanelInspected === 'boolean' ? c.gearPanelInspected : false,
+      automatedAirflowHoldSeconds:
+        typeof c.automatedAirflowHoldSeconds === 'number' &&
+        Number.isFinite(c.automatedAirflowHoldSeconds)
+          ? clamp(
+              c.automatedAirflowHoldSeconds,
+              0,
+              DEFAULT_MECHANICAL_CONFIG.automatedAirflowHoldSeconds,
+            )
+          : 0,
+      automatedEquilibriumHoldSeconds:
+        typeof c.automatedEquilibriumHoldSeconds === 'number' &&
+        Number.isFinite(c.automatedEquilibriumHoldSeconds)
+          ? clamp(
+              c.automatedEquilibriumHoldSeconds,
+              0,
+              DEFAULT_MECHANICAL_CONFIG.automatedEquilibriumHoldSeconds,
+            )
+          : 0,
+    },
+  };
+}
+
 function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
@@ -238,6 +347,11 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
+  const mechCheck = parseSavedMechanicalState(candidate.mechanicalState);
+  if (!mechCheck.valid) {
+    return { valid: false };
+  }
+
   const clampedFuel = clamp(
     candidate.furnaceFuel,
     0,
@@ -265,7 +379,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       ),
       isLit: Boolean(candidate.isLit && clampedFuel > 0),
       operatingState: candidate.operatingState,
-      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 12),
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 20),
       completedObjectiveIds: completedIds,
       targetHoldSeconds: clamp(
         candidate.targetHoldSeconds,
@@ -274,6 +388,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       ),
       tutorialCompleted: candidate.tutorialCompleted,
       airflowState: airflowCheck.value,
+      mechanicalState: mechCheck.value,
     },
   };
 }
@@ -419,6 +534,12 @@ export function createNewSaveData(
           ...heatState,
           completedObjectiveIds: [...heatState.completedObjectiveIds],
           airflowState: heatState.airflowState ? { ...heatState.airflowState } : undefined,
+          mechanicalState: heatState.mechanicalState
+            ? {
+                ...heatState.mechanicalState,
+                assignments: { ...heatState.mechanicalState.assignments },
+              }
+            : undefined,
         }
       : undefined,
     updatedAt: new Date().toISOString(),

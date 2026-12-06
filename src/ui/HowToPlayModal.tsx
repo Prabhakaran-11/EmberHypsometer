@@ -5,10 +5,6 @@ interface HowToPlayModalProps {
 
 const PLANNED_SYSTEMS = [
   {
-    title: 'Coupled Mechanical Gears',
-    detail: 'Engage bronze gear trains to transmit torque between bellows linkages, valve regulators, and gauges.',
-  },
-  {
     title: 'Boiling Barometric Tubes',
     detail: 'Observe vapor formation inside sealed glass columns whose boiling threshold shifts with atmospheric pressure.',
   },
@@ -61,10 +57,10 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 7 Cinder Hearth, Bellows &amp; Airflow Management
+            Available Now · Phase 8 Hearth, Bellows &amp; Coupled Gear Automation
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto workshop platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Gather charcoal at Charcoal Storage (<span className="font-mono-tabular text-stone-100">E</span>), fire the Cinder Hearth (<span className="font-mono-tabular text-stone-100">E</span>), then hop onto the storage bunker beneath the Bellows Assembly and press <span className="font-mono-tabular text-stone-100">E</span> to open Bellows Controls. Pump with <span className="font-mono-tabular text-stone-100">Space</span> and tune the <span className="font-mono-tabular text-stone-100">0–100%</span> Draft Vent to hold Optimal <span className="font-mono-tabular text-stone-100">60–80%</span> airflow and <span className="font-mono-tabular text-stone-100">850–950°C</span> hearth equilibrium without overheating.
+            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Gather charcoal (<span className="font-mono-tabular text-stone-100">E</span>), fire the Cinder Hearth (<span className="font-mono-tabular text-stone-100">E</span>), and regulate manual Bellows (<span className="font-mono-tabular text-stone-100">E</span> / <span className="font-mono-tabular text-stone-100">Space</span>) with the <span className="font-mono-tabular text-stone-100">0–100%</span> Draft Vent. Then visit the Coupled Gear Mechanism on the right wall (<span className="font-mono-tabular text-stone-100">E</span>) to mount meshing bronze gears, achieve <span className="font-mono-tabular text-stone-100">15–30 RPM CW</span> output and <span className="font-mono-tabular text-stone-100">≥20</span> simulated torque units, and engage automatic bellows pumping to hold Optimal <span className="font-mono-tabular text-stone-100">60–80%</span> airflow and <span className="font-mono-tabular text-stone-100">850–950°C</span> equilibrium.
           </p>
         </section>
 
@@ -73,7 +69,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 8–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 9–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
