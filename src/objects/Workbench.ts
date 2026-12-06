@@ -1,4 +1,6 @@
 import { FORGE_PALETTE } from '../assets/ForgePalette';
+import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
+import { clamp } from '../utils/math';
 import { GameObject } from './GameObject';
 
 export class Workbench implements GameObject {
@@ -11,6 +13,7 @@ export class Workbench implements GameObject {
 
   private elapsedTime = 0;
   private reducedMotion = false;
+  private hypsometerSnapshot: HypsometerSnapshot | null = null;
 
   constructor(x = 535, y = 432, width = 395, height = 164) {
     this.x = x;
@@ -19,9 +22,15 @@ export class Workbench implements GameObject {
     this.height = height;
   }
 
-  public update(_dt: number, elapsedTime: number, reducedMotion = false): void {
+  public update(
+    _dt: number,
+    elapsedTime: number,
+    reducedMotion = false,
+    hypsometerSnapshot?: HypsometerSnapshot,
+  ): void {
     this.elapsedTime = elapsedTime;
     this.reducedMotion = reducedMotion;
+    this.hypsometerSnapshot = hypsometerSnapshot ?? null;
   }
 
   public render(ctx: CanvasRenderingContext2D): void {
@@ -140,13 +149,21 @@ export class Workbench implements GameObject {
     ctx.fillStyle = '#120F0E';
     ctx.fillRect(centerX - 10, colY, 20, colH);
 
-    // Warm glowing liquid level inside column
-    const meniscusBob = this.reducedMotion ? 0 : Math.sin(this.elapsedTime * 2.4) * 1.5;
-    const fillH = 26 + meniscusBob;
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.45)';
+    // Live mercury/fluid level driven by HypsometerInstrument reading when available
+    const snap = this.hypsometerSnapshot;
+    const meniscusBob = this.reducedMotion ? 0 : Math.sin(this.elapsedTime * 2.4) * 1.2;
+    const tempRatio = snap ? clamp(snap.correctedReadingC / 105, 0.14, 0.94) : 0.5;
+    const fillH = clamp(colH * tempRatio + meniscusBob, 6, colH - 4);
+    ctx.fillStyle = snap?.analysisCompleted
+      ? 'rgba(52, 211, 153, 0.65)'
+      : snap?.calibrationConfirmed
+        ? 'rgba(251, 191, 36, 0.68)'
+        : 'rgba(245, 158, 11, 0.45)';
     ctx.fillRect(centerX - 8, colY + colH - fillH, 16, fillH);
 
-    ctx.strokeStyle = FORGE_PALETTE.copperBright;
+    ctx.strokeStyle = snap?.calibrationConfirmed
+      ? FORGE_PALETTE.glowingAmber
+      : FORGE_PALETTE.copperBright;
     ctx.lineWidth = 2;
     ctx.strokeRect(centerX - 10, colY, 20, colH);
 
@@ -158,6 +175,20 @@ export class Workbench implements GameObject {
       ctx.moveTo(centerX + 3, ty);
       ctx.lineTo(centerX + 9, ty);
       ctx.stroke();
+    }
+
+    // Small calibration status indicator stud on boiler collar
+    if (snap) {
+      ctx.fillStyle = snap.analysisCompleted
+        ? '#34D399'
+        : snap.calibrationConfirmed
+          ? '#FBBF24'
+          : snap.calibrationStatus === 'invalidated'
+            ? '#F87171'
+            : '#D97706';
+      ctx.beginPath();
+      ctx.arc(centerX, benchTopY - 70, 3.5, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Top condenser cap

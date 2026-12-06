@@ -1,5 +1,6 @@
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
+import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import { ScaledViewport } from '../rendering/CanvasScaler';
@@ -35,10 +36,12 @@ export interface EngineSnapshot {
   heat: HeatSystemSnapshot;
   mechanics: MechanicalSimulationSnapshot;
   barometric: BarometricSimulationSnapshot;
+  hypsometer: HypsometerSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;
   barometricPanelOpen: boolean;
+  hypsometerPanelOpen: boolean;
   debugEnabled: boolean;
   fps: number;
   hasSaveData: boolean;

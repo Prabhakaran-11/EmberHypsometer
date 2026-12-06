@@ -1,6 +1,10 @@
 import { AudioManager } from '../audio/AudioManager';
 import { TubeId } from '../barometric/BarometricConfiguration';
 import { HeatSystem } from '../heat/HeatSystem';
+import {
+  HypsometerProbeSource,
+  ReferenceStandardId,
+} from '../hypsometer/HypsometerConfiguration';
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
@@ -64,6 +68,7 @@ export class GameEngine {
   private bellowsPanelOpen = false;
   private gearPanelOpen = false;
   private barometricPanelOpen = false;
+  private hypsometerPanelOpen = false;
   private autoSaveElapsed = 0;
   private hudSyncElapsed = 0;
   private lastHudSyncKey = '';
@@ -187,6 +192,21 @@ export class GameEngine {
           })),
         };
       })(),
+      hypsometerState: (() => {
+        const hypso = this.heatSystem.hypsometer.getSnapshot();
+        return {
+          activeSource: hypso.activeSource,
+          estimatedOffsetC: hypso.estimatedOffsetC,
+          estimatedScaleFactor: hypso.estimatedScaleFactor,
+          refAVerified: hypso.refAVerified,
+          refBVerified: hypso.refBVerified,
+          calibrationConfirmed: hypso.calibrationConfirmed,
+          panelInspected: hypso.panelInspected,
+          analysisCompleted: hypso.analysisCompleted,
+          hintLevel: hypso.hintLevel,
+          recordedMeasurements: hypso.recordedMeasurements.map((m) => ({ ...m })),
+        };
+      })(),
     };
   }
 
@@ -222,6 +242,7 @@ export class GameEngine {
     const heat = this.heatSystem.getSnapshot();
     const mechanics = this.heatSystem.mechanics.getSnapshot();
     const barometric = this.heatSystem.barometric.getSnapshot();
+    const hypsometer = this.heatSystem.hypsometer.getSnapshot();
 
     return {
       gameState: this.stateManager.getState(),
@@ -242,10 +263,12 @@ export class GameEngine {
       heat,
       mechanics,
       barometric,
+      hypsometer,
       furnacePanelOpen: this.furnacePanelOpen,
       bellowsPanelOpen: this.bellowsPanelOpen,
       gearPanelOpen: this.gearPanelOpen,
       barometricPanelOpen: this.barometricPanelOpen,
+      hypsometerPanelOpen: this.hypsometerPanelOpen,
       debugEnabled: this.debugEnabled,
       fps: Math.round(this.fps),
       hasSaveData: this.saveData !== null,
@@ -272,6 +295,15 @@ export class GameEngine {
                     ? {
                         ...this.saveData.heatState.barometricState,
                         tubes: this.saveData.heatState.barometricState.tubes.map((t) => ({ ...t })),
+                      }
+                    : undefined,
+                  hypsometerState: this.saveData.heatState.hypsometerState
+                    ? {
+                        ...this.saveData.heatState.hypsometerState,
+                        recordedMeasurements:
+                          this.saveData.heatState.hypsometerState.recordedMeasurements.map((m) => ({
+                            ...m,
+                          })),
                       }
                     : undefined,
                 }
@@ -310,6 +342,9 @@ export class GameEngine {
     }
     if (stationId !== 'barometric-tubes' && this.barometricPanelOpen) {
       this.barometricPanelOpen = false;
+    }
+    if (stationId !== 'hypsometer-instrument' && this.hypsometerPanelOpen) {
+      this.hypsometerPanelOpen = false;
     }
     this.forgePreviewScene.setSelectedStationId(stationId);
     if (stationId) {
@@ -382,6 +417,7 @@ export class GameEngine {
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
     this.barometricPanelOpen = false;
+    this.hypsometerPanelOpen = false;
     const heatSnap = this.heatSystem.getSnapshot();
     const mechSnap = this.heatSystem.mechanics.getSnapshot();
     const baroSnap = this.heatSystem.barometric.getSnapshot();
@@ -437,6 +473,7 @@ export class GameEngine {
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
     this.barometricPanelOpen = false;
+    this.hypsometerPanelOpen = false;
     this.sceneManager.switchTo('forge-preview');
     this.forgePreviewScene.resetPlayer();
     this.syncNearbyFromScene();
@@ -557,6 +594,7 @@ export class GameEngine {
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
     this.barometricPanelOpen = false;
+    this.hypsometerPanelOpen = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.interactionMessage = null;
@@ -599,6 +637,7 @@ export class GameEngine {
     this.bellowsPanelOpen = false;
     this.gearPanelOpen = false;
     this.barometricPanelOpen = false;
+    this.hypsometerPanelOpen = false;
     this.showLevelIntro = false;
     this.hoveredStationId = null;
     this.selectedStationId = null;
@@ -744,6 +783,177 @@ export class GameEngine {
       this.audio.playObjectiveComplete();
     }
     this.setTransientMessage(res.reason, 3.6);
+    this.notify();
+  }
+
+  public closeHypsometerPanel(): void {
+    if (!this.hypsometerPanelOpen) return;
+    this.hypsometerPanelOpen = false;
+    this.audio.playPanelClose();
+    this.notify();
+  }
+
+  private ensureHypsometerStationInRange(actionDescription: string): boolean {
+    if (this.stateManager.getState() !== 'FORGE_PREVIEW' || this.showLevelIntro) return false;
+    if (!this.forgePreviewScene.isStationInRange('hypsometer-instrument')) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage(
+        `Out of range — approach the Hypsometer Instrument to ${actionDescription}.`,
+      );
+      this.notify();
+      return false;
+    }
+    return true;
+  }
+
+  public selectHypsometerSource(source: HypsometerProbeSource): void {
+    if (!this.ensureHypsometerStationInRange('switch measurement probe source')) return;
+    const changed = this.heatSystem.selectHypsometerSource(source);
+    if (changed) {
+      this.audio.playEquipmentSelect();
+      this.persistActivePlayerState();
+    }
+    this.notify();
+  }
+
+  public adjustHypsometerOffset(offsetC: number): void {
+    if (!this.ensureHypsometerStationInRange('turn the zero-point screw')) return;
+    const res = this.heatSystem.adjustHypsometerOffset(offsetC);
+    if (res.changed) {
+      if (res.invalidated) {
+        this.audio.playCalibrationInvalidWarning();
+        this.setTransientMessage(
+          'Zero-point shift moved a verified reference outside ±0.3°C — re-verify standards.',
+          3.8,
+        );
+      } else {
+        this.audio.playCalibrationScrewClick();
+      }
+      this.persistActivePlayerState();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public adjustHypsometerScale(scaleFactor: number): void {
+    if (!this.ensureHypsometerStationInRange('turn the scale factor screw')) return;
+    const res = this.heatSystem.adjustHypsometerScale(scaleFactor);
+    if (res.changed) {
+      if (res.invalidated) {
+        this.audio.playCalibrationInvalidWarning();
+        this.setTransientMessage(
+          'Scale shift moved a verified reference outside ±0.3°C — re-verify standards.',
+          3.8,
+        );
+      } else {
+        this.audio.playCalibrationScrewClick();
+      }
+      this.persistActivePlayerState();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public verifyHypsometerReference(id: ReferenceStandardId): void {
+    if (!this.ensureHypsometerStationInRange('verify calibration standard')) return;
+    const res = this.heatSystem.verifyHypsometerReference(id);
+    if (res.ok) {
+      this.audio.playCalibrationStandardVerify();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        `${id === 'ref-a' ? 'Reference A (0°C)' : 'Reference B (100°C)'} verified within ±0.3°C.`,
+        3.2,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 3.6);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public confirmHypsometerCalibration(): void {
+    if (!this.ensureHypsometerStationInRange('confirm two-point calibration')) return;
+    const res = this.heatSystem.confirmHypsometerCalibration();
+    if (res.ok) {
+      this.audio.playCalibrationConfirmed();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Two-point calibration confirmed! Connect to boiling Tubes A, B, and C.',
+        4.0,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 3.8);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public recordHypsometerMeasurement(): void {
+    if (!this.ensureHypsometerStationInRange('record a calibrated tube measurement')) return;
+    const res = this.heatSystem.recordHypsometerMeasurement();
+    if (res.ok) {
+      this.audio.playMeasurementRecord();
+      this.persistActivePlayerState();
+      const notice = this.heatSystem.hypsometer.getSnapshot().activeStatusNotice;
+      if (notice) this.setTransientMessage(notice, 3.6);
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 3.8);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public completeHypsometerAnalysis(): void {
+    if (!this.ensureHypsometerStationInRange('finalize scientific analysis')) return;
+    const res = this.heatSystem.completeHypsometerAnalysis();
+    if (res.ok) {
+      this.audio.playHypsometerPuzzleSuccess();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'The Miscalibrated Instrument complete — all 3 boiling temperatures verified!',
+        5.5,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 3.8);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public resetHypsometerCalibration(): void {
+    if (!this.ensureHypsometerStationInRange('reset calibration')) return;
+    const res = this.heatSystem.resetHypsometerCalibration();
+    this.audio.playGearRemove();
+    this.persistActivePlayerState();
+    this.setTransientMessage('Hypsometer calibration & measurements reset to initial error.', 3.4);
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public requestHypsometerHint(): void {
+    if (!this.ensureHypsometerStationInRange('view calibration hints')) return;
+    const res = this.heatSystem.requestHypsometerHint();
+    this.audio.playUiClick();
+    this.persistActivePlayerState();
+    this.setTransientMessage(`Hint ${res.hintLevel}: ${res.hintText}`, 5.5);
     this.notify();
   }
 
@@ -1117,6 +1327,7 @@ export class GameEngine {
       this.bellowsPanelOpen = false;
       this.gearPanelOpen = false;
       this.barometricPanelOpen = false;
+      this.hypsometerPanelOpen = false;
       this.collectCharcoalAtStorage();
       return;
     }
@@ -1133,6 +1344,7 @@ export class GameEngine {
       this.bellowsPanelOpen = false;
       this.gearPanelOpen = false;
       this.barometricPanelOpen = false;
+      this.hypsometerPanelOpen = false;
       this.furnacePanelOpen = !this.furnacePanelOpen;
       if (this.furnacePanelOpen) {
         this.audio.playPanelOpen();
@@ -1155,6 +1367,7 @@ export class GameEngine {
       this.furnacePanelOpen = false;
       this.gearPanelOpen = false;
       this.barometricPanelOpen = false;
+      this.hypsometerPanelOpen = false;
       this.heatSystem.markBellowsOperated();
       const objRes = this.heatSystem.evaluateObjectives(this.nearbyStationIds);
       if (objRes.objectiveCompleted) {
@@ -1192,6 +1405,7 @@ export class GameEngine {
       this.furnacePanelOpen = false;
       this.bellowsPanelOpen = false;
       this.barometricPanelOpen = false;
+      this.hypsometerPanelOpen = false;
       this.gearPanelOpen = !this.gearPanelOpen;
       if (this.gearPanelOpen) {
         const completed = this.heatSystem.markGearPanelInspected();
@@ -1218,9 +1432,39 @@ export class GameEngine {
       this.furnacePanelOpen = false;
       this.bellowsPanelOpen = false;
       this.gearPanelOpen = false;
+      this.hypsometerPanelOpen = false;
       this.barometricPanelOpen = !this.barometricPanelOpen;
       if (this.barometricPanelOpen) {
         const completed = this.heatSystem.markBarometricPanelInspected();
+        if (completed) {
+          this.audio.playObjectiveComplete();
+        }
+        this.audio.playPanelOpen();
+      } else {
+        this.audio.playPanelClose();
+      }
+      this.notify();
+      return;
+    }
+
+    if (stationId === 'hypsometer-instrument') {
+      if (!this.forgePreviewScene.isStationInRange('hypsometer-instrument')) {
+        this.audio.playMechanismBlocked();
+        this.setTransientMessage(
+          'Out of range — step near the Hypsometer Instrument on the workbench.',
+        );
+        this.notify();
+        return;
+      }
+      this.selectedStationId = stationId;
+      this.forgePreviewScene.setSelectedStationId(stationId);
+      this.furnacePanelOpen = false;
+      this.bellowsPanelOpen = false;
+      this.gearPanelOpen = false;
+      this.barometricPanelOpen = false;
+      this.hypsometerPanelOpen = !this.hypsometerPanelOpen;
+      if (this.hypsometerPanelOpen) {
+        const completed = this.heatSystem.markHypsometerPanelInspected();
         if (completed) {
           this.audio.playObjectiveComplete();
         }
@@ -1240,7 +1484,8 @@ export class GameEngine {
         result.interactable.id === 'cinder-hearth' ||
         result.interactable.id === 'bellows-assembly' ||
         result.interactable.id === 'coupled-gear-mechanism' ||
-        result.interactable.id === 'barometric-tubes')
+        result.interactable.id === 'barometric-tubes' ||
+        result.interactable.id === 'hypsometer-instrument')
     ) {
       this.handleOperationalStationAction(result.interactable.id, true);
       return;
@@ -1285,6 +1530,7 @@ export class GameEngine {
         const heatSnap = this.heatSystem.getSnapshot();
         const mechSnap = this.heatSystem.mechanics.getSnapshot();
         const baroSnap = this.heatSystem.barometric.getSnapshot();
+        const hypsoSnap = this.heatSystem.hypsometer.getSnapshot();
         this.audio.setFurnaceAudioState(heatSnap.operatingState, heatSnap.normalizedHeat);
         this.audio.setAirflowAudioState(
           heatSnap.effectiveAirflowPct,
@@ -1331,11 +1577,14 @@ export class GameEngine {
         } else if (heatEvents.barometricAllBoilingNow) {
           this.audio.playSteamHiss();
         }
+        if (heatEvents.hypsometerPuzzleCompleted) {
+          this.audio.playHypsometerPuzzleSuccess();
+        }
         if (heatEvents.objectiveCompleted) {
           this.audio.playObjectiveComplete();
           if (heatEvents.tutorialJustCompleted) {
             this.setTransientMessage(
-              'Boiling Point Experiment Complete! All 3 Barometric Tubes verified and recorded.',
+              'Hypsometer Calibration & Analysis Complete! All 3 boiling temperatures verified.',
               6.0,
             );
           }
@@ -1344,13 +1593,14 @@ export class GameEngine {
         const tubeSync = baroSnap.tubes
           .map((t) => `${Math.round(t.temperatureC)}:${Math.round(t.waterMl)}:${t.valvePct}`)
           .join(',');
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${tubeSync}|${heatSnap.activeWarning?.code ?? ''}`;
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${tubeSync}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
           (this.hudSyncElapsed >= 0.1 ||
             this.gearPanelOpen ||
             this.barometricPanelOpen ||
+            this.hypsometerPanelOpen ||
             heatEvents.fuelDepletedNow ||
             heatEvents.enteredOverheating ||
             heatEvents.enteredExcessiveAirflow ||
@@ -1362,6 +1612,8 @@ export class GameEngine {
             heatEvents.barometricLowWaterTriggered ||
             heatEvents.barometricEmptyTriggered ||
             heatEvents.barometricExperimentCompleted ||
+            heatEvents.hypsometerStabilityReached ||
+            heatEvents.hypsometerPuzzleCompleted ||
             heatEvents.objectiveCompleted !== null)
         ) {
           this.lastHudSyncKey = syncKey;
@@ -1379,6 +1631,7 @@ export class GameEngine {
       const currentHeatSnapshot = this.heatSystem.getSnapshot();
       const currentMechSnapshot = this.heatSystem.mechanics.getSnapshot();
       const currentBarometricSnapshot = this.heatSystem.barometric.getSnapshot();
+      const currentHypsometerSnapshot = this.heatSystem.hypsometer.getSnapshot();
 
       this.sceneManager.update({
         dt,
@@ -1388,11 +1641,13 @@ export class GameEngine {
         reducedMotion: this.settings.reducedMotion,
         activeLevelId: this.activeLevelId,
         canControlPlayer,
-        blockGameplayInput: this.gearPanelOpen || this.barometricPanelOpen,
+        blockGameplayInput:
+          this.gearPanelOpen || this.barometricPanelOpen || this.hypsometerPanelOpen,
         selectedStationId: this.selectedStationId,
         heatSnapshot: currentHeatSnapshot,
         mechanicalSnapshot: currentMechSnapshot,
         barometricSnapshot: currentBarometricSnapshot,
+        hypsometerSnapshot: currentHypsometerSnapshot,
         debugEnabled: this.debugEnabled,
         fps: Math.round(this.fps),
         onStationHover: canControlPlayer
@@ -1421,6 +1676,9 @@ export class GameEngine {
               }
               if (stationId !== 'barometric-tubes' && this.barometricPanelOpen) {
                 this.barometricPanelOpen = false;
+              }
+              if (stationId !== 'hypsometer-instrument' && this.hypsometerPanelOpen) {
+                this.hypsometerPanelOpen = false;
               }
               if (stationId) {
                 if (prevId === null) {
@@ -1456,6 +1714,10 @@ export class GameEngine {
                 this.barometricPanelOpen = false;
                 this.audio.playPanelClose();
               }
+              if (this.hypsometerPanelOpen && !eligibleIds.includes('hypsometer-instrument')) {
+                this.hypsometerPanelOpen = false;
+                this.audio.playPanelClose();
+              }
               const objRes = this.heatSystem.evaluateObjectives(eligibleIds);
               if (objRes.objectiveCompleted) {
                 this.audio.playObjectiveComplete();
@@ -1470,7 +1732,8 @@ export class GameEngine {
                 stationId === 'cinder-hearth' ||
                 stationId === 'bellows-assembly' ||
                 stationId === 'coupled-gear-mechanism' ||
-                stationId === 'barometric-tubes'
+                stationId === 'barometric-tubes' ||
+                stationId === 'hypsometer-instrument'
               ) {
                 this.handleOperationalStationAction(stationId, false);
                 return;
@@ -1537,6 +1800,8 @@ export class GameEngine {
       } else if (state === 'FORGE_PREVIEW') {
         if (this.showLevelIntro) {
           this.dismissLevelIntro();
+        } else if (this.hypsometerPanelOpen) {
+          this.closeHypsometerPanel();
         } else if (this.barometricPanelOpen) {
           this.closeBarometricPanel();
         } else if (this.gearPanelOpen) {

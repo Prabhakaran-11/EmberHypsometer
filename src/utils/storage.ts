@@ -9,6 +9,13 @@ import {
   TubeId,
 } from '../barometric/BarometricConfiguration';
 import {
+  DEFAULT_HYPSOMETER_CONFIG,
+  HYPSOMETER_PUZZLE_HINTS,
+  HypsometerProbeSource,
+  isValidHypsometerProbeSource,
+} from '../hypsometer/HypsometerConfiguration';
+import { RecordedHypsometerMeasurement } from '../hypsometer/HypsometerState';
+import {
   BROKEN_TRANSMISSION_SLOTS,
   DEFAULT_MECHANICAL_CONFIG,
   INITIAL_PUZZLE_GEARS,
@@ -76,6 +83,19 @@ export interface SavedBarometricState {
   tubes: SavedBarometricTubeState[];
 }
 
+export interface SavedHypsometerState {
+  activeSource: HypsometerProbeSource;
+  estimatedOffsetC: number;
+  estimatedScaleFactor: number;
+  refAVerified: boolean;
+  refBVerified: boolean;
+  calibrationConfirmed: boolean;
+  panelInspected: boolean;
+  analysisCompleted: boolean;
+  hintLevel: number;
+  recordedMeasurements: RecordedHypsometerMeasurement[];
+}
+
 export interface SavedHeatState {
   playerCharcoal: number;
   storageCharcoal: number;
@@ -90,6 +110,7 @@ export interface SavedHeatState {
   airflowState?: SavedAirflowState;
   mechanicalState?: SavedMechanicalState;
   barometricState?: SavedBarometricState;
+  hypsometerState?: SavedHypsometerState;
 }
 
 export interface GameSettings {
@@ -456,6 +477,117 @@ function parseSavedBarometricState(
   };
 }
 
+function parseSavedHypsometerState(
+  raw: unknown,
+): { valid: boolean; value?: SavedHypsometerState } {
+  if (raw === undefined) {
+    // Phase 2-9 saves without hypsometerState remain valid
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<SavedHypsometerState>;
+  if (
+    !isValidHypsometerProbeSource(c.activeSource) ||
+    typeof c.estimatedOffsetC !== 'number' ||
+    !Number.isFinite(c.estimatedOffsetC) ||
+    typeof c.estimatedScaleFactor !== 'number' ||
+    !Number.isFinite(c.estimatedScaleFactor) ||
+    typeof c.refAVerified !== 'boolean' ||
+    typeof c.refBVerified !== 'boolean' ||
+    typeof c.calibrationConfirmed !== 'boolean' ||
+    typeof c.panelInspected !== 'boolean' ||
+    typeof c.analysisCompleted !== 'boolean' ||
+    !Array.isArray(c.recordedMeasurements)
+  ) {
+    return { valid: false };
+  }
+
+  const seenTubes = new Set<TubeId>();
+  const cleanMeasurements: RecordedHypsometerMeasurement[] = [];
+  for (const item of c.recordedMeasurements) {
+    if (!item || typeof item !== 'object') {
+      return { valid: false };
+    }
+    const m = item as Partial<RecordedHypsometerMeasurement>;
+    if (
+      !isValidTubeId(m.tubeId) ||
+      seenTubes.has(m.tubeId) ||
+      typeof m.shortLabel !== 'string' ||
+      typeof m.tubeName !== 'string' ||
+      typeof m.correctedTempC !== 'number' ||
+      !Number.isFinite(m.correctedTempC) ||
+      typeof m.rawTempC !== 'number' ||
+      !Number.isFinite(m.rawTempC) ||
+      typeof m.stabilityDurationSeconds !== 'number' ||
+      !Number.isFinite(m.stabilityDurationSeconds) ||
+      typeof m.recordedAtSeconds !== 'number' ||
+      !Number.isFinite(m.recordedAtSeconds) ||
+      typeof m.estimatedOffsetC !== 'number' ||
+      !Number.isFinite(m.estimatedOffsetC) ||
+      typeof m.estimatedScaleFactor !== 'number' ||
+      !Number.isFinite(m.estimatedScaleFactor) ||
+      typeof m.waterMlAtRecord !== 'number' ||
+      !Number.isFinite(m.waterMlAtRecord)
+    ) {
+      return { valid: false };
+    }
+    seenTubes.add(m.tubeId);
+    cleanMeasurements.push({
+      tubeId: m.tubeId,
+      shortLabel: m.shortLabel,
+      tubeName: m.tubeName,
+      correctedTempC: clamp(m.correctedTempC, 0, 150),
+      rawTempC: clamp(m.rawTempC, 0, 180),
+      stabilityDurationSeconds: clamp(
+        m.stabilityDurationSeconds,
+        0,
+        DEFAULT_HYPSOMETER_CONFIG.requiredStabilitySeconds * 2,
+      ),
+      recordedAtSeconds: Math.max(0, m.recordedAtSeconds),
+      estimatedOffsetC: clamp(
+        m.estimatedOffsetC,
+        DEFAULT_HYPSOMETER_CONFIG.minEstimatedOffsetC,
+        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedOffsetC,
+      ),
+      estimatedScaleFactor: clamp(
+        m.estimatedScaleFactor,
+        DEFAULT_HYPSOMETER_CONFIG.minEstimatedScaleFactor,
+        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedScaleFactor,
+      ),
+      waterMlAtRecord: clamp(m.waterMlAtRecord, 0, DEFAULT_BAROMETRIC_CONFIG.maxTubeCapacityMl),
+    });
+  }
+
+  return {
+    valid: true,
+    value: {
+      activeSource: c.activeSource,
+      estimatedOffsetC: clamp(
+        c.estimatedOffsetC,
+        DEFAULT_HYPSOMETER_CONFIG.minEstimatedOffsetC,
+        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedOffsetC,
+      ),
+      estimatedScaleFactor: clamp(
+        c.estimatedScaleFactor,
+        DEFAULT_HYPSOMETER_CONFIG.minEstimatedScaleFactor,
+        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedScaleFactor,
+      ),
+      refAVerified: c.refAVerified,
+      refBVerified: c.refBVerified,
+      calibrationConfirmed: c.calibrationConfirmed,
+      panelInspected: c.panelInspected,
+      analysisCompleted: c.analysisCompleted,
+      hintLevel:
+        typeof c.hintLevel === 'number' && Number.isFinite(c.hintLevel)
+          ? clamp(Math.floor(c.hintLevel), 0, HYPSOMETER_PUZZLE_HINTS.length)
+          : 0,
+      recordedMeasurements: cleanMeasurements,
+    },
+  };
+}
+
 function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
@@ -507,6 +639,11 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
+  const hypsometerCheck = parseSavedHypsometerState(candidate.hypsometerState);
+  if (!hypsometerCheck.valid) {
+    return { valid: false };
+  }
+
   const clampedFuel = clamp(
     candidate.furnaceFuel,
     0,
@@ -534,7 +671,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       ),
       isLit: Boolean(candidate.isLit && clampedFuel > 0),
       operatingState: candidate.operatingState,
-      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 26),
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 35),
       completedObjectiveIds: completedIds,
       targetHoldSeconds: clamp(
         candidate.targetHoldSeconds,
@@ -545,6 +682,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
       airflowState: airflowCheck.value,
       mechanicalState: mechCheck.value,
       barometricState: barometricCheck.value,
+      hypsometerState: hypsometerCheck.value,
     },
   };
 }
@@ -700,6 +838,14 @@ export function createNewSaveData(
             ? {
                 ...heatState.barometricState,
                 tubes: heatState.barometricState.tubes.map((t) => ({ ...t })),
+              }
+            : undefined,
+          hypsometerState: heatState.hypsometerState
+            ? {
+                ...heatState.hypsometerState,
+                recordedMeasurements: heatState.hypsometerState.recordedMeasurements.map((m) => ({
+                  ...m,
+                })),
               }
             : undefined,
         }

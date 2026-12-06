@@ -9,16 +9,16 @@ const PLANNED_SYSTEMS = [
     detail: 'Monitor manifold steam pressure along the overhead copper conduit across varying furnace loads.',
   },
   {
-    title: 'Elevation Measurement',
-    detail: 'Convert stabilized boiling temperatures into accurate altitude readings for foothill and high-ridge sites.',
+    title: 'Elevation Calculation',
+    detail: 'Convert verified barometric boiling temperatures into accurate site altitude measurements in Phase 11+.',
   },
   {
-    title: 'Hypsometer Calibration',
-    detail: 'Zero-reference brass scales and match steam equilibrium against each forge elevation.',
+    title: 'Blacksmith Workbench Craft',
+    detail: 'Refine forged brass collars, calipers, and specialized fittings at the oak workbench.',
   },
   {
     title: 'Level Puzzle Completion',
-    detail: 'Achieve target boiling equilibrium and locked elevation readings within charcoal limits to clear both levels.',
+    detail: 'Complete elevation verification within charcoal limits to clear Foothill Forge and unlock High Ridge Hearth.',
   },
 ] as const;
 
@@ -57,10 +57,10 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 9 Hearth, Gears &amp; Barometric Tube Boiling
+            Available Now · Phase 10 Hearth, Gears, Barometric Tubes &amp; Hypsometer Calibration
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Gather charcoal, fire the Cinder Hearth, regulate Bellows &amp; Draft Vent airflow (<span className="font-mono-tabular text-stone-100">60–80%</span>), and restore Coupled Gear automation. Then approach the Barometric Tubes (<span className="font-mono-tabular text-stone-100">E</span>) to balance <span className="font-mono-tabular text-stone-100">0–100%</span> heat valves, manage the <span className="font-mono-tabular text-stone-100">3000 mL</span> water reservoir, hold all 3 columns boiling cleanly at <span className="font-mono-tabular text-stone-100">97.8°C</span> for <span className="font-mono-tabular text-stone-100">15s</span>, and record boiling readings from each tube.
+            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Fire the Cinder Hearth, regulate Bellows &amp; Coupled Gear automation, and boil all 3 Barometric Tubes at <span className="font-mono-tabular text-stone-100">97.8°C</span>. Then open the Brass Hypsometer (<span className="font-mono-tabular text-stone-100">E</span>) to calibrate Zero-Point &amp; Scale screws against certified <span className="font-mono-tabular text-stone-100">0.0°C</span> and <span className="font-mono-tabular text-stone-100">100.0°C</span> standards (<span className="font-mono-tabular text-stone-100">±0.3°C</span>), hold <span className="font-mono-tabular text-stone-100">5.0s</span> steady boiling on Tubes A, B, and C, and complete scientific measurement analysis.
           </p>
         </section>
 
@@ -69,7 +69,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 10–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 11–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

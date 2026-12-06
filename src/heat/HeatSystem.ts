@@ -8,6 +8,17 @@ import {
   ReadOnlyHypsometerCalibrationData,
 } from '../barometric/BarometricSimulation';
 import {
+  DEFAULT_HYPSOMETER_CONFIG,
+  HypsometerConfig,
+  HypsometerProbeSource,
+  ReferenceStandardId,
+} from '../hypsometer/HypsometerConfiguration';
+import { HypsometerInstrument } from '../hypsometer/HypsometerInstrument';
+import {
+  ReadOnlyElevationInputData,
+  RecordedHypsometerMeasurement,
+} from '../hypsometer/HypsometerState';
+import {
   MechanicalFailureCode,
   MechanicalSimulation,
   ReadOnlyMechanicalTelemetry,
@@ -69,7 +80,16 @@ export type TutorialObjectiveId =
   | 'adjust-barometric-valves'
   | 'boil-all-barometric-tubes'
   | 'maintain-stable-boiling'
-  | 'record-tube-measurements';
+  | 'record-tube-measurements'
+  | 'approach-hypsometer-instrument'
+  | 'inspect-hypsometer-instrument'
+  | 'calibrate-zero-reference'
+  | 'calibrate-upper-reference'
+  | 'verify-calibration-standards'
+  | 'measure-barometric-tube-a'
+  | 'measure-barometric-tube-b'
+  | 'measure-barometric-tube-c'
+  | 'complete-hypsometer-analysis';
 
 export interface TutorialObjectiveSpec {
   readonly id: TutorialObjectiveId;
@@ -241,6 +261,60 @@ export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'Record boiling readings from all 3 tubes',
     hint: 'Click Record Reading on Tubes A, B, and C while boiling near 97.8°C.',
   },
+  {
+    id: 'approach-hypsometer-instrument',
+    order: 28,
+    title: 'Approach the Hypsometer Instrument',
+    hint: 'Step to the brass Hypsometer Instrument on the right end of the stone workbench.',
+  },
+  {
+    id: 'inspect-hypsometer-instrument',
+    order: 29,
+    title: 'Inspect the instrument and identify measurement error',
+    hint: 'Press E near the Hypsometer Instrument to inspect its +2.5°C offset and scale drift.',
+  },
+  {
+    id: 'calibrate-zero-reference',
+    order: 30,
+    title: 'Calibrate the zero-point reference',
+    hint: 'Select Ref A (0.0°C), wait 3.0s to settle, dial Zero-Point Offset within ±0.3°C, and verify Ref A.',
+  },
+  {
+    id: 'calibrate-upper-reference',
+    order: 31,
+    title: 'Calibrate the upper temperature reference',
+    hint: 'Select Ref B (100.0°C), wait 3.0s to settle, adjust Scale Factor within ±0.3°C, and verify Ref B.',
+  },
+  {
+    id: 'verify-calibration-standards',
+    order: 32,
+    title: 'Verify both calibration standards',
+    hint: 'Confirm Two-Point Calibration after both Reference A (0°C) and Reference B (100°C) pass within ±0.3°C.',
+  },
+  {
+    id: 'measure-barometric-tube-a',
+    order: 33,
+    title: 'Obtain a valid measurement from Tube A',
+    hint: 'Connect probe to boiling Tube A, wait for 3.0s lag + 5.0s steady boiling, and click Record Measurement.',
+  },
+  {
+    id: 'measure-barometric-tube-b',
+    order: 34,
+    title: 'Obtain a valid measurement from Tube B',
+    hint: 'Connect probe to boiling Tube B, hold 5.0s stable boiling within ±0.3°C, and record Tube B.',
+  },
+  {
+    id: 'measure-barometric-tube-c',
+    order: 35,
+    title: 'Obtain a valid measurement from Tube C',
+    hint: 'Connect probe to boiling Tube C, hold 5.0s stable boiling within ±0.3°C, and record Tube C.',
+  },
+  {
+    id: 'complete-hypsometer-analysis',
+    order: 36,
+    title: 'Complete the scientific measurement analysis',
+    hint: 'Inspect the 3 consistent tube readings, mean boiling temperature, and uncertainty, then click Complete Analysis.',
+  },
 ];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
@@ -335,6 +409,8 @@ export interface HeatStepEvents {
   barometricLowWaterTriggered: boolean;
   barometricEmptyTriggered: boolean;
   barometricExperimentCompleted: boolean;
+  hypsometerStabilityReached: boolean;
+  hypsometerPuzzleCompleted: boolean;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
   warning: HeatNotification | null;
@@ -345,9 +421,11 @@ export class HeatSystem {
   public readonly airflowConfig: AirflowSystemConfig;
   public readonly mechanicalConfig: MechanicalSystemConfig;
   public readonly barometricConfig: BarometricSystemConfig;
+  public readonly hypsometerConfig: HypsometerConfig;
   public readonly resources: ResourceManager;
   public readonly mechanics: MechanicalSimulation;
   public readonly barometric: BarometricSimulation;
+  public readonly hypsometer: HypsometerInstrument;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
@@ -381,14 +459,17 @@ export class HeatSystem {
     airflowConfig: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG,
     mechanicalConfig: MechanicalSystemConfig = DEFAULT_MECHANICAL_CONFIG,
     barometricConfig: BarometricSystemConfig = DEFAULT_BAROMETRIC_CONFIG,
+    hypsometerConfig: HypsometerConfig = DEFAULT_HYPSOMETER_CONFIG,
   ) {
     this.config = config;
     this.airflowConfig = airflowConfig;
     this.mechanicalConfig = mechanicalConfig;
     this.barometricConfig = barometricConfig;
+    this.hypsometerConfig = hypsometerConfig;
     this.resources = new ResourceManager(config, airflowConfig);
     this.mechanics = new MechanicalSimulation(mechanicalConfig);
     this.barometric = new BarometricSimulation(barometricConfig);
+    this.hypsometer = new HypsometerInstrument(hypsometerConfig);
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -465,10 +546,10 @@ export class HeatSystem {
       totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'Boiling Point Experiment Complete'
+        ? 'Hypsometer Calibration & Analysis Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? 'All 3 Barometric Tubes stabilized and recorded at atmospheric boiling point. Hypsometer elevation calibration arrives in Phase 10+.'
+        ? 'Hypsometer calibrated and all 3 barometric boiling temperatures scientifically verified. Elevation calculations arrive in Phase 11+.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
@@ -519,6 +600,10 @@ export class HeatSystem {
 
   public getReadOnlyHypsometerCalibrationData(): ReadOnlyHypsometerCalibrationData {
     return this.barometric.getReadOnlyHypsometerData();
+  }
+
+  public getReadOnlyElevationInputData(): ReadOnlyElevationInputData {
+    return this.hypsometer.getReadOnlyElevationInputData();
   }
 
   /**
@@ -1036,6 +1121,250 @@ export class HeatSystem {
     };
   }
 
+  private handleCalibrationInvalidated(invalidatedIds: ReferenceStandardId[]): void {
+    const snap = this.hypsometer.getSnapshot();
+    if (!snap.refAVerified) {
+      this.completedObjectiveIds.delete('calibrate-zero-reference');
+    }
+    if (!snap.refBVerified) {
+      this.completedObjectiveIds.delete('calibrate-upper-reference');
+    }
+    this.completedObjectiveIds.delete('verify-calibration-standards');
+    if (this.currentObjectiveIndex >= 29) {
+      this.tutorialCompleted = false;
+      if (!snap.refAVerified && invalidatedIds.includes('ref-a')) {
+        this.currentObjectiveIndex = Math.min(this.currentObjectiveIndex, 29);
+      } else if (!snap.refBVerified && invalidatedIds.includes('ref-b')) {
+        this.currentObjectiveIndex = Math.min(this.currentObjectiveIndex, 30);
+      } else {
+        this.currentObjectiveIndex = Math.min(this.currentObjectiveIndex, 31);
+      }
+    }
+  }
+
+  public markHypsometerPanelInspected(): TutorialObjectiveSpec | null {
+    this.hypsometer.markPanelInspected();
+    return this.evaluateObjectives([]).objectiveCompleted;
+  }
+
+  public selectHypsometerSource(source: HypsometerProbeSource): boolean {
+    return this.hypsometer.selectSource(source);
+  }
+
+  public adjustHypsometerOffset(nextOffsetC: number): {
+    changed: boolean;
+    invalidated: boolean;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.hypsometer.markPanelInspected();
+    const res = this.hypsometer.adjustZeroPoint(nextOffsetC);
+    let warning: HeatNotification | null = null;
+    const invalidated = res.invalidatedRefIds.length > 0;
+    if (invalidated) {
+      this.handleCalibrationInvalidated(res.invalidatedRefIds);
+      warning = this.emitWarning(
+        'hypsometer_cal_invalidated',
+        'warning',
+        'Calibration screw change shifted a verified reference outside ±0.3°C — re-verify standards.',
+        4.2,
+      );
+    }
+    const obj = this.evaluateObjectives([]);
+    return {
+      changed: res.changed,
+      invalidated,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public adjustHypsometerScale(nextScaleFactor: number): {
+    changed: boolean;
+    invalidated: boolean;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.hypsometer.markPanelInspected();
+    const res = this.hypsometer.adjustScaleFactor(nextScaleFactor);
+    let warning: HeatNotification | null = null;
+    const invalidated = res.invalidatedRefIds.length > 0;
+    if (invalidated) {
+      this.handleCalibrationInvalidated(res.invalidatedRefIds);
+      warning = this.emitWarning(
+        'hypsometer_cal_invalidated',
+        'warning',
+        'Scale screw change shifted a verified reference outside ±0.3°C — re-verify standards.',
+        4.2,
+      );
+    }
+    const obj = this.evaluateObjectives([]);
+    return {
+      changed: res.changed,
+      invalidated,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public verifyHypsometerReference(id: ReferenceStandardId): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.hypsometer.markPanelInspected();
+    const res = this.hypsometer.verifyReference(id);
+    const warning = res.ok
+      ? this.emitWarning(
+          `hypsometer_verified_${id}`,
+          'success',
+          `${res.record.shortLabel} verified within ±0.3°C.`,
+          3.4,
+        )
+      : this.emitWarning(
+          'hypsometer_verify_blocked',
+          'warning',
+          res.reason ?? 'Reference outside calibration tolerance.',
+          3.8,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public confirmHypsometerCalibration(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.hypsometer.markPanelInspected();
+    const res = this.hypsometer.confirmCalibration();
+    const warning = res.ok
+      ? this.emitWarning(
+          'hypsometer_cal_confirmed',
+          'success',
+          'Two-point calibration confirmed! Measure boiling Tubes A, B, and C.',
+          4.2,
+        )
+      : this.emitWarning(
+          'hypsometer_confirm_blocked',
+          'warning',
+          res.reason ?? 'Both Reference A and Reference B must be verified first.',
+          4.0,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public recordHypsometerMeasurement(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.hypsometer.recordMeasurement();
+    const warning = res.ok && res.measurement
+      ? this.emitWarning(
+          `hypsometer_recorded_${res.measurement.tubeId}`,
+          'success',
+          `Recorded ${res.measurement.tubeName}: ${res.measurement.correctedTempC.toFixed(1)}°C.`,
+          3.8,
+        )
+      : this.emitWarning(
+          'hypsometer_record_blocked',
+          'warning',
+          res.reason ?? 'Measurement conditions are not ready.',
+          3.8,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public completeHypsometerAnalysis(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+    tutorialJustCompleted: boolean;
+  } {
+    const res = this.hypsometer.completeAnalysis();
+    const warning = res.ok
+      ? this.emitWarning(
+          'hypsometer_analysis_complete',
+          'success',
+          'The Miscalibrated Instrument solved — boiling temperature scientifically verified!',
+          5.0,
+        )
+      : this.emitWarning(
+          'hypsometer_analysis_blocked',
+          'warning',
+          res.reason ?? 'Record all 3 consistent tube measurements first.',
+          4.0,
+        );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      reason: res.reason,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+      tutorialJustCompleted: obj.tutorialJustCompleted,
+    };
+  }
+
+  public resetHypsometerCalibration(): {
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.hypsometer.resetCalibration();
+    const resetIds: TutorialObjectiveId[] = [
+      'calibrate-zero-reference',
+      'calibrate-upper-reference',
+      'verify-calibration-standards',
+      'measure-barometric-tube-a',
+      'measure-barometric-tube-b',
+      'measure-barometric-tube-c',
+      'complete-hypsometer-analysis',
+    ];
+    for (const id of resetIds) {
+      this.completedObjectiveIds.delete(id);
+    }
+    if (this.currentObjectiveIndex >= 29) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 29;
+    }
+    const warning = this.emitWarning(
+      'hypsometer_reset',
+      'info',
+      'Hypsometer calibration and measurement records reset.',
+      3.4,
+    );
+    const obj = this.evaluateObjectives([]);
+    return {
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public requestHypsometerHint(): { hintLevel: number; hintText: string } {
+    return this.hypsometer.requestHint();
+  }
+
   public step(dt: number, nearbyStationIds: readonly string[]): HeatStepEvents {
     const safeDt = Math.max(0, dt);
 
@@ -1326,6 +1655,16 @@ export class HeatSystem {
       );
     }
 
+    const hypsometerEvents = this.hypsometer.step(safeDt, this.barometric.getSnapshot());
+    if (hypsometerEvents.tubeStabilityJustReached && !warning) {
+      warning = this.emitWarning(
+        'hypsometer_tube_stable',
+        'success',
+        '5.0s steady boiling reached — ready to record calibrated measurement.',
+        3.4,
+      );
+    }
+
     const objResult = this.evaluateObjectives(nearbyStationIds);
     return {
       fuelDepletedNow: furnaceEvents.fuelDepletedNow,
@@ -1339,6 +1678,9 @@ export class HeatSystem {
       barometricLowWaterTriggered: barometricEvents.enteredLowWaterTubes.length > 0,
       barometricEmptyTriggered: barometricEvents.becameEmptyTubes.length > 0,
       barometricExperimentCompleted: barometricEvents.experimentJustCompleted,
+      hypsometerStabilityReached: hypsometerEvents.tubeStabilityJustReached,
+      hypsometerPuzzleCompleted:
+        objResult.objectiveCompleted?.id === 'complete-hypsometer-analysis',
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
       warning,
@@ -1497,6 +1839,27 @@ export class HeatSystem {
       }
       case 'record-tube-measurements':
         return this.barometric.recorder.areAllValid();
+      case 'approach-hypsometer-instrument':
+        return (
+          nearbyStationIds.includes('hypsometer-instrument') ||
+          this.hypsometer.getSnapshot().panelInspected
+        );
+      case 'inspect-hypsometer-instrument':
+        return this.hypsometer.getSnapshot().panelInspected;
+      case 'calibrate-zero-reference':
+        return this.hypsometer.getSnapshot().refAVerified;
+      case 'calibrate-upper-reference':
+        return this.hypsometer.getSnapshot().refBVerified;
+      case 'verify-calibration-standards':
+        return this.hypsometer.getSnapshot().calibrationConfirmed;
+      case 'measure-barometric-tube-a':
+        return this.hypsometer.validator.hasRecordedTube('tube-left');
+      case 'measure-barometric-tube-b':
+        return this.hypsometer.validator.hasRecordedTube('tube-center');
+      case 'measure-barometric-tube-c':
+        return this.hypsometer.validator.hasRecordedTube('tube-right');
+      case 'complete-hypsometer-analysis':
+        return this.hypsometer.getSnapshot().analysisCompleted;
     }
   }
 
@@ -1504,6 +1867,7 @@ export class HeatSystem {
     this.resources.reset();
     this.mechanics.reset();
     this.barometric.reset();
+    this.hypsometer.reset();
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
@@ -1581,6 +1945,18 @@ export class HeatSystem {
         recordedAtSeconds: number | null;
       }>;
     };
+    hypsometerState?: {
+      activeSource: HypsometerProbeSource;
+      estimatedOffsetC: number;
+      estimatedScaleFactor: number;
+      refAVerified: boolean;
+      refBVerified: boolean;
+      calibrationConfirmed: boolean;
+      panelInspected: boolean;
+      analysisCompleted: boolean;
+      hintLevel: number;
+      recordedMeasurements: readonly RecordedHypsometerMeasurement[];
+    };
   }): void {
     this.resources.restore(saved);
     if (saved.mechanicalState) {
@@ -1600,6 +1976,11 @@ export class HeatSystem {
     } else {
       this.barometric.reset();
     }
+    if (saved.hypsometerState) {
+      this.hypsometer.restore(saved.hypsometerState, this.barometric.getSnapshot());
+    } else {
+      this.hypsometer.reset();
+    }
 
     this.completedObjectiveIds = new Set(
       saved.completedObjectiveIds.filter((id) =>
@@ -1613,8 +1994,10 @@ export class HeatSystem {
       this.completedObjectiveIds.has('maintain-automated-hearth-equilibrium');
     const hasBarometricObjectivesDone =
       this.completedObjectiveIds.has('record-tube-measurements');
+    const hasHypsometerObjectivesDone =
+      this.completedObjectiveIds.has('complete-hypsometer-analysis');
 
-    // Preserve Phase 6 saves (Obj 8), Phase 7 saves (Obj 14), and Phase 8 saves (Obj 22)
+    // Preserve Phase 6 saves (Obj 8), Phase 7 saves (Obj 14), Phase 8 saves (Obj 22), and Phase 9 saves (Obj 28)
     const wasPhase6CompletedSave =
       saved.tutorialCompleted &&
       !hasAirflowObjectivesDone &&
@@ -1627,6 +2010,10 @@ export class HeatSystem {
       saved.tutorialCompleted &&
       !hasBarometricObjectivesDone &&
       saved.barometricState === undefined;
+    const wasPhase9CompletedSave =
+      saved.tutorialCompleted &&
+      !hasHypsometerObjectivesDone &&
+      saved.hypsometerState === undefined;
 
     if (wasPhase6CompletedSave) {
       this.tutorialCompleted = false;
@@ -1637,6 +2024,9 @@ export class HeatSystem {
     } else if (wasPhase8CompletedSave) {
       this.tutorialCompleted = false;
       this.currentObjectiveIndex = 21;
+    } else if (wasPhase9CompletedSave) {
+      this.tutorialCompleted = false;
+      this.currentObjectiveIndex = 27;
     } else {
       this.tutorialCompleted = Boolean(saved.tutorialCompleted);
       this.currentObjectiveIndex = this.tutorialCompleted

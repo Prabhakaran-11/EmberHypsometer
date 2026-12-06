@@ -71,10 +71,11 @@ export const FORGE_WORKSTATIONS: readonly StationPlacement[] = [
   {
     id: 'hypsometer-instrument',
     label: 'Hypsometer Instrument',
-    shortRole: 'Elevation Calibration Rig',
+    shortRole: 'Precision Hypsometer Calibration Rig',
     description:
-      'Precision brass tripod boiler and graduated altitude scale tube seated atop the workbench copper plate.',
-    plannedMechanicsNote: 'Active mechanics (boiling-point elevation calibration) arrive in later phases.',
+      'Precision brass tripod boiler and graduated thermometer column seated atop the workbench copper plate.',
+    plannedMechanicsNote:
+      'Active mechanics (two-point calibration, noise/lag simulation & scientific measurement analysis) calibrated.',
     priority: 3,
     x: 668,
     y: 288,

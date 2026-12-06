@@ -66,19 +66,20 @@ const STATION_METADATA: Record<
   'pressure-gauge': {
     purpose: 'Indicates manifold steam pressure along the overhead copper conduit.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 9 — live pressure telemetry arrives in later phases.',
+    availabilityNote: 'Unavailable in Phase 10 — live pressure telemetry arrives in later phases.',
     archetype: 'calibration_node',
   },
   'hypsometer-instrument': {
-    purpose: 'Calibrates boiling-point altitude readings against atmospheric pressure.',
-    availability: 'locked',
-    availabilityNote: 'Locked — requires verified boiling calibration & altitude mechanics in upcoming phases.',
+    purpose: 'Precision two-point calibrated thermometer measuring boiling water equilibrium across barometric columns.',
+    availability: 'operational',
+    availabilityNote:
+      'Operational — press E nearby to open Hypsometer Calibration Controls (Zero-Point, Scale, Measurements).',
     archetype: 'calibration_node',
   },
   'blacksmith-workbench': {
     purpose: 'Provides heavy oak tooling surface for anvil work and brass instrument setup.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 9 — tool crafting & adjustments arrive in later phases.',
+    availabilityNote: 'Unavailable in Phase 10 — tool crafting & adjustments arrive in later phases.',
     archetype: 'station',
   },
   'coupled-gear-mechanism': {
@@ -177,13 +178,13 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
       id: `zone:${station.id}`,
       interactableId: station.id,
       bounds: {
-        x: 674,
+        x: 696,
         y: station.y - 20,
-        width: 766 - 674,
-        height: station.height + 32,
+        width: 776 - 696,
+        height: station.height + 64,
       },
-      maxDistance: 54,
-      anchor: { x: 722, y: station.y + station.height * 0.58 },
+      maxDistance: 56,
+      anchor: { x: 730, y: station.y + station.height * 0.65 },
     };
   }
   return {

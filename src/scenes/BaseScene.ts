@@ -1,5 +1,6 @@
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
+import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
@@ -20,6 +21,7 @@ export interface SceneUpdateContext {
   heatSnapshot?: HeatSystemSnapshot;
   mechanicalSnapshot?: MechanicalSimulationSnapshot;
   barometricSnapshot?: BarometricSimulationSnapshot;
+  hypsometerSnapshot?: HypsometerSnapshot;
   debugEnabled?: boolean;
   fps?: number;
   onStationHover?: (stationId: string | null) => void;

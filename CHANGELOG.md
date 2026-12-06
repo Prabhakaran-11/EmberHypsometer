@@ -2,6 +2,21 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.10.0] - Phase 10: Hypsometer Calibration System
+
+### Added
+- **Hypsometer Calibration & Measurement Simulation (`src/hypsometer/`)**: Added `HypsometerConfiguration.ts`, `HypsometerState.ts`, `ReferenceStandard.ts`, `MeasurementErrorModel.ts`, `CalibrationModel.ts`, `CalibrationController.ts`, `MeasurementValidator.ts`, `MeasurementAnalyzer.ts`, and `HypsometerInstrument.ts`. Implemented linear error modeling (`+2.5°C` offset, `1.015` slope scale), seeded deterministic LCG measurement noise (`±0.15°C`), `0.1°C` quantized digital resolution, division-by-zero protection, and a `3.0s` thermal lag probe response on source switching while never mutating true water temperatures.
+- **Two-Point Certified Standards & Automatic Invalidation**: Introduced **Reference A (`0.0°C` Triple-Point Ice Bath)** and **Reference B (`100.0°C` Reference Bath)** independent of local `93.65 kPa` atmospheric boiling. Required both standards to pass within `±0.3°C` before confirming calibration (rejecting single-point calibrations), with automatic invalidation & objective rewinding if subsequent screw adjustments push a verified reference out of tolerance.
+- **Live Tube Stability, Recording & Statistical Analysis**: Connected the calibrated hypsometer to all 3 Phase 9 barometric tubes, requiring active boiling, `≥ 50 mL` water, settled `3.0s` lag, `±0.3°C` calibration accuracy, `5.0s` consecutive stability per tube, and duplicate-entry blocking. Added `MeasurementAnalyzer` (`Mean`, `Min`, `Max`, `Range`, `StdDev`, `Uncertainty`) outputting read-only `ReadOnlyElevationInputData` for Phase 11+ without computing elevation yet.
+- **Hypsometer Control Panel (`HypsometerControlPanel.tsx`) & Objectives 28–36**: Created a forged-brass scientific instrument modal featuring an animated SVG hypsometer, analog calibration dial (ghost raw needle, live corrected needle, rotating screws), raw/corrected digital displays, `3.0s` lag & `5.0s` stability bars, source tabs (`Ref A`, `Ref B`, `Tube A–C`), Zero-Point (`-10..+10°C`) & Scale (`0.900..1.100`) controls, 4 progressive hints, 3-tube observation cards, and statistical summary strip. Extended `HeatSystem` to **36 objectives** (`28–36`, solving *"The Miscalibrated Instrument"*), updated `ForgeOverlay.tsx` & `HowToPlayModal.tsx`, and kept Level 2 locked.
+- **Synchronized Canvas, Interaction, Audio & Persistence**: Upgraded `Workbench.ts` & `ForgePreviewScene.ts` with live hypsometer mercury stem height/color, calibration status indicator stud, and contextual nameplate; marked `hypsometer-instrument` `operational` in `InteractionManager.ts` (reachable from both floor and workbench without overshadowing `barometric-tubes`); added calibration screw click, reference verify chime, calibration confirmation chord, invalidation warning buzz, and puzzle completion fanfare in `AudioManager.ts`; bumped `constants.ts` to `0.10.0`; and added validated `SavedHypsometerState` with duplicate-tube rejection and Phase 9→10 save migration in `storage.ts`.
+
+### Validation
+- Passed TypeScript type checking (`npm run lint` / `tsc --noEmit`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified calibration math (`Raw = True * 1.015 + 2.5 + noise`, `Corrected = (Raw - Offset) / Scale`), seeded noise determinism, scale-zero division safety, `3.0s` probe response lag reset, single-point rejection & two-point acceptance, screw-change invalidation & objective rewinding, live Phase 9 tube coupling without mutating tube temperatures or `93.65 kPa` pressure, `5.0s` consecutive stability enforcement & duplicate recording rejection, `MeasurementAnalyzer` statistics & `ReadOnlyElevationInputData`, full Objectives `1–36` progression, Phase 9→10 save migration, `SavedHypsometerState` round-trip & tamper rejection, floor/workbench `InteractionManager` reachability, and `AudioManager` Phase 10 cue methods via Node + esbuild verification assertions.
+- Automated headless browser visual rendering, DOM input dispatch, and Web Audio speaker playback tests could not be run in this container because no browser binary is installed.
+
 ## [0.9.0] - Phase 09: Barometric Tube System
 
 ### Added

@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 9 of 20 — Barometric Tube System (Completed & Validated)
-- **Version**: `0.9.0`
+- **Current Milestone**: Phase 10 of 20 — Hypsometer Calibration System (Completed & Validated)
+- **Version**: `0.10.0`
 
 ## Core Architecture
 
@@ -16,42 +16,43 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows, gear & barometric boiling/steam SFX
+├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct ambience, bellows, gear, barometric & hypsometer calibration SFX
 ├── barometric/   # Barometric Tube simulation: BarometricConfiguration, AtmosphericPressureModel, BoilingPointModel, WaterInventory, HeatTransferSystem, SteamSystem, BarometricTube, MeasurementRecorder, TubeController, BarometricSimulation
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
 ├── heat/         # Heat & Airflow simulation: HeatConfiguration, AirflowConfiguration, CombustionModel, AirflowSystem, ThermalSimulation, ResourceManager, HeatSystem
+├── hypsometer/   # Hypsometer Calibration simulation: HypsometerConfiguration, HypsometerState, ReferenceStandard, MeasurementErrorModel, CalibrationModel, CalibrationController, MeasurementValidator, MeasurementAnalyzer, HypsometerInstrument
 ├── input/        # Keyboard (with held-key repeat protection) and DPR-scaled logical pointer input handling
 ├── interaction/  # Reusable InteractionTypes, InteractionManager (proximity, cycling, range gating, future stubs)
 ├── levels/       # Level configuration types, 8 forge workstation bounds, InteractionSystem adapter
 ├── mechanics/    # Coupled Gear simulation: MechanicalConfiguration, Gear, GearInventory, GearSlot, GearMesh, GearTrain, MechanicalDrive, TransmissionSystem, GearPuzzleController, BellowsDriveAdapter, MechanicalSimulation
-├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, PipeAssembly, CharcoalStorage & pooled particles
+├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, PipeAssembly, CharcoalStorage, Workbench & pooled particles
 ├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
-├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire, airflow, gear drive & boiling columns)
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel, BarometricTubeControlPanel
-└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState, mechanicalState & barometricState)
+├── scenes/       # MenuPreviewScene and ForgePreviewScene (layered workshop, player character, dynamic fire, airflow, gear drive, boiling columns & workbench hypsometer)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, FurnaceControlPanel, BellowsControlPanel, GearControlPanel, BarometricTubeControlPanel, HypsometerControlPanel
+└── utils/        # Constants, math, color interpolation, and versioned localStorage persistence (settings, heatState, airflowState, mechanicalState, barometricState & hypsometerState)
 ```
 
-See `docs/ARCHITECTURE.md` for thermal, airflow, simplified mechanical transmission, and Antoine barometric boiling formulas, water conservation invariants, failure states, and extension patterns.
+See `docs/ARCHITECTURE.md` for thermal, airflow, simplified mechanical transmission, Antoine barometric boiling, and two-point linear hypsometer calibration formulas, conservation invariants, failure states, and extension patterns.
 
-## Phase 9 Controls
+## Phase 10 Controls
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
-- **Jump**: `W` or `Up Arrow` (jump onto the Charcoal Storage bunker to reach the overhead **Bellows Assembly** or onto Blacksmith Workbench beside the **Barometric Tubes**)
-- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Gear Control Panel** at **Coupled Gear Mechanism**, toggles **Barometric Tube Controls** at **Barometric Tubes**, or inspects non-operational fixtures
+- **Jump**: `W` or `Up Arrow` (jump onto the Charcoal Storage bunker to reach the overhead **Bellows Assembly** or onto Blacksmith Workbench beside the **Barometric Tubes** & **Hypsometer Instrument**)
+- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, toggles **Furnace Controls** at **Cinder Hearth**, toggles **Bellows & Draft Controls** at **Bellows Assembly**, toggles **Gear Control Panel** at **Coupled Gear Mechanism**, toggles **Barometric Tube Controls** at **Barometric Tubes**, toggles **Hypsometer Controls** at **Hypsometer Instrument**, or inspects non-operational fixtures
 - **Pump Bellows / Activate Mechanism**: `Space` — pumps the **Bellows Assembly** manually (`0.6s` cycle cooldown) when manual mode is active (blocked with clear notice while gear-driven automation is engaged)
-- **Gear & Barometric Controls**: Click-to-select/drag gears in `GearControlPanel`; adjust `0–100%` heat valves, refill columns (`+100 mL`), and record boiling temperatures in `BarometricTubeControlPanel`
+- **Gear, Barometric & Hypsometer Controls**: Click-to-select/drag gears in `GearControlPanel`; adjust `0–100%` heat valves & refill (`+100 mL`) in `BarometricTubeControlPanel`; tune **Zero-Point Offset** (`-10..+10°C`) & **Scale Factor** (`0.900..1.100`) screws, verify Ref A (`0.0°C`) & Ref B (`100.0°C`), confirm calibration, hold `5.0s` boiling stability on Tubes A–C, and finalize scientific analysis in `HypsometerControlPanel`
 - **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
-- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Gear/Barometric/Equipment panel first, then pauses simulation)
+- **Close Panel / Pause**: `Escape` (closes active Furnace/Bellows/Gear/Barometric/Hypsometer/Equipment panel first, then pauses simulation)
 - **Toggle Collision Debug Mode**: `F3` (displays player AABB, solid/platform hitboxes, trigger zones, interaction zones, distance, and FPS)
 
-## Phase 9 Features
+## Phase 10 Features
 
-- **Barometric Tube Boiling Simulation (`src/barometric/`)**: Three independent vertical glass water columns (`Tube A`, `Tube B`, `Tube C`) coupled to Cinder Hearth heat via individual `0–100%` brass heat control valves, delta-time heat transfer (`efficiency = 0.78`), ambient cooling, latent vaporization clamping at pressure-dependent boiling temperature, and 7 operating states (`cold`, `heating`, `near_boiling`, `boiling`, `cooling`, `low_water`, `empty`).
-- **Antoine Pressure–Boiling Model**: Vented to Foothill Forge's configurable atmospheric pressure (`93.65 kPa` → `97.8°C` theoretical boiling point; validated across `101.325 kPa → 100.0°C`, `90 kPa → 96.7°C`, `80 kPa → 93.5°C`, `70 kPa → 90.0°C`, `60 kPa → 86.0°C`), completely independent from bellows airflow pressure and with elevation calculation deferred to later phases.
-- **Conserved Water Reservoir & Automatic Heat Isolation**: Enforces a strict `3750 mL` water conservation invariant (`3000 mL` reservoir + `3 × 250 mL` initial tubes, `500 mL` max per tube, `+100 mL` refill batches with thermal mixing, `≤ 80 mL` low-water warning, automatic empty-tube heat isolation at `0 mL`, and anti-duplication save checks).
-- **Barometric Tube Control Panel & Objectives 22–27**: Forged brass/copper/iron scientific instrument modal featuring 3 animated glass tubes, individual thermometers, atmospheric pressure dial, furnace heat supply telemetry, `15s` consecutive stable-boiling timer, and validated `Record Reading` capture (`±1.0°C` boiling window) exposing read-only calibration data for future Hypsometer phases. Extends Foothill Forge to **27 objectives** (`22–27`, preserving Level 2 locked) with Phase 8→9 save migration.
-- **Synchronized Canvas & Procedural Audio**: `PipeAssembly` renders 3 live glass water columns with temperature-graded fluid tint, boiling bubbles, escaping steam plumes (`reducedMotion` aware), low-water bands, and valve gauges; `AudioManager` synthesizes water pours, brass valve clicks, boiling bubble/steam ticks, measurement chimes, and experiment completion fanfare; `storage.ts` validates `SavedBarometricState` backwards-compatibly with Phases 2–8 saves.
+- **Two-Point Hypsometer Calibration Simulation (`src/hypsometer/`)**: Models systematic factory instrument error (`+2.5°C` offset, `1.015` slope scale), seeded deterministic noise (`±0.15°C`), `0.1°C` readout resolution, and a `3.0s` exponential thermal response lag on every probe switch (`Raw = True × 1.015 + 2.5 + noise`, `Corrected = (Raw − Offset) / Scale`). Adjusting calibration screws never mutates true barometric water temperatures or atmospheric pressure.
+- **Certified Reference Standards & Invalidation Safety**: Requires independent verification of both **Reference A (`0.0°C`)** and **Reference B (`100.0°C`)** within `±0.3°C` before confirming two-point calibration (blocking single-point shortcuts). Moving either calibration screw automatically invalidates any out-of-tolerance reference verification and rewinds affected calibration objectives.
+- **Live Barometric Tube Coupling & Statistical Analysis**: Connects the calibrated probe sequentially to **Tube A**, **Tube B**, and **Tube C** (`93.65 kPa` / `~97.8°C`), enforcing active boiling, `≥ 50 mL` water, settled thermal lag, `±0.3°C` accuracy, `5.0s` consecutive stability per column, duplicate-record blocking, and statistical verification (`Mean`, `Min`, `Max`, `Range`, `StdDev`, `Uncertainty`) outputting read-only `ReadOnlyElevationInputData` for Phase 11+ (with elevation calculation still deferred).
+- **Hypsometer Control Panel & Objectives 28–36**: Adds forged-brass `HypsometerControlPanel` featuring an animated SVG hypsometer, dual-needle analog calibration gauge, digital raw/corrected readouts, `3.0s` lag & `5.0s` stability bars, rotary Zero-Point & Scale screw controls, 4 progressive hints, 3-tube record cards, and statistical summary strip. Extends Foothill Forge to **36 objectives** (`28–36`, preserving Level 2 locked) with Phase 9→10 save migration.
+- **Synchronized Canvas, Audio & Persistence**: `Workbench` renders live mercury height/color and calibration status stud (`reducedMotion` aware); `InteractionManager` activates `hypsometer-instrument` cleanly from both floor and workbench; `AudioManager` synthesizes brass screw clicks, reference verification chimes, calibration confirmation, invalidation warnings, and completion fanfare; `storage.ts` validates `SavedHypsometerState` backwards-compatibly with Phases 2–9 saves.
 
 ## Development & Verification
 

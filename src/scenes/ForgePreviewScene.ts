@@ -2,6 +2,7 @@ import { FORGE_PALETTE } from '../assets/ForgePalette';
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { PlayerController } from '../engine/PlayerController';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
+import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { Interactable } from '../interaction/InteractionTypes';
 import { findStationAtPoint, getStationById } from '../levels/levelRegistry';
 import { StationPlacement } from '../levels/levelTypes';
@@ -62,6 +63,7 @@ export class ForgePreviewScene implements BaseScene {
   private latestHeat: HeatSystemSnapshot | null = null;
   private latestMechanics: MechanicalSimulationSnapshot | null = null;
   private latestBarometric: BarometricSimulationSnapshot | null = null;
+  private latestHypsometer: HypsometerSnapshot | null = null;
   private selectPulse = 0;
   private interactionFeedbackPulse = 0;
 
@@ -183,6 +185,7 @@ export class ForgePreviewScene implements BaseScene {
       heatSnapshot,
       mechanicalSnapshot,
       barometricSnapshot,
+      hypsometerSnapshot,
       debugEnabled = false,
       fps = 60,
       onStationHover,
@@ -205,6 +208,7 @@ export class ForgePreviewScene implements BaseScene {
     this.latestHeat = heatSnapshot ?? null;
     this.latestMechanics = mechanicalSnapshot ?? null;
     this.latestBarometric = barometricSnapshot ?? null;
+    this.latestHypsometer = hypsometerSnapshot ?? null;
     this.debugEnabled = debugEnabled;
     this.currentFps = fps;
 
@@ -258,7 +262,7 @@ export class ForgePreviewScene implements BaseScene {
     }
     this.charcoalStorage.update(dt, elapsed);
     this.pipeAssembly.update(dt, elapsed, reducedMotion, barometricSnapshot);
-    this.workbench.update(dt, elapsed, reducedMotion);
+    this.workbench.update(dt, elapsed, reducedMotion, hypsometerSnapshot);
     this.gearPlaceholder.update(dt, elapsed, reducedMotion, mechanicalSnapshot);
 
     if (canControlPlayer) {
@@ -544,7 +548,9 @@ export class ForgePreviewScene implements BaseScene {
                   ? ` · [E] Configure Gears (${this.latestMechanics?.statusLabel ?? 'Ready'})`
                   : selectedStation.id === 'barometric-tubes'
                     ? ` · [E] Barometric Tubes (${this.latestBarometric?.boilingTubeCount ?? 0}/3 Boiling)`
-                    : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+                    : selectedStation.id === 'hypsometer-instrument'
+                      ? ` · [E] Calibrate Hypsometer (${this.latestHypsometer?.operatingStateLabel ?? 'Uncalibrated'})`
+                      : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
             : ' · [Space] Test'
         : ' · Remote Inspection';
 
@@ -574,7 +580,9 @@ export class ForgePreviewScene implements BaseScene {
                 ? ` · [E] Configure Gears (${this.latestMechanics?.statusLabel ?? 'Ready'})`
                 : nearbyPlacement.id === 'barometric-tubes'
                   ? ` · [E] Barometric Tubes (${this.latestBarometric?.boilingTubeCount ?? 0}/3 Boiling)`
-                  : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
+                  : nearbyPlacement.id === 'hypsometer-instrument'
+                    ? ` · [E] Calibrate Hypsometer (${this.latestHypsometer?.operatingStateLabel ?? 'Uncalibrated'})`
+                    : ` · [E] Furnace Controls (${Math.round(this.latestHeat?.temperatureC ?? 25)}°C)`
           : ' · [E] Inspect';
         this.renderStationHighlight(
           ctx,

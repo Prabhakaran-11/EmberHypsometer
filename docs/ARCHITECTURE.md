@@ -5,8 +5,8 @@
 Ember Hypsometer separates deterministic Canvas simulation from React UI overlays:
 
 1. **Engine & Player Control (`src/engine/`)**:
-   - `GameEngine` owns all runtime subsystems, binds window/container resize + `beforeunload` + `visibilitychange` + `fullscreenchange` listeners, manages menu/pause/level-intro/furnace-panel/bellows-panel/gear-panel/barometric-panel/station/debug state, coordinates save/settings persistence, and exposes imperative navigation methods plus `subscribe()` for React UI synchronization.
-   - `PlayerController` runs delta-time horizontal acceleration/deceleration, gravity, jump impulse, and keyboard action polling (`A`/`D` or arrows, `W`/Up, `E`, `Q`, `Space`), suppressing gameplay controls when modal panels (`GearControlPanel`, `BarometricTubeControlPanel`) are open, and delegating spatial resolution to `CollisionManager`, proximity/interaction logic to `InteractionManager`, and pose blending to `PlayerAnimationController`.
+   - `GameEngine` owns all runtime subsystems, binds window/container resize + `beforeunload` + `visibilitychange` + `fullscreenchange` listeners, manages menu/pause/level-intro/furnace-panel/bellows-panel/gear-panel/barometric-panel/hypsometer-panel/station/debug state, coordinates save/settings persistence, and exposes imperative navigation methods plus `subscribe()` for React UI synchronization.
+   - `PlayerController` runs delta-time horizontal acceleration/deceleration, gravity, jump impulse, and keyboard action polling (`A`/`D` or arrows, `W`/Up, `E`, `Q`, `Space`), suppressing gameplay controls when modal panels (`GearControlPanel`, `BarometricTubeControlPanel`, `HypsometerControlPanel`) are open, and delegating spatial resolution to `CollisionManager`, proximity/interaction logic to `InteractionManager`, and pose blending to `PlayerAnimationController`.
    - `GameLoop` runs `requestAnimationFrame` with `performance.now()` delta-time computation clamped to `MAX_DELTA_TIME` (`0.05s`).
    - `GameStateManager` governs `MAIN_MENU`, `LEVEL_SELECT`, `HOW_TO_PLAY`, `SETTINGS`, `CONFIRM_NEW_GAME`, `CONFIRM_EXIT`, `EXITED`, `FORGE_PREVIEW`, and `PAUSED`, gating player gameplay controls, airflow decay, thermal simulation, mechanical crank progression, and barometric boiling physics strictly to active unpaused `FORGE_PREVIEW`.
    - `SceneManager` handles scene registration and clean `onEnter()` / `onExit()` lifecycle switching between `menu-preview` and `forge-preview`.
@@ -17,7 +17,7 @@ Ember Hypsometer separates deterministic Canvas simulation from React UI overlay
    - `AirPressureSimulation.ts`: Models normalized workshop air pressure (`0..1`) from pumping impulses and duct backpressure.
    - `CombustionModel.ts`: Evaluates smooth airflow-dependent `combustionEfficiency`, `fuelConsumptionMultiplier`, `flueCoolingMultiplier`, and `charcoalEfficiencyIndex`.
    - `DraftController.ts` & `BellowsController.ts`: Manage adjustable `0–100%` draft vent opening, manual pumping impulse (`+12%`, `0.6s` cooldown) blocked while gear-coupled (`'gear_automated'`), automated crank-synchronized pulses via `triggerAutomatedPump()`, and leather compression ratio.
-   - `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `AirflowSystem.ts`, `ResourceManager.ts`, and `HeatSystem.ts`: Enforce charcoal conservation, step thermal + airflow + mechanical + barometric simulation together, manage the **27-step Foothill Forge tutorial**, emit hysteresis-gated warnings, migrate Phase 6/7/8 saves cleanly, and handle `reset()` / `restore()`.
+   - `CharcoalInventory.ts`, `FuelSystem.ts`, `ThermalSimulation.ts`, `FurnaceController.ts`, `AirflowSystem.ts`, `ResourceManager.ts`, and `HeatSystem.ts`: Enforce charcoal conservation, step thermal + airflow + mechanical + barometric + hypsometer simulation together, manage the **36-step Foothill Forge tutorial**, emit hysteresis-gated warnings, handle calibration-invalidation rewinding, migrate Phase 6/7/8/9 saves cleanly, and handle `reset()` / `restore()`.
 
 3. **Coupled Gear & Transmission Simulation (`src/mechanics/`)**:
    - `MechanicalConfiguration.ts`: Defines `PITCH_MODULE_PX = 2.5`, 4 interchangeable gear specs (`small` 12T `r=15px`, `medium` 24T `r=30px`, `large` 36T `r=45px`, `heavy` 48T `r=60px`), drive baseline (`60 RPM CW`, `12` simulated torque units, `90%` mesh efficiency), `(45, 75, 90) px` Broken Transmission geometry, initial conserved 6-gear allocation, and 4 progressive hints.
@@ -31,17 +31,22 @@ Ember Hypsometer separates deterministic Canvas simulation from React UI overlay
    - `HeatTransferSystem.ts`, `SteamSystem.ts`, `BarometricTube.ts`: Step each tube independently via delta-time hearth heat transfer (`0.78` efficiency × valve %), ambient cooling, latent vaporization energy clamping at `T_bp`, cold-refill thermal mixing, automatic heat isolation when empty (`0 mL`), and 7 operating states (`cold`, `heating`, `near_boiling`, `boiling`, `cooling`, `low_water`, `empty`).
    - `MeasurementRecorder.ts`, `TubeController.ts`, `BarometricSimulation.ts`: Track `15s` consecutive stable boiling across all 3 tubes, validate boiling readings (`±1.0°C`), and expose `ReadOnlyHypsometerCalibrationData` for Phase 10+.
 
-5. **Rendering & Assets Layer (`src/rendering/`, `src/assets/`, `src/objects/`)**:
+5. **Hypsometer Calibration & Measurement Analysis (`src/hypsometer/`)**:
+   - `HypsometerConfiguration.ts`, `HypsometerState.ts`, `ReferenceStandard.ts`: Configure factory instrument error (`+2.5°C` offset, `1.015` slope scale), deterministic noise (`±0.15°C`), `0.1°C` readout quantization, `±0.3°C` acceptable tolerance, `3.0s` response delay, `5.0s` boiling stability hold, and certified independent standards (`Ref A = 0.0°C`, `Ref B = 100.0°C`).
+   - `MeasurementErrorModel.ts`, `CalibrationModel.ts`, `CalibrationController.ts`: Apply seeded 32-bit LCG noise and exponential probe response lag (`tau = 0.4s`), compute quantized raw/corrected readings (`scale >= 0.5` guard), manage Zero-Point (`-10..+10°C`) & Scale (`0.900..1.100`) screws, enforce two-point confirmation, and auto-invalidate verified standards on screw drift.
+   - `MeasurementValidator.ts`, `MeasurementAnalyzer.ts`, `HypsometerInstrument.ts`: Enforce calibrated state, active tube boiling, `≥ 50 mL` water, settled lag, `5.0s` consecutive stability, and duplicate-tube prevention; compute `Mean`, `Min`, `Max`, `Range`, `StdDev`, and `Uncertainty`; and expose read-only `ReadOnlyElevationInputData` for Phase 11+ without computing elevation yet.
+
+6. **Rendering & Assets Layer (`src/rendering/`, `src/assets/`, `src/objects/`)**:
    - `CanvasScaler` fits a `1280 × 720` logical coordinate space inside any viewport while preserving 16:9 aspect ratio, scaling backing resolution by `devicePixelRatio` (capped at `2`), and translating pointer client coordinates back to logical space.
    - `ProceduralTextures` caches offscreen stone masonry, oak timber grain, and riveted iron plate canvases during initialization via `AssetRegistry`.
-   - `ForgeEnvironmentRenderer`, `BellowsRig`, `GearPlaceholder`, `PipeAssembly`, `Furnace`, `CharcoalStorage`, and `LightingRenderer` render the layered workshop, articulated leather/handle/damper/gear-coupled bellows assembly, live installed coupled gear train & overhead crank linkage, 3 live bubbling/steaming glass barometric water tubes with valve gauges, airflow-reactive chamber flames and coals, pooled atmospheric particles (`EmberPool`, `EnvironmentalParticlePool`, `SmokePool`), contextual nameplates, and optional `CollisionDebugRenderer` wireframe overlay on `F3`.
+   - `ForgeEnvironmentRenderer`, `BellowsRig`, `GearPlaceholder`, `PipeAssembly`, `Workbench`, `Furnace`, `CharcoalStorage`, and `LightingRenderer` render the layered workshop, articulated leather/handle/damper/gear-coupled bellows assembly, live installed coupled gear train & overhead crank linkage, 3 live bubbling/steaming glass barometric water tubes with valve gauges, live workbench hypsometer mercury stem & calibration indicator stud, airflow-reactive chamber flames and coals, pooled atmospheric particles (`EmberPool`, `EnvironmentalParticlePool`, `SmokePool`), contextual nameplates, and optional `CollisionDebugRenderer` wireframe overlay on `F3`.
 
-6. **Collision, Interaction, Input, Audio & Persistence (`src/physics/`, `src/interaction/`, `src/input/`, `src/audio/`, `src/utils/`)**:
+7. **Collision, Interaction, Input, Audio & Persistence (`src/physics/`, `src/interaction/`, `src/input/`, `src/audio/`, `src/utils/`)**:
    - `CollisionManager` (`CollisionSystem` facade) enforces room boundaries (`x: 68..1210`, `floorY: 595`, `minY: 56`), full solid obstacles, one-way elevated platforms, and `ensureSafePosition()` anti-trapping guarantees.
-   - `InteractionManager` (`InteractionSystem` adapter) manages all 8 `FORGE_WORKSTATIONS`, priority + distance + availability proximity scoring (ensuring operational stations outrank unavailable fixtures beneath them while preserving `Q` cycling), remote inspection (mouse / `Prev` / `Next`) vs range-gated physical activation (`E` / `Space`).
+   - `InteractionManager` (`InteractionSystem` adapter) manages all 8 `FORGE_WORKSTATIONS`, priority + distance + availability proximity scoring (ensuring operational stations outrank unavailable fixtures beneath them while preserving `Q` cycling and clean floor/workbench reachability), remote inspection (mouse / `Prev` / `Next`) vs range-gated physical activation (`E` / `Space`).
    - `InputManager` ignores key-hold repeats (`event.repeat`) on single-press actions (`E`, `Q`, `Space`, `Escape`, `F3`), suppresses browser `F3` search popups, and clears held keys on `window.blur`.
-   - `AudioManager` synthesizes Web Audio API airflow-scaled hearth/duct ambience, fire crackles, bellows compress/expand rushes, draft damper clicks, charcoal collect/load thuds, ignition/extinguish bursts, gear placement/removal/engagement/RPM-tick/jam/overload cues, water pours, brass valve clicks, boiling bubble/steam ticks, measurement chimes, overheat/excessive-airflow/fuel-depletion alerts, and UI/foley cues.
-   - `storage.ts` validates versioned `SaveData` (including clamped `heatState`, optional `airflowState`, `mechanicalState` with zero-duplication checks, `barometricState` with `3750 mL` water-conservation checks backwards-compatible with Phases 2–8 saves, and optional `playerState`) and `GameSettings` in `localStorage`.
+   - `AudioManager` synthesizes Web Audio API airflow-scaled hearth/duct ambience, fire crackles, bellows compress/expand rushes, draft damper clicks, charcoal collect/load thuds, ignition/extinguish bursts, gear placement/removal/engagement/RPM-tick/jam/overload cues, water pours, brass valve clicks, boiling bubble/steam ticks, hypsometer screw clicks, reference verification chimes, calibration confirmation/invalidation alerts, puzzle completion fanfare, and UI/foley cues.
+   - `storage.ts` validates versioned `SaveData` (including clamped `heatState`, optional `airflowState`, `mechanicalState` with zero-duplication checks, `barometricState` with `3750 mL` water-conservation checks, `hypsometerState` with duplicate-tube rejection backwards-compatible with Phases 2–9 saves, and optional `playerState`) and `GameSettings` in `localStorage`.
 
 ---
 
@@ -126,13 +131,28 @@ netTempRate        = (incomingHeatRate - ambientLossRate) * heatCapacityFactor(w
 
 ---
 
-## 6. Range-Gated Equipment & Upcoming Extensions (`src/interaction/`)
+## 6. Phase 10 Hypsometer Two-Point Calibration & Error Model (`src/hypsometer/`)
 
-- **Operational in Phase 9**:
+```text
+rawReadingC       = quantize01(sensorTrueC * 1.015 + 2.5 + deterministicNoiseC)
+correctedReadingC = quantize01((rawReadingC - estimatedOffsetC) / max(0.5, estimatedScaleFactor))
+calibrationError  = correctedReadingC - certifiedReferenceTempC
+```
+
+- **Certified Reference Standards**: `Ref A = 0.0°C` (Triple-Point Ice Bath) and `Ref B = 100.0°C` (Hermetic Sea-Level Reference Bath), strictly decoupled from Foothill Forge's `93.65 kPa` atmospheric boiling point (`97.8°C`). Both must verify within `±0.3°C` after the `3.0s` thermal response lag settles before `confirmCalibration()` succeeds.
+- **Invalidation & Non-Destructive Measurement**: Moving Zero-Point Offset (`-10..+10°C`) or Scale Factor (`0.900..1.100`) automatically invalidates any verified reference shifted outside `±0.3°C` and rewinds affected calibration objectives without mutating barometric water temperatures or pressure.
+- **Tube Stability & Statistics**: Measuring boiling `Tube A`, `Tube B`, and `Tube C` requires `calibrationConfirmed`, `≥ 50 mL` water, active stable boiling, settled `3.0s` lag, and `5.0s` consecutive stability hold. `MeasurementAnalyzer` outputs `Mean`, `Min`, `Max`, `Range`, `StdDev`, and `Uncertainty` via `ReadOnlyElevationInputData` for Phase 11+.
+
+---
+
+## 7. Range-Gated Equipment & Upcoming Extensions (`src/interaction/`)
+
+- **Operational in Phase 10**:
   - `charcoal-storage` (`E` / `Space` nearby collects `+5` charcoal).
   - `cinder-hearth` (`E` / `Space` nearby toggles `FurnaceControlPanel`).
   - `bellows-assembly` (`E` nearby toggles `BellowsControlPanel`; `Space` pumps manually with `0.6s` cooldown when uncoupled; Draft Vent `0–100%` regulates tuyere opening).
   - `coupled-gear-mechanism` (`E` nearby toggles `GearControlPanel`; configures interchangeable gears, operates input crank drive, and engages/disengages automated bellows transmission).
   - `barometric-tubes` (`E` nearby toggles `BarometricTubeControlPanel`; regulates `0–100%` tube heat valves, refills `+100 mL` water from reservoir, monitors Antoine boiling equilibrium, and records calibrated boiling temperatures).
-- **Upcoming Phases (10–20)**:
-  - `pressure-gauge`, `blacksmith-workbench` remain `unavailable`; `hypsometer-instrument` remains `locked` until Phase 10+ elevation calculation consumes `ReadOnlyHypsometerCalibrationData`. Future phases activate mechanisms via `InteractionManager.registerInteractable()`.
+  - `hypsometer-instrument` (`E` nearby toggles `HypsometerControlPanel`; tunes Zero-Point & Scale screws, verifies `Ref A` & `Ref B`, confirms two-point calibration, holds `5.0s` boiling stability on Tubes A–C, and verifies scientific statistical analysis).
+- **Upcoming Phases (11–20)**:
+  - `pressure-gauge` and `blacksmith-workbench` remain `unavailable`; elevation computation consumes `ReadOnlyElevationInputData` starting in Phase 11+. Future phases activate mechanisms via `InteractionManager.registerInteractable()`.

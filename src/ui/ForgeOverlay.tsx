@@ -2,6 +2,11 @@ import { TubeId } from '../barometric/BarometricConfiguration';
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { GameState } from '../engine/types';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
+import {
+  HypsometerProbeSource,
+  ReferenceStandardId,
+} from '../hypsometer/HypsometerConfiguration';
+import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { getStationInteractionMeta } from '../interaction/InteractionManager';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
@@ -11,6 +16,7 @@ import { BarometricTubeControlPanel } from './BarometricTubeControlPanel';
 import { BellowsControlPanel } from './BellowsControlPanel';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
+import { HypsometerControlPanel } from './HypsometerControlPanel';
 
 interface ForgeOverlayProps {
   gameState: GameState;
@@ -26,10 +32,12 @@ interface ForgeOverlayProps {
   heat: HeatSystemSnapshot;
   mechanics: MechanicalSimulationSnapshot;
   barometric: BarometricSimulationSnapshot;
+  hypsometer: HypsometerSnapshot;
   furnacePanelOpen: boolean;
   bellowsPanelOpen: boolean;
   gearPanelOpen: boolean;
   barometricPanelOpen: boolean;
+  hypsometerPanelOpen: boolean;
   reducedMotion: boolean;
   debugEnabled: boolean;
   muted: boolean;
@@ -39,6 +47,16 @@ interface ForgeOverlayProps {
   onCloseBellowsPanel: () => void;
   onCloseGearPanel: () => void;
   onCloseBarometricPanel: () => void;
+  onCloseHypsometerPanel: () => void;
+  onSelectHypsometerSource: (source: HypsometerProbeSource) => void;
+  onAdjustHypsometerOffset: (offsetC: number) => void;
+  onAdjustHypsometerScale: (scaleFactor: number) => void;
+  onVerifyHypsometerReference: (id: ReferenceStandardId) => void;
+  onConfirmHypsometerCalibration: () => void;
+  onRecordHypsometerMeasurement: () => void;
+  onCompleteHypsometerAnalysis: () => void;
+  onResetHypsometerCalibration: () => void;
+  onRequestHypsometerHint: () => void;
   onSelectBarometricTube: (tubeId: TubeId) => void;
   onSetBarometricValve: (tubeId: TubeId, nextPct: number) => void;
   onRefillBarometricTube: (tubeId: TubeId) => void;
@@ -81,10 +99,12 @@ export function ForgeOverlay({
   heat,
   mechanics,
   barometric,
+  hypsometer,
   furnacePanelOpen,
   bellowsPanelOpen,
   gearPanelOpen,
   barometricPanelOpen,
+  hypsometerPanelOpen,
   reducedMotion,
   debugEnabled,
   muted,
@@ -94,6 +114,16 @@ export function ForgeOverlay({
   onCloseBellowsPanel,
   onCloseGearPanel,
   onCloseBarometricPanel,
+  onCloseHypsometerPanel,
+  onSelectHypsometerSource,
+  onAdjustHypsometerOffset,
+  onAdjustHypsometerScale,
+  onVerifyHypsometerReference,
+  onConfirmHypsometerCalibration,
+  onRecordHypsometerMeasurement,
+  onCompleteHypsometerAnalysis,
+  onResetHypsometerCalibration,
+  onRequestHypsometerHint,
   onSelectBarometricTube,
   onSetBarometricValve,
   onRefillBarometricTube,
@@ -134,6 +164,7 @@ export function ForgeOverlay({
   const isBellowsInRange = nearbyStationIds.includes('bellows-assembly');
   const isGearsInRange = nearbyStationIds.includes('coupled-gear-mechanism');
   const isBarometricInRange = nearbyStationIds.includes('barometric-tubes');
+  const isHypsometerInRange = nearbyStationIds.includes('hypsometer-instrument');
   const selectedBarometricTube =
     barometric.tubes.find((t) => t.id === barometric.selectedTubeId) ?? barometric.tubes[0];
 
@@ -204,6 +235,13 @@ export function ForgeOverlay({
         100,
     ),
   );
+  const hypsometerStabilityPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (hypsometer.stabilityHoldSeconds / Math.max(1, hypsometer.requiredStabilitySeconds)) * 100,
+    ),
+  );
 
   const airflowToneClass =
     heat.airflowBand === 'excessive'
@@ -267,6 +305,9 @@ export function ForgeOverlay({
     }
     if (stationId === 'barometric-tubes') {
       return `Tubes: ${barometric.boilingTubeCount}/3 Boiling · Tube ${selectedBarometricTube.shortLabel}: ${selectedBarometricTube.temperatureC.toFixed(1)}°C (${Math.round(selectedBarometricTube.waterMl)} mL) · Atm ${barometric.atmosphericPressureKpa.toFixed(1)} kPa (Tbp ${barometric.theoreticalBoilingPointC.toFixed(1)}°C) · Reservoir ${Math.round(barometric.reservoirMl)} mL${inRange ? ' · Press E for Barometric Controls' : ' · Approach workbench tubes to operate'}`;
+    }
+    if (stationId === 'hypsometer-instrument') {
+      return `Hypsometer: ${hypsometer.operatingStateLabel} · Cal: ${hypsometer.calibrationStatusLabel} · Source: ${hypsometer.activeSourceLabel} · Corrected: ${hypsometer.correctedReadingC.toFixed(1)}°C (Raw ${hypsometer.rawReadingC.toFixed(1)}°C) · Recorded: ${hypsometer.recordedCount}/3${inRange ? ' · Press E to Calibrate Hypsometer' : ' · Approach workbench hypsometer to calibrate'}`;
     }
     return null;
   };
@@ -460,6 +501,37 @@ export function ForgeOverlay({
                 Boil {barometric.boilingTubeCount}/3
               </span>
             </div>
+
+            <span aria-hidden="true" className="text-stone-700 hidden xl:inline">|</span>
+
+            {/* Hypsometer Calibration Telemetry */}
+            <div
+              className="flex items-center gap-1.5 font-mono-tabular"
+              title="Hypsometer Calibration Status, Corrected Reading, and Scientific Tube Recordings."
+            >
+              <span className="text-stone-400">Hypso</span>
+              <strong
+                className={
+                  hypsometer.analysisCompleted
+                    ? 'text-emerald-300'
+                    : hypsometer.calibrationConfirmed
+                      ? 'text-amber-300'
+                      : hypsometer.calibrationStatus === 'invalidated'
+                        ? 'text-red-400'
+                        : 'text-stone-200'
+                }
+              >
+                {hypsometer.correctedReadingC.toFixed(1)}°C
+              </strong>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className={hypsometer.calibrationConfirmed ? 'text-amber-200' : 'text-stone-400'}>
+                {hypsometer.calibrationConfirmed ? 'Cal OK' : hypsometer.calibrationStatusLabel}
+              </span>
+              <span aria-hidden="true" className="text-stone-600">·</span>
+              <span className={hypsometer.allThreeTubesRecorded ? 'text-emerald-300' : 'text-stone-300'}>
+                {hypsometer.recordedCount}/3
+              </span>
+            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
@@ -515,7 +587,7 @@ export function ForgeOverlay({
           <div className="bg-[#110E0C]/86 border border-[#8C6239]/50 px-3 py-1.5 text-xs flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="font-mono-tabular font-semibold text-[#D48349]">
               {heat.tutorialCompleted
-                ? 'Hearth Tutorial Complete'
+                ? 'Forge Calibration Complete'
                 : `Objective ${heat.objectiveIndex + 1}/${heat.totalObjectives}`}
             </span>
             <span aria-hidden="true" className="text-stone-600">·</span>
@@ -604,6 +676,23 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
+            {!heat.tutorialCompleted &&
+              (heat.objectiveIndex === 32 ||
+                heat.objectiveIndex === 33 ||
+                heat.objectiveIndex === 34) && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-amber-300 font-semibold">
+                    Probe Stability {hypsometer.stabilityHoldSeconds.toFixed(1)}/{hypsometer.requiredStabilitySeconds.toFixed(1)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-emerald-400 transition-all duration-100"
+                      style={{ width: `${hypsometerStabilityPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
             <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
           </div>
 
@@ -695,6 +784,27 @@ export function ForgeOverlay({
         />
       )}
 
+      {/* Hypsometer Calibration Control Panel (opened by pressing E near Hypsometer Instrument) */}
+      {hypsometerPanelOpen && !isPaused && !showLevelIntro && (
+        <HypsometerControlPanel
+          hypsometer={hypsometer}
+          barometric={barometric}
+          isInRange={isHypsometerInRange}
+          reducedMotion={reducedMotion}
+          onSelectSource={onSelectHypsometerSource}
+          onAdjustOffset={onAdjustHypsometerOffset}
+          onAdjustScale={onAdjustHypsometerScale}
+          onVerifyReference={onVerifyHypsometerReference}
+          onConfirmCalibration={onConfirmHypsometerCalibration}
+          onRecordMeasurement={onRecordHypsometerMeasurement}
+          onCompleteAnalysis={onCompleteHypsometerAnalysis}
+          onResetCalibration={onResetHypsometerCalibration}
+          onRequestHint={onRequestHypsometerHint}
+          onClose={onCloseHypsometerPanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
       {/* Bottom Floor Equipment Information & Controls Panel (sits below y=595) */}
       <section
         aria-label="Equipment Information Panel"
@@ -767,7 +877,9 @@ export function ForgeOverlay({
                           ? 'Press E to Configure Gears'
                           : nearbyStation.id === 'barometric-tubes'
                             ? 'Press E to Operate Barometric Tubes'
-                            : 'Press E to Inspect'}
+                            : nearbyStation.id === 'hypsometer-instrument'
+                              ? 'Press E to Calibrate Hypsometer'
+                              : 'Press E to Inspect'}
                 </span>
                 {nearbyStationIds.length > 1 && (
                   <>
@@ -786,19 +898,19 @@ export function ForgeOverlay({
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Gears & Barometric Tubes'}
+                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Gears, Tubes & Hypsometer'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Heat the Cinder Hearth, regulate Bellows & Gears, and boil all 3 Barometric Tubes'}
+                  : 'Heat the Hearth, boil all 3 Barometric Tubes, and calibrate the Brass Hypsometer'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
+            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
           </p>
         </div>
 

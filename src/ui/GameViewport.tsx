@@ -3,6 +3,7 @@ import { BarometricSimulation } from '../barometric/BarometricSimulation';
 import { GameEngine } from '../engine/GameEngine';
 import { EngineSnapshot } from '../engine/types';
 import { HeatSystem } from '../heat/HeatSystem';
+import { HypsometerInstrument } from '../hypsometer/HypsometerInstrument';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
 import { MechanicalSimulation } from '../mechanics/MechanicalSimulation';
 import { DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
@@ -33,10 +34,12 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   heat: new HeatSystem().getSnapshot(),
   mechanics: new MechanicalSimulation().getSnapshot(),
   barometric: new BarometricSimulation().getSnapshot(),
+  hypsometer: new HypsometerInstrument().getSnapshot(),
   furnacePanelOpen: false,
   bellowsPanelOpen: false,
   gearPanelOpen: false,
   barometricPanelOpen: false,
+  hypsometerPanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -168,10 +171,12 @@ export function GameViewport() {
               heat={snapshot.heat}
               mechanics={snapshot.mechanics}
               barometric={snapshot.barometric}
+              hypsometer={snapshot.hypsometer}
               furnacePanelOpen={snapshot.furnacePanelOpen}
               bellowsPanelOpen={snapshot.bellowsPanelOpen}
               gearPanelOpen={snapshot.gearPanelOpen}
               barometricPanelOpen={snapshot.barometricPanelOpen}
+              hypsometerPanelOpen={snapshot.hypsometerPanelOpen}
               reducedMotion={snapshot.settings.reducedMotion}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
@@ -181,6 +186,16 @@ export function GameViewport() {
               onCloseBellowsPanel={() => engine?.closeBellowsPanel()}
               onCloseGearPanel={() => engine?.closeGearPanel()}
               onCloseBarometricPanel={() => engine?.closeBarometricPanel()}
+              onCloseHypsometerPanel={() => engine?.closeHypsometerPanel()}
+              onSelectHypsometerSource={(source) => engine?.selectHypsometerSource(source)}
+              onAdjustHypsometerOffset={(offsetC) => engine?.adjustHypsometerOffset(offsetC)}
+              onAdjustHypsometerScale={(scaleFactor) => engine?.adjustHypsometerScale(scaleFactor)}
+              onVerifyHypsometerReference={(id) => engine?.verifyHypsometerReference(id)}
+              onConfirmHypsometerCalibration={() => engine?.confirmHypsometerCalibration()}
+              onRecordHypsometerMeasurement={() => engine?.recordHypsometerMeasurement()}
+              onCompleteHypsometerAnalysis={() => engine?.completeHypsometerAnalysis()}
+              onResetHypsometerCalibration={() => engine?.resetHypsometerCalibration()}
+              onRequestHypsometerHint={() => engine?.requestHypsometerHint()}
               onSelectBarometricTube={(tubeId) => engine?.selectBarometricTube(tubeId)}
               onSetBarometricValve={(tubeId, nextPct) =>
                 engine?.setBarometricValve(tubeId, nextPct)
