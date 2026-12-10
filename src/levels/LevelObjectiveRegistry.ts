@@ -61,7 +61,22 @@ export type HighRidgeObjectiveId =
   | 'l2-operate-bellows'
   | 'l2-reach-stable-operating-temp'
   | 'l2-maintain-stability-20s'
-  | 'l2-complete-frozen-hearth';
+  | 'l2-complete-frozen-hearth'
+  | 'l2-approach-advanced-gears'
+  | 'l2-inspect-frozen-transmission'
+  | 'l2-assemble-compound-gears'
+  | 'l2-establish-cw-compound-path'
+  | 'l2-achieve-frozen-speed-torque'
+  | 'l2-operate-frozen-transmission-15s'
+  | 'l2-inspect-equipment-condition'
+  | 'l2-apply-gear-lubrication'
+  | 'l2-engage-auto-bellows-level2'
+  | 'l2-balance-wind-shield-and-bellows'
+  | 'l2-maintain-optimal-airflow-wind'
+  | 'l2-stabilize-hearth-temp-wind'
+  | 'l2-keep-stress-below-critical'
+  | 'l2-complete-mountain-wind-30s'
+  | 'l2-complete-against-mountain-wind';
 
 export type TutorialObjectiveId = FoothillObjectiveId | HighRidgeObjectiveId;
 
@@ -451,7 +466,112 @@ export const HIGH_RIDGE_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     id: 'l2-complete-frozen-hearth',
     order: 11,
     title: 'The Frozen Hearth Complete',
-    hint: 'Hearth stabilized against alpine gusts — prepare for upcoming scientific ridge expeditions.',
+    hint: 'Hearth stabilized against alpine gusts — prepare for advanced mechanical challenges.',
+    stationHint: 'High Ridge Hearth',
+  },
+  {
+    id: 'l2-approach-advanced-gears',
+    order: 12,
+    title: 'Approach Advanced Gear Mechanism',
+    hint: 'Walk to the heavy iron Coupled Gear Mechanism on the far right bay of High Ridge Hearth.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-inspect-frozen-transmission',
+    order: 13,
+    title: 'Inspect The Frozen Transmission',
+    hint: 'Press E at the Coupled Gear Mechanism to inspect the compound shafts and 12T–60T gear rack.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-assemble-compound-gears',
+    order: 14,
+    title: 'Assemble Compound Gear Train',
+    hint: 'Mount meshed gears from Input to Compound Front, Compound Rear, and Output without overlaps or jams.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-establish-cw-compound-path',
+    order: 15,
+    title: 'Couple Compound Shafts (CW)',
+    hint: 'Complete at least 2 external meshes using the shared Compound Shaft to achieve Clockwise (CW) output rotation.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-achieve-frozen-speed-torque',
+    order: 16,
+    title: 'Achieve 15–25 RPM & ≥25 Torque',
+    hint: 'Configure the compound ratio to deliver 15–25 RPM CW and at least 25 simulated torque units with zero diverted branch loss.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-operate-frozen-transmission-15s',
+    order: 17,
+    title: 'Stabilize Transmission for 15s',
+    hint: 'Start Transmission and run your valid compound gear network steadily for 15 consecutive seconds.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-inspect-equipment-condition',
+    order: 18,
+    title: 'Inspect Equipment Condition',
+    hint: 'Use Inspect Condition in Equipment Maintenance to check cold-start resistance and bearing stress.',
+    stationHint: 'Equipment Maintenance',
+  },
+  {
+    id: 'l2-apply-gear-lubrication',
+    order: 19,
+    title: 'Apply Gear Lubricant',
+    hint: 'Apply lubricant (5 discrete charges available) to reduce cold-start bearing friction and mechanical stress.',
+    stationHint: 'Equipment Maintenance',
+  },
+  {
+    id: 'l2-engage-auto-bellows-level2',
+    order: 20,
+    title: 'Engage Automatic Bellows Drive',
+    hint: 'Click Engage Bellows in the Advanced Gear Control Panel to power the bellows mechanically.',
+    stationHint: 'Coupled Gear Mechanism',
+  },
+  {
+    id: 'l2-balance-wind-shield-and-bellows',
+    order: 21,
+    title: 'Balance Wind Shield & Drive',
+    hint: 'Keep Wind Shield raised (≥ 50%, ideally 75–100%) while automatic bellows drive runs below Critical stress.',
+    stationHint: 'Wind Shield & Gears',
+  },
+  {
+    id: 'l2-maintain-optimal-airflow-wind',
+    order: 22,
+    title: 'Hold 60–80% Auto Airflow',
+    hint: 'Tune the Draft Vent (70–100%) and Wind Shield so gear-driven airflow settles inside the 60%–80% Optimal zone.',
+    stationHint: 'Bellows & Wind Shield',
+  },
+  {
+    id: 'l2-stabilize-hearth-temp-wind',
+    order: 23,
+    title: 'Stabilize Hearth Heat (850–950°C)',
+    hint: 'Keep charcoal loaded in Cinder Hearth and hold 850°C–950°C under automatic bellows drive.',
+    stationHint: 'Cinder Hearth & Gears',
+  },
+  {
+    id: 'l2-keep-stress-below-critical',
+    order: 24,
+    title: 'Maintain Safe Mechanical Stress',
+    hint: 'Keep Equipment Condition below Critical while 850–950°C furnace heat and 60–80% airflow hold together.',
+    stationHint: 'Gear Maintenance & Hearth',
+  },
+  {
+    id: 'l2-complete-mountain-wind-30s',
+    order: 25,
+    title: 'Hold Mountain Wind Challenge (30s)',
+    hint: 'Maintain 850–950°C, 60–80% airflow, automatic bellows operation, and < Critical stress for 30 consecutive seconds.',
+    stationHint: 'Against the Mountain Wind',
+  },
+  {
+    id: 'l2-complete-against-mountain-wind',
+    order: 26,
+    title: 'Against the Mountain Wind Complete',
+    hint: 'High Ridge automatic bellows and compound transmission mastered — ready for upcoming scientific assays.',
     stationHint: 'High Ridge Hearth',
   },
 ];

@@ -234,6 +234,19 @@ export class GameEngine {
         gearPanelInspected: snap.gearPanelInspected,
         automatedAirflowHoldSeconds: snap.automatedAirflowHoldSeconds,
         automatedEquilibriumHoldSeconds: snap.automatedEquilibriumHoldSeconds,
+        stressPct: mechSnap.stress.stressPct,
+        coldWarmupProgress: mechSnap.stress.coldWarmupProgress,
+        peakStressPct: mechSnap.stress.peakStressPct,
+        recoverableJamActive: mechSnap.condition.recoverableJamActive,
+        jamCause: mechSnap.condition.jamCause,
+        criticalHoldSeconds: mechSnap.condition.criticalHoldSeconds,
+        lubricantRemaining: mechSnap.maintenance.lubricantRemaining,
+        applicationsUsed: mechSnap.maintenance.applicationsUsed,
+        lubricationQualityPct: mechSnap.maintenance.lubricationQualityPct,
+        conditionInspected: mechSnap.maintenance.conditionInspected,
+        jamsClearedCount: mechSnap.maintenance.jamsClearedCount,
+        mountainWindHoldSeconds: mechSnap.mountainStability.holdSeconds,
+        mountainWindChallengeCompleted: mechSnap.mountainStability.challengeCompleted,
       },
       barometricState: (() => {
         const baro = this.heatSystem.barometric.getSnapshot();
@@ -1517,7 +1530,11 @@ export class GameEngine {
       this.audio.playObjectiveComplete();
     }
     this.persistActivePlayerState();
-    this.setTransientMessage('Broken Transmission reset to initial forge state.');
+    this.setTransientMessage(
+      this.activeLevelId === LEVEL_2_ID
+        ? 'The Frozen Transmission reset to initial ridge state.'
+        : 'Broken Transmission reset to initial forge state.',
+    );
     this.syncMechanicalAudio();
     this.notify();
   }
@@ -1627,6 +1644,59 @@ export class GameEngine {
     this.audio.playUiClick();
     this.persistActivePlayerState();
     this.setTransientMessage(`Hint ${res.hintLevel}/${res.maxHints}: ${res.hint}`, 5.5);
+    this.notify();
+  }
+
+  public inspectGearCondition(): void {
+    if (!this.ensureGearStationInRange('inspect gear condition')) return;
+    const res = this.heatSystem.inspectGearCondition();
+    this.audio.playEquipmentSelect();
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.persistActivePlayerState();
+    this.setTransientMessage(res.message, 4.6);
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public applyGearLubricant(): void {
+    if (!this.ensureGearStationInRange('apply gear lubricant')) return;
+    const res = this.heatSystem.applyGearLubricant();
+    if (res.ok) {
+      this.audio.playGearLubricate();
+      if (this.activeLevelId === LEVEL_2_ID) {
+        this.highRidgeHearthScene.triggerGearLubricationVisual();
+      }
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message, 4.4);
+    this.syncMechanicalAudio();
+    this.notify();
+  }
+
+  public clearGearJam(): void {
+    if (!this.ensureGearStationInRange('clear a gear jam')) return;
+    const res = this.heatSystem.clearGearJam();
+    if (res.ok) {
+      this.audio.playJamCleared();
+      if (this.activeLevelId === LEVEL_2_ID) {
+        this.highRidgeHearthScene.triggerInspectAnimation();
+      }
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playMechanismBlocked();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.message, 4.6);
+    this.syncMechanicalAudio();
     this.notify();
   }
 
@@ -2121,9 +2191,16 @@ export class GameEngine {
         if (heatEvents.mechanicalPuzzleSolved) {
           this.audio.playTransmissionSuccess();
         }
+        if (heatEvents.enteredCriticalStress) {
+          this.audio.playEquipmentStressWarning();
+        }
+        if (heatEvents.mountainChallengeJustCompleted) {
+          this.audio.playMountainChallengeSuccess();
+        }
         if (
           heatEvents.mechanicalFailureTriggered === 'gear_jam' ||
-          heatEvents.mechanicalFailureTriggered === 'gear_overlap'
+          heatEvents.mechanicalFailureTriggered === 'gear_overlap' ||
+          heatEvents.jamJustTriggered
         ) {
           this.audio.playGearJam();
         } else if (heatEvents.mechanicalFailureTriggered === 'mechanical_overload') {
@@ -2157,7 +2234,7 @@ export class GameEngine {
           if (heatEvents.tutorialJustCompleted) {
             this.setTransientMessage(
               this.activeLevelId === LEVEL_2_ID
-                ? 'The Frozen Hearth Complete! High Ridge furnace stabilized against sub-zero winds.'
+                ? 'Against the Mountain Wind Complete! High Ridge compound gear drive and furnace stabilized.'
                 : 'The Height of the Forge Complete! Survey logged in the Scientific Observation Journal.',
               6.0,
             );
@@ -2171,7 +2248,8 @@ export class GameEngine {
           .join(',');
         const envSnap = heatSnap.environment;
         const envSync = `${this.activeLevelId}|${Math.round(envSnap.windIntensityPct)}|${envSnap.windDirection}|${envSnap.gustActive}|${envSnap.windShieldPositionPct}|${envSnap.environmentalHeatLossMultiplier.toFixed(2)}|${envSnap.warningLevel}|${heatSnap.frozenHearthHoldSeconds.toFixed(1)}|${heatSnap.essentialResourcesExhausted}`;
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${elevSnap.stage}|${elevSnap.sourceValidated}|${elevSnap.puzzleSolved}|${elevSnap.journalCount}|${compSnap.unlockedAchievementCount}|${compSnap.checklist.readyForTrialSubmission}|${toastId}|${tubeSync}|${envSync}|${heatSnap.activeWarning?.code ?? ''}`;
+        const l2MechSync = `${Math.round(mechSnap.stress.stressPct)}|${mechSnap.condition.condition}|${mechSnap.maintenance.lubricantRemaining}|${Math.round(mechSnap.maintenance.lubricationQualityPct)}|${mechSnap.mountainStability.holdSeconds.toFixed(1)}|${mechSnap.mountainStability.challengeCompleted}|${mechSnap.mountainStability.blockingReason ?? ''}`;
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${elevSnap.stage}|${elevSnap.sourceValidated}|${elevSnap.puzzleSolved}|${elevSnap.journalCount}|${compSnap.unlockedAchievementCount}|${compSnap.checklist.readyForTrialSubmission}|${toastId}|${tubeSync}|${envSync}|${l2MechSync}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
@@ -2188,6 +2266,9 @@ export class GameEngine {
             heatEvents.enteredExpanding ||
             heatEvents.automatedPulseTriggered ||
             heatEvents.mechanicalPuzzleSolved ||
+            heatEvents.enteredCriticalStress ||
+            heatEvents.jamJustTriggered ||
+            heatEvents.mountainChallengeJustCompleted ||
             heatEvents.mechanicalFailureTriggered !== null ||
             heatEvents.barometricAllBoilingNow ||
             heatEvents.barometricLowWaterTriggered ||

@@ -57,13 +57,13 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
 
         <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-2">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Level 1 Trial &amp; Level 2 High Ridge Hearth (Phase 13)
+            Available Now · Level 1 Trial &amp; Level 2 Compound Transmission (Phase 14)
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
             Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. In <strong className="text-stone-100">Foothill Forge</strong>, fire the Cinder Hearth, automate Bellows via Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer (<span className="font-mono-tabular text-stone-100">0.0°C</span> &amp; <span className="font-mono-tabular text-stone-100">100.0°C</span> standards within <span className="font-mono-tabular text-stone-100">±0.3°C</span>), and complete <strong className="text-amber-200">The Forge Master&apos;s Trial</strong> to unlock <strong className="text-sky-200">Level 2: High Ridge Hearth</strong>.
           </p>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            In <strong className="text-sky-200">High Ridge Hearth</strong>, sub-zero (<span className="font-mono-tabular text-stone-100">-10°C</span>) ridge winds drain hearth heat faster and disrupt draft airflow. Inspect the <strong className="text-sky-200">Mountain Weather Station</strong>, position the <strong className="text-sky-200">Hearth Wind Shield</strong> shutter, and ration limited charcoal reserves to stabilize the furnace through gusts.
+            In <strong className="text-sky-200">High Ridge Hearth</strong>, shield the hearth against <span className="font-mono-tabular text-stone-100">-10°C</span> mountain gusts, assemble <strong className="text-amber-200">The Frozen Transmission</strong> using compound coaxial shafts (<span className="font-mono-tabular text-stone-100">12T–60T</span> gears), manage mechanical stress with <span className="font-mono-tabular text-stone-100">5</span> lubricant charges, and sustain <span className="font-mono-tabular text-stone-100">850–950°C</span> for <span className="font-mono-tabular text-stone-100">30s</span> under automatic bellows drive.
           </p>
         </section>
 
@@ -72,7 +72,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 14–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 15–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

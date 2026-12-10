@@ -35,8 +35,10 @@ import {
 } from '../mechanics/MechanicalSimulation';
 import {
   DEFAULT_MECHANICAL_CONFIG,
+  FROZEN_TRANSMISSION_CONFIG,
   MechanicalSystemConfig,
 } from '../mechanics/MechanicalConfiguration';
+import { MaintenanceActionResult } from '../mechanics/MaintenanceController';
 import {
   LEVEL_1_ID,
   LEVEL_2_ID,
@@ -192,7 +194,10 @@ export interface HeatStepEvents {
   enteredExpanding: boolean;
   automatedPulseTriggered: boolean;
   mechanicalPuzzleSolved: boolean;
+  mountainChallengeJustCompleted: boolean;
   mechanicalFailureTriggered: MechanicalFailureCode | null;
+  jamJustTriggered: boolean;
+  enteredCriticalStress: boolean;
   barometricAllBoilingNow: boolean;
   barometricLowWaterTriggered: boolean;
   barometricEmptyTriggered: boolean;
@@ -285,7 +290,11 @@ export class HeatSystem {
     this.config = profile.heat;
     this.barometricConfig = profile.barometric;
     this.resources = new ResourceManager(profile.heat, this.airflowConfig);
-    this.mechanics = new MechanicalSimulation(this.mechanicalConfig);
+    this.mechanics = new MechanicalSimulation(
+      profile.levelId === LEVEL_2_ID
+        ? FROZEN_TRANSMISSION_CONFIG
+        : this.mechanicalConfig,
+    );
     this.barometric = new BarometricSimulation(profile.barometric);
     this.hypsometer = new HypsometerInstrument(this.hypsometerConfig);
     this.elevation = new ElevationController(this.elevationConfig);
@@ -387,12 +396,12 @@ export class HeatSystem {
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
         ? isLevel2
-          ? 'The Frozen Hearth Complete'
+          ? 'Against the Mountain Wind Complete'
           : 'Foothill Forge Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
         ? isLevel2
-          ? 'High Ridge Hearth furnace stabilized against alpine winds — ready for future scientific ridge experiments.'
+          ? 'High Ridge automatic bellows and compound gear drive mastered — ready for upcoming scientific assays.'
           : 'The Forge Master’s Trial completed! High Ridge Hearth is unlocked in Level Selection.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
@@ -983,6 +992,55 @@ export class HeatSystem {
           res.reason ?? 'Transmission test successful.',
           3.6,
         );
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public inspectGearCondition(): MaintenanceActionResult & {
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.inspectEquipmentCondition();
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public applyGearLubricant(): MaintenanceActionResult & {
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.applyLubricant();
+    const warning = res.ok
+      ? this.emitWarning('mech_lubricated', 'success', res.message, 3.6)
+      : this.emitWarning('mech_lubricant_empty', 'warning', res.message, 3.8);
+    const obj = this.evaluateObjectives([]);
+    return {
+      ...res,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public clearGearJam(): MaintenanceActionResult & {
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.gearPanelInspected = true;
+    const res = this.mechanics.clearMechanicalJam();
+    if (res.ok) {
+      this.mechanicalFaultLatchedCode = null;
+    }
+    const warning = res.ok
+      ? this.emitWarning('mech_jam_cleared', 'success', res.message, 3.8)
+      : this.emitWarning('mech_jam_blocked', 'warning', res.message, 4.0);
     const obj = this.evaluateObjectives([]);
     return {
       ...res,
@@ -1773,19 +1831,33 @@ export class HeatSystem {
     const envEvents = this.environment.step(safeDt);
     const envSnap = envEvents.snapshot;
 
-    const mechEvents = this.mechanics.step(safeDt);
+    const prevAirEval = this.resources.airflow.getEvaluation();
+    const mechEvents = this.mechanics.step(safeDt, {
+      windIntensityPct: envSnap.windIntensityPct,
+      gustActive: envSnap.gustActive,
+      windShieldPositionPct: envSnap.windShieldPositionPct,
+      ambientTemperatureC: this.config.ambientTemperatureC,
+      furnaceTempC: this.resources.thermal.getTemperatureC(),
+      furnaceLit: this.resources.furnace.isActive(),
+      furnaceOverheating: this.resources.furnace.isOverheating(),
+      effectiveAirflowPct: prevAirEval.effectiveAirflowPct,
+      trackMountainWindChallenge:
+        this.activeLevelId === LEVEL_2_ID &&
+        !this.tutorialCompleted &&
+        (this.currentObjectiveIndex >= 19 ||
+          this.completedObjectiveIds.has('l2-engage-auto-bellows-level2')),
+    });
     if (mechEvents.failureTriggered) {
       this.progression.tracker.recordGearFailureEvent();
       this.progression.invalidateTrialReviewsIfIncomplete();
     }
-    if (mechEvents.puzzleJustSolved) {
+    if (mechEvents.puzzleJustSolved && this.activeLevelId === LEVEL_1_ID) {
       this.progression.achievements.unlock(
         'mechanical-mind',
         this.progression.tracker.getActiveDurationSeconds(),
       );
     }
 
-    const prevAirEval = this.resources.airflow.getEvaluation();
     const airStep = this.resources.airflow.step(
       safeDt,
       mechEvents.automation,
@@ -2044,16 +2116,45 @@ export class HeatSystem {
       }
     }
 
-    // Phase 8 Mechanical Puzzle solved banner & Automated Airflow / Equilibrium Timers
+    // Mechanical Puzzle solved banner & Automated Airflow / Equilibrium Timers
     if (mechEvents.puzzleJustSolved) {
       warning =
         warning ??
         this.emitWarning(
           'mech_puzzle_solved',
           'success',
-          'Broken Transmission restored — coupled gear train verified under continuous drive!',
+          this.activeLevelId === LEVEL_2_ID
+            ? 'The Frozen Transmission restored — compound gear drive verified for 15s!'
+            : 'Broken Transmission restored — coupled gear train verified under continuous drive!',
           4.6,
         );
+    }
+
+    if (mechEvents.mountainChallengeJustCompleted) {
+      warning =
+        warning ??
+        this.emitWarning(
+          'mountain_wind_challenge_complete',
+          'success',
+          'Against the Mountain Wind mastered — 30s automated high-altitude stability verified!',
+          5.0,
+        );
+    }
+
+    if (mechEvents.jamJustTriggered && !warning) {
+      warning = this.emitWarning(
+        'mech_jam_tripped',
+        'critical',
+        'Mechanical jam tripped — Stop Transmission, fix layout or lubricate, and Clear Jam.',
+        4.6,
+      );
+    } else if (mechEvents.enteredCriticalStress && !warning) {
+      warning = this.emitWarning(
+        'mech_critical_stress',
+        'warning',
+        'Gear stress Critical! Raise Wind Shield, lubricate bearings, or ease mechanical load.',
+        4.4,
+      );
     }
 
     if (mechEvents.failureTriggered && !warning) {
@@ -2168,7 +2269,10 @@ export class HeatSystem {
       enteredExpanding: airStep.enteredExpanding,
       automatedPulseTriggered: airStep.automatedPulseTriggered,
       mechanicalPuzzleSolved: mechEvents.puzzleJustSolved,
+      mountainChallengeJustCompleted: mechEvents.mountainChallengeJustCompleted,
       mechanicalFailureTriggered: mechEvents.failureTriggered,
+      jamJustTriggered: mechEvents.jamJustTriggered,
+      enteredCriticalStress: mechEvents.enteredCriticalStress,
       barometricAllBoilingNow: barometricEvents.allThreeBoilingNow,
       barometricLowWaterTriggered: barometricEvents.enteredLowWaterTubes.length > 0,
       barometricEmptyTriggered: barometricEvents.becameEmptyTubes.length > 0,
@@ -2292,8 +2396,85 @@ export class HeatSystem {
           HIGH_RIDGE_HEARTH_RESOURCES.frozenHearthStabilityHoldSeconds - 1e-4
         );
       case 'l2-complete-frozen-hearth':
-        // Introductory Level 2 mission concludes here WITHOUT marking Level 2 completed
         return this.completedObjectiveIds.has('l2-maintain-stability-20s');
+      case 'l2-approach-advanced-gears':
+        return nearbyStationIds.includes('coupled-gear-mechanism') || this.gearPanelInspected;
+      case 'l2-inspect-frozen-transmission':
+        return this.gearPanelInspected;
+      case 'l2-assemble-compound-gears':
+        return (
+          this.gearPanelInspected &&
+          mechEval.inputHasGear &&
+          mechEval.outputHasGear &&
+          Boolean(mechEval.slots['l2-compound-front']?.installedGearId) &&
+          Boolean(mechEval.slots['l2-compound-rear']?.installedGearId) &&
+          !mechEval.hasAnyOverlap &&
+          !mechEval.hasContradictoryConstraint &&
+          !this.mechanics.conditionController.isRecoverableJamActive()
+        );
+      case 'l2-establish-cw-compound-path':
+        return (
+          mechEval.isPathConnected &&
+          mechEval.disconnectedInstalledSlotIds.length === 0 &&
+          mechEval.functionalCompoundShaftIds.length >= 1 &&
+          mechEval.meshCountInPath >= this.mechanics.config.minRequiredMeshes &&
+          mechEval.outputDirection === this.mechanics.config.requiredOutputDirection
+        );
+      case 'l2-achieve-frozen-speed-torque':
+        return (
+          mechFailure === 'none' &&
+          !this.mechanics.conditionController.isRecoverableJamActive()
+        );
+      case 'l2-operate-frozen-transmission-15s':
+        return this.mechanics.advancedPuzzle.isSolved();
+      case 'l2-inspect-equipment-condition':
+        return this.mechanics.maintenance.isConditionInspected();
+      case 'l2-apply-gear-lubrication':
+        return this.mechanics.maintenance.getApplicationsUsed() > 0;
+      case 'l2-engage-auto-bellows-level2':
+        return mechAutomation.gearCoupled;
+      case 'l2-balance-wind-shield-and-bellows':
+        return (
+          envSnap.windShieldPositionPct >= 50 &&
+          mechAutomation.gearCoupled &&
+          this.mechanics.conditionController.getSnapshot(
+            this.mechanics.stressModel.getStressPct(),
+          ).isBelowCritical
+        );
+      case 'l2-maintain-optimal-airflow-wind':
+        return (
+          mechAutomation.gearCoupled &&
+          effAir >= this.airflowConfig.optimalAirflowMinPct &&
+          effAir <= this.airflowConfig.optimalAirflowMaxPct
+        );
+      case 'l2-stabilize-hearth-temp-wind':
+        return (
+          isLit &&
+          !this.resources.furnace.isOverheating() &&
+          temp >= this.airflowConfig.targetHoldTemperatureMinC &&
+          temp <= this.airflowConfig.targetHoldTemperatureMaxC &&
+          effAir >= this.airflowConfig.optimalAirflowMinPct &&
+          effAir <= this.airflowConfig.optimalAirflowMaxPct &&
+          mechAutomation.gearCoupled
+        );
+      case 'l2-keep-stress-below-critical':
+        return (
+          mechAutomation.gearCoupled &&
+          this.mechanics.conditionController.getSnapshot(
+            this.mechanics.stressModel.getStressPct(),
+          ).isBelowCritical &&
+          isLit &&
+          !this.resources.furnace.isOverheating() &&
+          temp >= this.airflowConfig.targetHoldTemperatureMinC &&
+          temp <= this.airflowConfig.targetHoldTemperatureMaxC &&
+          effAir >= this.airflowConfig.optimalAirflowMinPct &&
+          effAir <= this.airflowConfig.optimalAirflowMaxPct
+        );
+      case 'l2-complete-mountain-wind-30s':
+        return this.mechanics.mountainValidator.isCompleted();
+      case 'l2-complete-against-mountain-wind':
+        // Phase 14 concludes here WITHOUT marking Level 2 completed
+        return this.completedObjectiveIds.has('l2-complete-mountain-wind-30s');
 
       // Level 1: Foothill Forge
       case 'approach-charcoal-storage':
@@ -2568,6 +2749,19 @@ export class HeatSystem {
       gearPanelInspected?: boolean;
       automatedAirflowHoldSeconds?: number;
       automatedEquilibriumHoldSeconds?: number;
+      stressPct?: number;
+      coldWarmupProgress?: number;
+      peakStressPct?: number;
+      recoverableJamActive?: boolean;
+      jamCause?: string | null;
+      criticalHoldSeconds?: number;
+      lubricantRemaining?: number;
+      applicationsUsed?: number;
+      lubricationQualityPct?: number;
+      conditionInspected?: boolean;
+      jamsClearedCount?: number;
+      mountainWindHoldSeconds?: number;
+      mountainWindChallengeCompleted?: boolean;
     };
     barometricState?: {
       atmosphericPressureKpa: number;
@@ -2623,6 +2817,20 @@ export class HeatSystem {
         holdSeconds: saved.mechanicalState.puzzleHoldSeconds,
         puzzleSolved: saved.mechanicalState.puzzleSolved,
         hintLevel: saved.mechanicalState.hintLevel,
+        stressPct: saved.mechanicalState.stressPct,
+        coldWarmupProgress: saved.mechanicalState.coldWarmupProgress,
+        peakStressPct: saved.mechanicalState.peakStressPct,
+        recoverableJamActive: saved.mechanicalState.recoverableJamActive,
+        jamCause: saved.mechanicalState.jamCause,
+        criticalHoldSeconds: saved.mechanicalState.criticalHoldSeconds,
+        lubricantRemaining: saved.mechanicalState.lubricantRemaining,
+        applicationsUsed: saved.mechanicalState.applicationsUsed,
+        lubricationQualityPct: saved.mechanicalState.lubricationQualityPct,
+        conditionInspected: saved.mechanicalState.conditionInspected,
+        jamsClearedCount: saved.mechanicalState.jamsClearedCount,
+        mountainWindHoldSeconds: saved.mechanicalState.mountainWindHoldSeconds,
+        mountainWindChallengeCompleted:
+          saved.mechanicalState.mountainWindChallengeCompleted,
       });
     } else {
       this.mechanics.reset();
@@ -2820,13 +3028,24 @@ export class HeatSystem {
       }
       this.frozenHearthHoldSeconds = 0;
     } else {
-      // Level 2 (High Ridge Hearth) restoration
-      this.tutorialCompleted =
+      // Level 2 (High Ridge Hearth) restoration + Phase 13 -> Phase 14 save migration
+      const hasPhase14Done = this.completedObjectiveIds.has(
+        'l2-complete-against-mountain-wind',
+      );
+      const wasPhase13CompletedSave =
         Boolean(saved.tutorialCompleted) &&
-        this.completedObjectiveIds.has('l2-complete-frozen-hearth');
-      this.currentObjectiveIndex = this.tutorialCompleted
-        ? activeObjectives.length - 1
-        : clamp(Math.floor(saved.currentObjectiveIndex), 0, activeObjectives.length - 1);
+        this.completedObjectiveIds.has('l2-complete-frozen-hearth') &&
+        !hasPhase14Done;
+
+      if (wasPhase13CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 11; // Resume cleanly at Objective 12 (Approach Advanced Gear Mechanism)
+      } else {
+        this.tutorialCompleted = Boolean(saved.tutorialCompleted) && hasPhase14Done;
+        this.currentObjectiveIndex = this.tutorialCompleted
+          ? activeObjectives.length - 1
+          : clamp(Math.floor(saved.currentObjectiveIndex), 0, activeObjectives.length - 1);
+      }
 
       const temp = this.resources.thermal.getTemperatureC();
       const effAir = this.resources.airflow.getEffectiveAirflowPct();
@@ -2897,7 +3116,8 @@ export class HeatSystem {
     );
     this.gearPanelInspected = Boolean(
       saved.mechanicalState?.gearPanelInspected ||
-        (this.activeLevelId === LEVEL_1_ID && this.currentObjectiveIndex > 14),
+        (this.activeLevelId === LEVEL_1_ID && this.currentObjectiveIndex > 14) ||
+        (this.activeLevelId === LEVEL_2_ID && this.currentObjectiveIndex > 12),
     );
 
     this.belowTargetWarned = false;

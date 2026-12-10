@@ -18,6 +18,10 @@ import { RecordedHypsometerMeasurement } from '../hypsometer/HypsometerState';
 import {
   BROKEN_TRANSMISSION_SLOTS,
   DEFAULT_MECHANICAL_CONFIG,
+  FROZEN_TRANSMISSION_CONFIG,
+  FROZEN_TRANSMISSION_GEARS,
+  FROZEN_TRANSMISSION_SLOTS,
+  INITIAL_LUBRICANT_CHARGES,
   INITIAL_PUZZLE_GEARS,
 } from '../mechanics/MechanicalConfiguration';
 import {
@@ -40,6 +44,7 @@ import { getObjectivesForLevel } from '../levels/LevelObjectiveRegistry';
 import { getLevelResourceProfile } from '../levels/LevelResourceConfiguration';
 import {
   LEVEL_1_ID,
+  LEVEL_2_ID,
   PersistedProgressionState,
   PersistedTrialState,
 } from '../progression/LevelProgressionManager';
@@ -89,6 +94,20 @@ export interface SavedMechanicalState {
   gearPanelInspected?: boolean;
   automatedAirflowHoldSeconds?: number;
   automatedEquilibriumHoldSeconds?: number;
+  // Phase 14 Level 2 stress, condition, maintenance & mountain stability fields
+  stressPct?: number;
+  coldWarmupProgress?: number;
+  peakStressPct?: number;
+  recoverableJamActive?: boolean;
+  jamCause?: string | null;
+  criticalHoldSeconds?: number;
+  lubricantRemaining?: number;
+  applicationsUsed?: number;
+  lubricationQualityPct?: number;
+  conditionInspected?: boolean;
+  jamsClearedCount?: number;
+  mountainWindHoldSeconds?: number;
+  mountainWindChallengeCompleted?: boolean;
 }
 
 export interface SavedBarometricTubeState {
@@ -319,9 +338,11 @@ function parseSavedAirflowState(raw: unknown): { valid: boolean; value?: SavedAi
 
 function parseSavedMechanicalState(
   raw: unknown,
+  levelId: string = LEVEL_1_ID,
+  schemaVersion: number = SAVE_SCHEMA_VERSION,
 ): { valid: boolean; value?: SavedMechanicalState } {
   if (raw === undefined) {
-    // Phase 2–7 saves without mechanicalState remain valid
+    // Phase 2–7 & Phase 13 saves without mechanicalState remain valid
     return { valid: true, value: undefined };
   }
   if (!raw || typeof raw !== 'object') {
@@ -340,8 +361,22 @@ function parseSavedMechanicalState(
     return { valid: false };
   }
 
-  const validSlotIds = new Set(BROKEN_TRANSMISSION_SLOTS.map((s) => s.id));
-  const validGearIds = new Set(INITIAL_PUZZLE_GEARS.map((g) => g.id));
+  const isL2 = levelId === LEVEL_2_ID;
+  const legacySlotIds = new Set(BROKEN_TRANSMISSION_SLOTS.map((s) => s.id));
+  if (
+    isL2 &&
+    schemaVersion === 1 &&
+    Object.keys(c.assignments).some((slotId) => legacySlotIds.has(slotId))
+  ) {
+    // Migrate Phase 13 (v0.13.0) Level 2 saves cleanly onto the Phase 14 compound gear layout
+    return { valid: true, value: undefined };
+  }
+
+  const mechCfg = isL2 ? FROZEN_TRANSMISSION_CONFIG : DEFAULT_MECHANICAL_CONFIG;
+  const slotSource = isL2 ? FROZEN_TRANSMISSION_SLOTS : BROKEN_TRANSMISSION_SLOTS;
+  const gearSource = isL2 ? FROZEN_TRANSMISSION_GEARS : INITIAL_PUZZLE_GEARS;
+  const validSlotIds = new Set(slotSource.map((s) => s.id));
+  const validGearIds = new Set(gearSource.map((g) => g.id));
   const usedGearIds = new Set<string>();
   const cleanAssignments: Record<string, string | null> = {};
 
@@ -368,6 +403,21 @@ function parseSavedMechanicalState(
     }
   }
 
+  const cleanLubricantRemaining =
+    typeof c.lubricantRemaining === 'number' && Number.isFinite(c.lubricantRemaining)
+      ? Math.round(clamp(c.lubricantRemaining, 0, INITIAL_LUBRICANT_CHARGES))
+      : INITIAL_LUBRICANT_CHARGES;
+  const cleanApplicationsUsed =
+    typeof c.applicationsUsed === 'number' && Number.isFinite(c.applicationsUsed)
+      ? Math.round(
+          clamp(
+            c.applicationsUsed,
+            0,
+            INITIAL_LUBRICANT_CHARGES - cleanLubricantRemaining,
+          ),
+        )
+      : INITIAL_LUBRICANT_CHARGES - cleanLubricantRemaining;
+
   return {
     valid: true,
     value: {
@@ -377,7 +427,7 @@ function parseSavedMechanicalState(
       puzzleHoldSeconds: clamp(
         c.puzzleHoldSeconds,
         0,
-        DEFAULT_MECHANICAL_CONFIG.puzzleHoldDurationSeconds,
+        mechCfg.puzzleHoldDurationSeconds,
       ),
       puzzleSolved: c.puzzleSolved,
       hintLevel:
@@ -392,7 +442,7 @@ function parseSavedMechanicalState(
           ? clamp(
               c.automatedAirflowHoldSeconds,
               0,
-              DEFAULT_MECHANICAL_CONFIG.automatedAirflowHoldSeconds,
+              mechCfg.automatedAirflowHoldSeconds,
             )
           : 0,
       automatedEquilibriumHoldSeconds:
@@ -401,9 +451,48 @@ function parseSavedMechanicalState(
           ? clamp(
               c.automatedEquilibriumHoldSeconds,
               0,
-              DEFAULT_MECHANICAL_CONFIG.automatedEquilibriumHoldSeconds,
+              mechCfg.automatedEquilibriumHoldSeconds,
             )
           : 0,
+      stressPct:
+        typeof c.stressPct === 'number' && Number.isFinite(c.stressPct)
+          ? clamp(c.stressPct, 0, 100)
+          : 0,
+      coldWarmupProgress:
+        typeof c.coldWarmupProgress === 'number' && Number.isFinite(c.coldWarmupProgress)
+          ? clamp(c.coldWarmupProgress, 0, 1)
+          : 0,
+      peakStressPct:
+        typeof c.peakStressPct === 'number' && Number.isFinite(c.peakStressPct)
+          ? clamp(c.peakStressPct, 0, 100)
+          : 0,
+      recoverableJamActive:
+        typeof c.recoverableJamActive === 'boolean' ? c.recoverableJamActive : false,
+      jamCause: typeof c.jamCause === 'string' ? c.jamCause.slice(0, 180) : null,
+      criticalHoldSeconds:
+        typeof c.criticalHoldSeconds === 'number' && Number.isFinite(c.criticalHoldSeconds)
+          ? clamp(c.criticalHoldSeconds, 0, 30)
+          : 0,
+      lubricantRemaining: cleanLubricantRemaining,
+      applicationsUsed: cleanApplicationsUsed,
+      lubricationQualityPct:
+        typeof c.lubricationQualityPct === 'number' && Number.isFinite(c.lubricationQualityPct)
+          ? clamp(c.lubricationQualityPct, 0, 100)
+          : 50,
+      conditionInspected:
+        typeof c.conditionInspected === 'boolean' ? c.conditionInspected : false,
+      jamsClearedCount:
+        typeof c.jamsClearedCount === 'number' && Number.isFinite(c.jamsClearedCount)
+          ? Math.max(0, Math.floor(c.jamsClearedCount))
+          : 0,
+      mountainWindHoldSeconds:
+        typeof c.mountainWindHoldSeconds === 'number' && Number.isFinite(c.mountainWindHoldSeconds)
+          ? clamp(c.mountainWindHoldSeconds, 0, mechCfg.automatedEquilibriumHoldSeconds)
+          : 0,
+      mountainWindChallengeCompleted:
+        typeof c.mountainWindChallengeCompleted === 'boolean'
+          ? c.mountainWindChallengeCompleted
+          : false,
     },
   };
 }
@@ -1117,6 +1206,7 @@ function parseSavedProgressionState(
 function parseSavedHeatState(
   raw: unknown,
   levelId: string = LEVEL_1_ID,
+  schemaVersion: number = SAVE_SCHEMA_VERSION,
 ): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
@@ -1166,7 +1256,11 @@ function parseSavedHeatState(
     return { valid: false };
   }
 
-  const mechCheck = parseSavedMechanicalState(candidate.mechanicalState);
+  const mechCheck = parseSavedMechanicalState(
+    candidate.mechanicalState,
+    levelId,
+    schemaVersion,
+  );
   if (!mechCheck.valid) {
     return { valid: false };
   }
@@ -1313,7 +1407,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
     if (!parsed || typeof parsed !== 'object') {
       return { status: 'corrupted', saveData: null };
     }
-    if (parsed.schemaVersion !== SAVE_SCHEMA_VERSION) {
+    if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== SAVE_SCHEMA_VERSION) {
       return { status: 'corrupted', saveData: null };
     }
     if (typeof parsed.currentLevelId !== 'string' || !validLevelIds.includes(parsed.currentLevelId)) {
@@ -1334,7 +1428,11 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
       return { status: 'corrupted', saveData: null };
     }
 
-    const heatCheck = parseSavedHeatState(parsed.heatState, parsed.currentLevelId);
+    const heatCheck = parseSavedHeatState(
+      parsed.heatState,
+      parsed.currentLevelId,
+      parsed.schemaVersion,
+    );
     if (!heatCheck.valid) {
       return { status: 'corrupted', saveData: null };
     }
@@ -1351,7 +1449,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
         }
         const entry = rawEntry as Partial<SavedLevelStateEntry>;
         const pCheck = parseSavedPlayerState(entry.playerState);
-        const hCheck = parseSavedHeatState(entry.heatState, lvlId);
+        const hCheck = parseSavedHeatState(entry.heatState, lvlId, parsed.schemaVersion);
         if (!pCheck.valid || !hCheck.valid) {
           return { status: 'corrupted', saveData: null };
         }

@@ -258,6 +258,9 @@ export function GameViewport() {
               onDisengageGearTransmission={() => engine?.disengageGearTransmission()}
               onTestGearTransmission={() => engine?.testGearTransmission()}
               onRequestGearHint={() => engine?.requestGearHint()}
+              onInspectGearCondition={() => engine?.inspectGearCondition()}
+              onApplyGearLubricant={() => engine?.applyGearLubricant()}
+              onClearGearJam={() => engine?.clearGearJam()}
               onPumpBellows={() => engine?.pumpBellows()}
               onSetDraftOpening={(nextPct) => engine?.setDraftOpening(nextPct)}
               onLoadCharcoal={() => engine?.loadCharcoalIntoFurnace()}

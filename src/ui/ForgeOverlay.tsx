@@ -23,6 +23,7 @@ import {
   UnlockedAchievementEvent,
 } from '../progression/LevelResult';
 import { AchievementNotification } from './AchievementNotification';
+import { AdvancedGearControlPanel } from './AdvancedGearControlPanel';
 import { BarometricTubeControlPanel } from './BarometricTubeControlPanel';
 import { BellowsControlPanel } from './BellowsControlPanel';
 import { ElevationCalculationPanel } from './ElevationCalculationPanel';
@@ -31,6 +32,7 @@ import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
 import { HypsometerControlPanel } from './HypsometerControlPanel';
 import { LevelCompletionScreen } from './LevelCompletionScreen';
+import { MechanicalStatusHUD } from './MechanicalStatusHUD';
 import { MountainWeatherPanel } from './MountainWeatherPanel';
 import { WindShieldControlPanel } from './WindShieldControlPanel';
 
@@ -117,6 +119,9 @@ interface ForgeOverlayProps {
   onDisengageGearTransmission: () => void;
   onTestGearTransmission: () => void;
   onRequestGearHint: () => void;
+  onInspectGearCondition: () => void;
+  onApplyGearLubricant: () => void;
+  onClearGearJam: () => void;
   onPumpBellows: () => void;
   onSetDraftOpening: (nextPct: number) => void;
   onLoadCharcoal: () => void;
@@ -216,6 +221,9 @@ export function ForgeOverlay({
   onDisengageGearTransmission,
   onTestGearTransmission,
   onRequestGearHint,
+  onInspectGearCondition,
+  onApplyGearLubricant,
+  onClearGearJam,
   onPumpBellows,
   onSetDraftOpening,
   onLoadCharcoal,
@@ -334,6 +342,24 @@ export function ForgeOverlay({
     Math.min(
       100,
       (heat.frozenHearthHoldSeconds / Math.max(1, heat.frozenHearthHoldDurationSeconds)) * 100,
+    ),
+  );
+  const frozenTransHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (mechanics.puzzleRequirements.holdSeconds /
+        Math.max(1, mechanics.puzzleRequirements.holdDurationSeconds)) *
+        100,
+    ),
+  );
+  const mountainWindHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (mechanics.mountainStability.holdSeconds /
+        Math.max(1, mechanics.mountainStability.holdDurationSeconds)) *
+        100,
     ),
   );
 
@@ -756,7 +782,7 @@ export function ForgeOverlay({
             <span className="font-mono-tabular font-semibold text-[#D48349]">
               {heat.tutorialCompleted
                 ? isLevel2
-                  ? 'The Frozen Hearth Complete'
+                  ? 'Against the Mountain Wind Complete'
                   : levelCompletion.result
                     ? 'Level 1 Complete'
                     : 'Forge Calibration Complete'
@@ -880,16 +906,49 @@ export function ForgeOverlay({
                   </span>
                 </>
               )}
+            {!heat.tutorialCompleted &&
+              heat.currentObjectiveId === 'l2-operate-frozen-transmission-15s' && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-amber-300 font-semibold">
+                    Compound Run {mechanics.puzzleRequirements.holdSeconds.toFixed(1)}/{mechanics.puzzleRequirements.holdDurationSeconds.toFixed(0)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-amber-400 transition-all duration-100"
+                      style={{ width: `${frozenTransHoldPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
+            {!heat.tutorialCompleted &&
+              heat.currentObjectiveId === 'l2-complete-mountain-wind-30s' && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-sky-300 font-semibold">
+                    Mountain Hold {mechanics.mountainStability.holdSeconds.toFixed(1)}/{mechanics.mountainStability.holdDurationSeconds.toFixed(0)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-sky-400 transition-all duration-100"
+                      style={{ width: `${mountainWindHoldPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
             <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
           </div>
 
           {isLevel2 && (
-            <EnvironmentStatusHUD
-              environment={heat.environment}
-              essentialResourcesExhausted={heat.essentialResourcesExhausted}
-              onRestartLevel={onRestartLevel}
-              onButtonHover={onButtonHover}
-            />
+            <>
+              <EnvironmentStatusHUD
+                environment={heat.environment}
+                essentialResourcesExhausted={heat.essentialResourcesExhausted}
+                onRestartLevel={onRestartLevel}
+                onButtonHover={onButtonHover}
+              />
+              <MechanicalStatusHUD mechanics={mechanics} heat={heat} />
+            </>
           )}
 
           {heat.activeWarning && (
@@ -943,25 +1002,48 @@ export function ForgeOverlay({
         />
       )}
 
-      {/* Gear Control Panel (opened by pressing E near Coupled Gear Mechanism) */}
+      {/* Gear Control Panel (Level 1 Broken Transmission vs Level 2 Frozen Transmission) */}
       {gearPanelOpen && !isPaused && !showLevelIntro && (
-        <GearControlPanel
-          mechanics={mechanics}
-          heat={heat}
-          isInRange={isGearsInRange}
-          reducedMotion={reducedMotion}
-          onPlaceGear={onPlaceGear}
-          onRemoveGear={onRemoveGear}
-          onResetPuzzle={onResetGearPuzzle}
-          onStartDrive={onStartMechanicalDrive}
-          onStopDrive={onStopMechanicalDrive}
-          onEngageTransmission={onEngageGearTransmission}
-          onDisengageTransmission={onDisengageGearTransmission}
-          onTestTransmission={onTestGearTransmission}
-          onRequestHint={onRequestGearHint}
-          onClose={onCloseGearPanel}
-          onButtonHover={onButtonHover}
-        />
+        isLevel2 ? (
+          <AdvancedGearControlPanel
+            mechanics={mechanics}
+            heat={heat}
+            isInRange={isGearsInRange}
+            reducedMotion={reducedMotion}
+            onPlaceGear={onPlaceGear}
+            onRemoveGear={onRemoveGear}
+            onResetPuzzle={onResetGearPuzzle}
+            onStartDrive={onStartMechanicalDrive}
+            onStopDrive={onStopMechanicalDrive}
+            onEngageTransmission={onEngageGearTransmission}
+            onDisengageTransmission={onDisengageGearTransmission}
+            onTestTransmission={onTestGearTransmission}
+            onRequestHint={onRequestGearHint}
+            onInspectCondition={onInspectGearCondition}
+            onApplyLubricant={onApplyGearLubricant}
+            onClearJam={onClearGearJam}
+            onClose={onCloseGearPanel}
+            onButtonHover={onButtonHover}
+          />
+        ) : (
+          <GearControlPanel
+            mechanics={mechanics}
+            heat={heat}
+            isInRange={isGearsInRange}
+            reducedMotion={reducedMotion}
+            onPlaceGear={onPlaceGear}
+            onRemoveGear={onRemoveGear}
+            onResetPuzzle={onResetGearPuzzle}
+            onStartDrive={onStartMechanicalDrive}
+            onStopDrive={onStopMechanicalDrive}
+            onEngageTransmission={onEngageGearTransmission}
+            onDisengageTransmission={onDisengageGearTransmission}
+            onTestTransmission={onTestGearTransmission}
+            onRequestHint={onRequestGearHint}
+            onClose={onCloseGearPanel}
+            onButtonHover={onButtonHover}
+          />
+        )
       )}
 
       {/* Barometric Tube Control Panel (opened by pressing E near Barometric Tubes) */}
@@ -1152,7 +1234,7 @@ export function ForgeOverlay({
                 {hoveredStation
                   ? `Hovering: ${hoveredStation.label}`
                   : isLevel2
-                    ? 'Weather Station, Wind Shield, Hearth, Bellows & Workbench'
+                    ? 'Weather Station, Wind Shield, Hearth, Bellows & Compound Gears'
                     : 'Hearth, Gears, Tubes, Hypsometer & Workbench'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
@@ -1160,7 +1242,7 @@ export function ForgeOverlay({
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
                   : isLevel2
-                    ? 'Inspect the Mountain Weather Station, adjust the Wind Shield shutter, and hold 850–950°C against sub-zero ridge gusts'
+                    ? 'Shield the hearth from sub-zero gusts, build The Frozen Transmission compound gear train, lubricate gears, and hold 850–950°C automatically'
                     : 'Boil all 3 Barometric Tubes, calibrate the Hypsometer, and calculate site elevation at the Workbench'}
               </span>
             </div>
@@ -1168,7 +1250,7 @@ export function ForgeOverlay({
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
             {isLevel2
-              ? 'A/D or ←/→ Move · W/↑ Jump · E Inspect / Weather / Wind Shield / Furnace / Bellows · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'
+              ? 'A/D or ←/→ Move · W/↑ Jump · E Inspect / Weather / Wind Shield / Furnace / Bellows / Gears · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'
               : 'A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer / Workbench · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'}
           </p>
         </div>
@@ -1260,7 +1342,7 @@ export function ForgeOverlay({
               </p>
               <p className="text-xs text-stone-400">
                 {isLevel2
-                  ? 'Check the Mountain Weather Station, deploy the Hearth Wind Shield against alpine gusts, ration 80 charcoal units, and hold 850–950°C with 60–80% airflow for 20 seconds.'
+                  ? 'Shield the hearth from -10°C alpine winds, assemble The Frozen Transmission compound gear train with 5 lubricant charges, and sustain 850–950°C under automatic bellows drive.'
                   : 'Gather charcoal, fire the Cinder Hearth, regulate Bellows & Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer, and calculate the forge\u2019s elevation at the Blacksmith Workbench.'}
               </p>
             </div>

@@ -156,6 +156,11 @@ export class HighRidgeHearthScene implements BaseScene {
     }
   }
 
+  public triggerGearLubricationVisual(): void {
+    this.gearPlaceholder.triggerLubricationPulse();
+    this.interactionFeedbackPulse = 1;
+  }
+
   public onEnter(): void {
     this.embers.clear();
     this.atmospheric.clear();

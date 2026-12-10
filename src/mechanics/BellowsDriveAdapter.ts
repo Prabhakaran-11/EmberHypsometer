@@ -15,7 +15,7 @@ export interface BellowsAutomationStatus extends CoupledGearBellowsAutomationTar
 }
 
 /**
- * Adapts the Coupled Gear Mechanism output shaft to the Phase 7 Bellows & Airflow system.
+ * Adapts the Coupled Gear Mechanism output shaft to the Bellows & Airflow system.
  */
 export class BellowsDriveAdapter {
   private readonly config: MechanicalSystemConfig;
@@ -24,14 +24,20 @@ export class BellowsDriveAdapter {
     this.config = config;
   }
 
-  public evaluate(transmission: TransmissionSystem): BellowsAutomationStatus {
+  public evaluate(
+    transmission: TransmissionSystem,
+    conditionJammed = false,
+  ): BellowsAutomationStatus {
     const ev = transmission.getEvaluation();
     const failure = transmission.getFailureCode();
     const driveRunning = transmission.drive.isDriveRunning();
     const engaged = transmission.drive.isTransmissionEngaged();
 
     let blockingReason: string | null = null;
-    if (failure !== 'none') {
+    if (conditionJammed || transmission.isConditionJammedLock()) {
+      blockingReason =
+        'Transmission jammed — stop drive, inspect & Clear Jam to restore automatic bellows.';
+    } else if (failure !== 'none') {
       blockingReason = transmission.getFailureMessage();
     } else if (!driveRunning) {
       blockingReason = 'Input Drive stopped — start crank to power bellows automation.';
@@ -39,7 +45,8 @@ export class BellowsDriveAdapter {
       blockingReason = 'Transmission disengaged — click Engage Transmission to drive bellows.';
     }
 
-    const canAutomate = failure === 'none';
+    const canAutomate =
+      failure === 'none' && !conditionJammed && !transmission.isConditionJammedLock();
     const gearCoupled = canAutomate && driveRunning && engaged;
 
     const outputRpm = ev.isPathConnected ? ev.outputRpmMagnitude : 0;
@@ -54,8 +61,7 @@ export class BellowsDriveAdapter {
       : 0;
     const targetCadenceHz = strokesPerMinute / 60;
 
-    // Speed-dependent steady airflow ceiling calibrated to Phase 7 3%/s decay & 60-80% optimal band:
-    // At 20 RPM -> ~77% peak (oscillates 68-77% between 3.0s crank strokes).
+    // Speed-dependent steady airflow ceiling calibrated to 3%/s decay & 60-80% optimal band.
     const automatedAirflowTargetPct = gearCoupled
       ? clamp(
           this.config.baseAutomatedAirflowPct + outputRpm * this.config.airflowPerOutputRpmPct,

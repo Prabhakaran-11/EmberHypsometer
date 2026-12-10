@@ -1,27 +1,25 @@
 import { GearInstance } from './Gear';
 import { GearInventory } from './GearInventory';
+import {
+  GearNetworkValidator,
+  NetworkFailureCode,
+  NetworkValidationResult,
+} from './GearNetworkValidator';
 import { GearSlotState } from './GearSlot';
 import { GearTrain, GearTrainEvaluation } from './GearTrain';
 import {
   BROKEN_TRANSMISSION_SLOTS,
   DEFAULT_MECHANICAL_CONFIG,
+  FROZEN_TRANSMISSION_GEARS,
+  FROZEN_TRANSMISSION_SLOTS,
+  GearSlotConfig,
   INITIAL_PUZZLE_GEARS,
+  InitialInventoryGearDef,
   MechanicalSystemConfig,
 } from './MechanicalConfiguration';
 import { MechanicalDrive } from './MechanicalDrive';
 
-export type MechanicalFailureCode =
-  | 'none'
-  | 'missing_gear'
-  | 'disconnected_transmission'
-  | 'invalid_placement'
-  | 'gear_overlap'
-  | 'gear_jam'
-  | 'incorrect_direction'
-  | 'incorrect_ratio'
-  | 'insufficient_torque'
-  | 'excessive_speed'
-  | 'mechanical_overload';
+export type MechanicalFailureCode = NetworkFailureCode;
 
 export type MechanicalOperatingStatus =
   | 'idle'
@@ -40,26 +38,38 @@ export interface GearActionResult {
 
 /**
  * Coordinates GearInventory, GearSlots, GearTrain topology caching,
- * MechanicalDrive, and failure classification.
+ * GearNetworkValidator diagnostics, MechanicalDrive, and failure classification.
  */
 export class TransmissionSystem {
   public readonly config: MechanicalSystemConfig;
   public readonly inventory: GearInventory;
   public readonly drive: MechanicalDrive;
 
+  private readonly slotDefs: readonly GearSlotConfig[];
+  private readonly gearDefs: readonly InitialInventoryGearDef[];
   private readonly slotOrder: string[] = [];
   private readonly slots: Map<string, GearSlotState> = new Map();
   private readonly slotAngles: Map<string, number> = new Map();
   private cachedEvaluation: GearTrainEvaluation | null = null;
+  private cachedValidation: NetworkValidationResult | null = null;
   private topologyDirty = true;
 
   private failureCode: MechanicalFailureCode = 'missing_gear';
   private failureMessage: string | null = null;
   private operatingStatus: MechanicalOperatingStatus = 'idle';
+  private conditionJammedLock = false;
 
   constructor(config: MechanicalSystemConfig = DEFAULT_MECHANICAL_CONFIG) {
     this.config = config;
-    this.inventory = new GearInventory(INITIAL_PUZZLE_GEARS);
+    this.slotDefs =
+      config.mode === 'frozen-transmission'
+        ? FROZEN_TRANSMISSION_SLOTS
+        : BROKEN_TRANSMISSION_SLOTS;
+    this.gearDefs =
+      config.mode === 'frozen-transmission'
+        ? FROZEN_TRANSMISSION_GEARS
+        : INITIAL_PUZZLE_GEARS;
+    this.inventory = new GearInventory(this.gearDefs);
     this.drive = new MechanicalDrive(config);
     this.initializeSlots();
     this.recomputeIfNeeded();
@@ -70,8 +80,8 @@ export class TransmissionSystem {
     this.slots.clear();
     this.slotAngles.clear();
 
-    for (const def of BROKEN_TRANSMISSION_SLOTS) {
-      const initialGear = INITIAL_PUZZLE_GEARS.find((g) => g.initialSlotId === def.id);
+    for (const def of this.slotDefs) {
+      const initialGear = this.gearDefs.find((g) => g.initialSlotId === def.id);
       this.slotOrder.push(def.id);
       this.slots.set(def.id, {
         ...def,
@@ -88,6 +98,20 @@ export class TransmissionSystem {
     }
   }
 
+  public setConditionJammedLock(locked: boolean): void {
+    if (this.conditionJammedLock === locked) return;
+    this.conditionJammedLock = locked;
+    if (locked) {
+      this.drive.disengageTransmission();
+      this.drive.stopDrive();
+    }
+    this.updateOperatingStatus();
+  }
+
+  public isConditionJammedLock(): boolean {
+    return this.conditionJammedLock;
+  }
+
   public markTopologyDirty(): void {
     this.topologyDirty = true;
   }
@@ -95,6 +119,11 @@ export class TransmissionSystem {
   public getEvaluation(): GearTrainEvaluation {
     this.recomputeIfNeeded();
     return this.cachedEvaluation!;
+  }
+
+  public getValidation(): NetworkValidationResult {
+    this.recomputeIfNeeded();
+    return this.cachedValidation!;
   }
 
   public getSlots(): GearSlotState[] {
@@ -158,7 +187,6 @@ export class TransmissionSystem {
       };
     }
 
-    // If slot already holds a gear, return previous gear cleanly (replace)
     const previousGearId = slot.installedGearId;
     const taken = this.inventory.takeGear(gearId);
     if (!taken) {
@@ -177,7 +205,6 @@ export class TransmissionSystem {
     this.topologyDirty = true;
     this.recomputeIfNeeded();
 
-    // Auto-disengage safely if placement creates an overlap or mechanical jam
     if (this.failureCode === 'gear_overlap' || this.failureCode === 'gear_jam') {
       this.drive.disengageTransmission();
       this.drive.stopDrive();
@@ -216,6 +243,14 @@ export class TransmissionSystem {
 
   public startDrive(): GearActionResult {
     this.recomputeIfNeeded();
+    if (this.conditionJammedLock) {
+      return {
+        ok: false,
+        failureCode: 'gear_jam',
+        reason:
+          'Transmission jammed due to mechanical stress — inspect and Clear Jam in Maintenance before restarting.',
+      };
+    }
     if (this.failureCode === 'gear_overlap' || this.failureCode === 'gear_jam') {
       return {
         ok: false,
@@ -247,6 +282,15 @@ export class TransmissionSystem {
 
   public engageTransmission(): GearActionResult {
     this.recomputeIfNeeded();
+    if (this.conditionJammedLock) {
+      this.drive.disengageTransmission();
+      this.updateOperatingStatus();
+      return {
+        ok: false,
+        failureCode: 'gear_jam',
+        reason: 'Transmission jammed — clear mechanical jam after stopping drive before engaging bellows.',
+      };
+    }
     if (this.failureCode !== 'none') {
       this.drive.disengageTransmission();
       this.updateOperatingStatus();
@@ -283,6 +327,7 @@ export class TransmissionSystem {
     const safeDt = Math.max(0, dt);
 
     const canSpin =
+      !this.conditionJammedLock &&
       this.drive.isDriveRunning() &&
       !evalNow.hasAnyOverlap &&
       !evalNow.hasContradictoryConstraint &&
@@ -317,7 +362,7 @@ export class TransmissionSystem {
   }
 
   private recomputeIfNeeded(): void {
-    if (!this.topologyDirty && this.cachedEvaluation) {
+    if (!this.topologyDirty && this.cachedEvaluation && this.cachedValidation) {
       return;
     }
 
@@ -328,96 +373,23 @@ export class TransmissionSystem {
 
     const currentSlots = this.slotOrder.map((id) => this.slots.get(id)!);
     this.cachedEvaluation = GearTrain.evaluate(currentSlots, gearMap, this.config);
+    this.cachedValidation = GearNetworkValidator.validate(
+      this.cachedEvaluation,
+      this.slots,
+      this.config,
+    );
     this.topologyDirty = false;
-    this.classifyFailure();
+    this.failureCode = this.cachedValidation.failureCode;
+    this.failureMessage = this.cachedValidation.failureMessage;
     this.updateOperatingStatus();
   }
 
-  private classifyFailure(): void {
-    const ev = this.cachedEvaluation!;
-
-    if (ev.hasAnyOverlap) {
-      const first = ev.overlapPairs[0];
-      const slotA = this.slots.get(first.a)?.shortLabel ?? first.a;
-      const slotB = this.slots.get(first.b)?.shortLabel ?? first.b;
-      this.failureCode = 'gear_overlap';
-      this.failureMessage = `Gear overlap between ${slotA} and ${slotB} (${first.overlapPx.toFixed(1)} px interference). Choose smaller pitch radii.`;
-      return;
-    }
-
-    if (ev.hasContradictoryConstraint) {
-      this.failureCode = 'gear_jam';
-      this.failureMessage =
-        ev.jamReason ?? 'Mechanical jam: closed gear loop forces conflicting rotation directions.';
-      return;
-    }
-
-    if (!ev.inputHasGear || !ev.outputHasGear) {
-      this.failureCode = 'missing_gear';
-      this.failureMessage = !ev.inputHasGear
-        ? 'Missing driver gear on the Input Shaft.'
-        : 'Missing driven gear on the Output Shaft.';
-      return;
-    }
-
-    if (!ev.isPathConnected) {
-      const midPrimary = this.slots.get('mid-primary');
-      if (!midPrimary?.installedGearId) {
-        this.failureCode = 'missing_gear';
-        this.failureMessage =
-          'Transmission incomplete — place a compatible gear on the Intermediate Shaft to bridge the 90 px span.';
-      } else if (ev.gapPairs.length > 0) {
-        const g = ev.gapPairs[0];
-        const slotA = this.slots.get(g.a)?.shortLabel ?? g.a;
-        const slotB = this.slots.get(g.b)?.shortLabel ?? g.b;
-        this.failureCode = 'disconnected_transmission';
-        this.failureMessage = `Disconnected gear train: ${g.gapPx.toFixed(1)} px gap between ${slotA} and ${slotB}.`;
-      } else {
-        this.failureCode = 'disconnected_transmission';
-        this.failureMessage = 'Transmission disconnected — gears do not reach the Output Shaft.';
-      }
-      return;
-    }
-
-    if (ev.outputDirection !== this.config.requiredOutputDirection) {
-      this.failureCode = 'incorrect_direction';
-      this.failureMessage = `Incorrect output rotation (${ev.outputDirection.toUpperCase()}) — Bellows crank requires ${this.config.requiredOutputDirection.toUpperCase()} via an even number of gear meshes.`;
-      return;
-    }
-
-    if (ev.outputTorqueUnits > this.config.maxSafeTorqueUnits) {
-      this.failureCode = 'mechanical_overload';
-      this.failureMessage = `Mechanical overload (${ev.outputTorqueUnits.toFixed(1)} > ${this.config.maxSafeTorqueUnits} max units) — gear reduction exceeds shaft torque rating.`;
-      return;
-    }
-
-    if (ev.outputRpmMagnitude > this.config.excessiveOutputRpm) {
-      this.failureCode = 'excessive_speed';
-      this.failureMessage = `Excessive output speed (${ev.outputRpmMagnitude.toFixed(1)} RPM > ${this.config.excessiveOutputRpm} RPM safe limit) — add torque-multiplying reduction.`;
-      return;
-    }
-
-    if (ev.outputTorqueUnits < this.config.minRequiredTorqueUnits) {
-      this.failureCode = 'insufficient_torque';
-      this.failureMessage = `Insufficient output torque (${ev.outputTorqueUnits.toFixed(1)} < ${this.config.minRequiredTorqueUnits} required units) to drive bellows compression.`;
-      return;
-    }
-
-    if (
-      ev.outputRpmMagnitude < this.config.targetOutputRpmMin ||
-      ev.outputRpmMagnitude > this.config.targetOutputRpmMax
-    ) {
-      this.failureCode = 'incorrect_ratio';
-      this.failureMessage = `Output speed ${ev.outputRpmMagnitude.toFixed(1)} RPM outside target ${this.config.targetOutputRpmMin}–${this.config.targetOutputRpmMax} RPM window.`;
-      return;
-    }
-
-    this.failureCode = 'none';
-    this.failureMessage = null;
-  }
-
   private updateOperatingStatus(): void {
-    if (this.failureCode === 'gear_jam' || this.failureCode === 'gear_overlap') {
+    if (
+      this.conditionJammedLock ||
+      this.failureCode === 'gear_jam' ||
+      this.failureCode === 'gear_overlap'
+    ) {
       this.operatingStatus = 'jammed';
       return;
     }
@@ -449,6 +421,7 @@ export class TransmissionSystem {
   }
 
   public reset(): void {
+    this.conditionJammedLock = false;
     this.inventory.reset();
     this.drive.reset();
     this.initializeSlots();
@@ -462,6 +435,7 @@ export class TransmissionSystem {
     transmissionEngaged: boolean;
     crankAngleRad?: number;
     outputShaftAngleRad?: number;
+    conditionJammedLock?: boolean;
   }): boolean {
     const installedIds = new Set<string>();
     const nextMap = new Map<string, string | null>();
@@ -492,10 +466,12 @@ export class TransmissionSystem {
       this.slotAngles.set(slotId, 0);
     }
 
+    this.conditionJammedLock = Boolean(params.conditionJammedLock);
     this.topologyDirty = true;
     this.recomputeIfNeeded();
 
     if (
+      this.conditionJammedLock ||
       this.failureCode === 'gear_overlap' ||
       this.failureCode === 'gear_jam' ||
       this.failureCode === 'mechanical_overload'

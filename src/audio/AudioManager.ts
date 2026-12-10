@@ -1551,6 +1551,102 @@ export class AudioManager {
     }
   }
 
+  public playGearLubricate(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const notes = [330, 440, 660];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.055;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.08, 0, 0.15);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.15);
+    }
+  }
+
+  public playJamCleared(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const freqs = [246.94, 329.63, 493.88];
+    for (let i = 0; i < freqs.length; i++) {
+      const start = now + i * 0.065;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freqs[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.095, 0, 0.18);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.19);
+    }
+  }
+
+  public playEquipmentStressWarning(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const start = now + i * 0.13;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(195 - i * 25, start);
+      osc.frequency.exponentialRampToValueAtTime(118, start + 0.11);
+      const peak = clamp(this.settings.sfxVolume * 0.09, 0, 0.16);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.13);
+    }
+  }
+
+  public playMountainChallengeSuccess(): void {
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    const notes = [392.0, 493.88, 587.33, 783.99];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.08;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.12, 0, 0.22);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.34);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    }
+  }
+
   private maybePlayTubeBubbling(): void {
     if (
       !this.context ||
