@@ -74,369 +74,29 @@ import {
   HeatBand,
   HeatSystemConfig,
 } from './HeatConfiguration';
+import {
+  EnvironmentController,
+} from '../environment/EnvironmentController';
+import {
+  EnvironmentStateSnapshot,
+  PersistedEnvironmentState,
+} from '../environment/EnvironmentState';
+import {
+  FOOTHILL_TUTORIAL_OBJECTIVES,
+  getObjectivesForLevel,
+  HighRidgeObjectiveId,
+  TutorialObjectiveId,
+  TutorialObjectiveSpec,
+} from '../levels/LevelObjectiveRegistry';
+import {
+  getLevelResourceProfile,
+  HIGH_RIDGE_HEARTH_RESOURCES,
+} from '../levels/LevelResourceConfiguration';
 import { ResourceManager } from './ResourceManager';
 
-export type TutorialObjectiveId =
-  | 'approach-charcoal-storage'
-  | 'collect-charcoal'
-  | 'approach-cinder-hearth'
-  | 'load-charcoal'
-  | 'ignite-furnace'
-  | 'reach-target-temperature'
-  | 'maintain-target-temperature'
-  | 'approach-bellows-assembly'
-  | 'operate-bellows'
-  | 'reach-optimal-airflow'
-  | 'adjust-draft-vent'
-  | 'maintain-optimal-airflow'
-  | 'maintain-optimal-hearth-equilibrium'
-  | 'approach-gear-mechanism'
-  | 'inspect-mechanical-transmission'
-  | 'install-valid-gear-configuration'
-  | 'establish-transmission-path'
-  | 'achieve-output-speed-torque'
-  | 'engage-automatic-bellows'
-  | 'maintain-automated-airflow'
-  | 'maintain-automated-hearth-equilibrium'
-  | 'approach-barometric-tubes'
-  | 'inspect-barometric-tubes'
-  | 'adjust-barometric-valves'
-  | 'boil-all-barometric-tubes'
-  | 'maintain-stable-boiling'
-  | 'record-tube-measurements'
-  | 'approach-hypsometer-instrument'
-  | 'inspect-hypsometer-instrument'
-  | 'calibrate-zero-reference'
-  | 'calibrate-upper-reference'
-  | 'verify-calibration-standards'
-  | 'measure-barometric-tube-a'
-  | 'measure-barometric-tube-b'
-  | 'measure-barometric-tube-c'
-  | 'complete-hypsometer-analysis'
-  | 'approach-elevation-workbench'
-  | 'inspect-elevation-station'
-  | 'import-hypsometer-measurements'
-  | 'calculate-mean-boiling-temp'
-  | 'convert-temp-to-pressure'
-  | 'convert-pressure-to-elevation'
-  | 'review-elevation-uncertainty'
-  | 'submit-elevation-results'
-  | 'review-observation-journal'
-  | 'verify-trial-readiness'
-  | 'review-resource-efficiency'
-  | 'submit-forge-masters-trial'
-  | 'receive-performance-evaluation'
-  | 'complete-foothill-forge';
+export { FOOTHILL_TUTORIAL_OBJECTIVES };
+export type { HighRidgeObjectiveId, TutorialObjectiveId, TutorialObjectiveSpec };
 
-export interface TutorialObjectiveSpec {
-  readonly id: TutorialObjectiveId;
-  readonly order: number;
-  readonly title: string;
-  readonly hint: string;
-}
-
-export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
-  {
-    id: 'approach-charcoal-storage',
-    order: 1,
-    title: 'Approach the Charcoal Storage',
-    hint: 'Walk to the oak Charcoal Storage bunker beside the hearth.',
-  },
-  {
-    id: 'collect-charcoal',
-    order: 2,
-    title: 'Collect charcoal',
-    hint: 'Press E at Charcoal Storage to gather charcoal charges.',
-  },
-  {
-    id: 'approach-cinder-hearth',
-    order: 3,
-    title: 'Approach the Cinder Hearth',
-    hint: 'Step up to the stone Cinder Hearth furnace on the left.',
-  },
-  {
-    id: 'load-charcoal',
-    order: 4,
-    title: 'Load charcoal into the furnace',
-    hint: 'Press E to open Furnace Controls and click Load Charcoal.',
-  },
-  {
-    id: 'ignite-furnace',
-    order: 5,
-    title: 'Ignite the furnace',
-    hint: 'Click Ignite Furnace to start hearth combustion.',
-  },
-  {
-    id: 'reach-target-temperature',
-    order: 6,
-    title: 'Reach 850°C furnace temperature',
-    hint: 'Feed sufficient charcoal until hearth heat reaches 850°C.',
-  },
-  {
-    id: 'maintain-target-temperature',
-    order: 7,
-    title: 'Maintain 850°C for 10 seconds',
-    hint: 'Keep hearth temperature at or above 850°C for 10.0 seconds.',
-  },
-  {
-    id: 'approach-bellows-assembly',
-    order: 8,
-    title: 'Approach the Bellows Assembly',
-    hint: 'Jump onto the Charcoal Storage bunker beneath the overhead bellows.',
-  },
-  {
-    id: 'operate-bellows',
-    order: 9,
-    title: 'Operate the bellows',
-    hint: 'Press E to open Bellows Controls, then Space (or Pump) to pump air.',
-  },
-  {
-    id: 'reach-optimal-airflow',
-    order: 10,
-    title: 'Increase effective airflow to Optimal (60–80%)',
-    hint: 'Pump steadily until effective furnace airflow reaches 60–80%.',
-  },
-  {
-    id: 'adjust-draft-vent',
-    order: 11,
-    title: 'Adjust the furnace draft vent',
-    hint: 'Use the Draft Vent control in Bellows Controls to regulate airflow.',
-  },
-  {
-    id: 'maintain-optimal-airflow',
-    order: 12,
-    title: 'Maintain 60–80% airflow for 10 seconds',
-    hint: 'Pump periodically to hold effective airflow between 60% and 80%.',
-  },
-  {
-    id: 'maintain-optimal-hearth-equilibrium',
-    order: 13,
-    title: 'Hold 850–950°C with Optimal airflow for 15 seconds',
-    hint: 'Keep hearth between 850–950°C while maintaining 60–80% effective airflow.',
-  },
-  {
-    id: 'approach-gear-mechanism',
-    order: 14,
-    title: 'Approach the Coupled Gear Mechanism',
-    hint: 'Walk to the brass Coupled Gear Mechanism on the right forge wall.',
-  },
-  {
-    id: 'inspect-mechanical-transmission',
-    order: 15,
-    title: 'Inspect the Broken Transmission',
-    hint: 'Press E near the Coupled Gear Mechanism to open the Gear Control Panel.',
-  },
-  {
-    id: 'install-valid-gear-configuration',
-    order: 16,
-    title: 'Install a compatible gear configuration',
-    hint: 'Mount a meshing intermediate gear onto the empty countershaft without overlaps or jams.',
-  },
-  {
-    id: 'establish-transmission-path',
-    order: 17,
-    title: 'Establish a connected CW transmission path',
-    hint: 'Bridge Input Shaft (12T) to Output Shaft (36T) with an even number of meshes for CW rotation.',
-  },
-  {
-    id: 'achieve-output-speed-torque',
-    order: 18,
-    title: 'Achieve valid output speed and torque',
-    hint: 'Configure 15–30 RPM CW output and at least 20 simulated torque units (24T idler achieves 20 RPM, 29.2 torque).',
-  },
-  {
-    id: 'engage-automatic-bellows',
-    order: 19,
-    title: 'Engage automatic bellows operation',
-    hint: 'Click Start Drive and Engage Transmission in the Gear Control Panel.',
-  },
-  {
-    id: 'maintain-automated-airflow',
-    order: 20,
-    title: 'Maintain 60–80% airflow automatically for 15 seconds',
-    hint: 'Let gear-driven bellows sustain 60–80% effective airflow continuously for 15.0s.',
-  },
-  {
-    id: 'maintain-automated-hearth-equilibrium',
-    order: 21,
-    title: 'Hold 850–950°C automatically for 20 seconds',
-    hint: 'Keep furnace lit between 850–950°C with gear-driven Optimal airflow for 20.0s.',
-  },
-  {
-    id: 'approach-barometric-tubes',
-    order: 22,
-    title: 'Approach the Barometric Tubes',
-    hint: 'Step up beneath or onto the workbench by the 3 vertical Barometric Tubes.',
-  },
-  {
-    id: 'inspect-barometric-tubes',
-    order: 23,
-    title: 'Open Barometric Tube Controls',
-    hint: 'Press E near the Barometric Tubes to inspect pressure, levels, and heat valves.',
-  },
-  {
-    id: 'adjust-barometric-valves',
-    order: 24,
-    title: 'Regulate heat control valves',
-    hint: 'Adjust tube heat valves (0–100%) to channel Cinder Hearth heat into the columns.',
-  },
-  {
-    id: 'boil-all-barometric-tubes',
-    order: 25,
-    title: 'Bring all 3 tubes to boiling (97.8°C)',
-    hint: 'Keep hearth heated and open valves until all three water columns boil steadily.',
-  },
-  {
-    id: 'maintain-stable-boiling',
-    order: 26,
-    title: 'Hold stable boiling for 15 seconds',
-    hint: 'Sustain pressure-dependent boiling across all 3 tubes for 15.0s without running empty.',
-  },
-  {
-    id: 'record-tube-measurements',
-    order: 27,
-    title: 'Record boiling readings from all 3 tubes',
-    hint: 'Click Record Reading on Tubes A, B, and C while boiling near 97.8°C.',
-  },
-  {
-    id: 'approach-hypsometer-instrument',
-    order: 28,
-    title: 'Approach the Hypsometer Instrument',
-    hint: 'Step to the brass Hypsometer Instrument on the right end of the stone workbench.',
-  },
-  {
-    id: 'inspect-hypsometer-instrument',
-    order: 29,
-    title: 'Inspect the instrument and identify measurement error',
-    hint: 'Press E near the Hypsometer Instrument to inspect its +2.5°C offset and scale drift.',
-  },
-  {
-    id: 'calibrate-zero-reference',
-    order: 30,
-    title: 'Calibrate the zero-point reference',
-    hint: 'Select Ref A (0.0°C), wait 3.0s to settle, dial Zero-Point Offset within ±0.3°C, and verify Ref A.',
-  },
-  {
-    id: 'calibrate-upper-reference',
-    order: 31,
-    title: 'Calibrate the upper temperature reference',
-    hint: 'Select Ref B (100.0°C), wait 3.0s to settle, adjust Scale Factor within ±0.3°C, and verify Ref B.',
-  },
-  {
-    id: 'verify-calibration-standards',
-    order: 32,
-    title: 'Verify both calibration standards',
-    hint: 'Confirm Two-Point Calibration after both Reference A (0°C) and Reference B (100°C) pass within ±0.3°C.',
-  },
-  {
-    id: 'measure-barometric-tube-a',
-    order: 33,
-    title: 'Obtain a valid measurement from Tube A',
-    hint: 'Connect probe to boiling Tube A, wait for 3.0s lag + 5.0s steady boiling, and click Record Measurement.',
-  },
-  {
-    id: 'measure-barometric-tube-b',
-    order: 34,
-    title: 'Obtain a valid measurement from Tube B',
-    hint: 'Connect probe to boiling Tube B, hold 5.0s stable boiling within ±0.3°C, and record Tube B.',
-  },
-  {
-    id: 'measure-barometric-tube-c',
-    order: 35,
-    title: 'Obtain a valid measurement from Tube C',
-    hint: 'Connect probe to boiling Tube C, hold 5.0s stable boiling within ±0.3°C, and record Tube C.',
-  },
-  {
-    id: 'complete-hypsometer-analysis',
-    order: 36,
-    title: 'Complete the scientific measurement analysis',
-    hint: 'Inspect the 3 consistent tube readings, mean boiling temperature, and uncertainty, then click Complete Analysis.',
-  },
-  {
-    id: 'approach-elevation-workbench',
-    order: 37,
-    title: 'Approach the Elevation Calculation Workbench',
-    hint: 'Walk to the Blacksmith Workbench calculation station below the barometric apparatus.',
-  },
-  {
-    id: 'inspect-elevation-station',
-    order: 38,
-    title: 'Open the Elevation Calculation Station',
-    hint: 'Press E at the Blacksmith Workbench (or cycle with Q) to inspect the Elevation Station.',
-  },
-  {
-    id: 'import-hypsometer-measurements',
-    order: 39,
-    title: 'Import 3 validated boiling measurements',
-    hint: 'Click Calculate: Import Readings (Stage A) to transfer Tube A, B, and C measurements.',
-  },
-  {
-    id: 'calculate-mean-boiling-temp',
-    order: 40,
-    title: 'Calculate the mean boiling temperature',
-    hint: 'Run Stage B to compute the mean boiling point and spread from your 3 tube readings.',
-  },
-  {
-    id: 'convert-temp-to-pressure',
-    order: 41,
-    title: 'Convert temperature to atmospheric pressure',
-    hint: 'Run Stage C to apply the Antoine equation and convert boiling temperature into kPa.',
-  },
-  {
-    id: 'convert-pressure-to-elevation',
-    order: 42,
-    title: 'Convert pressure into estimated elevation',
-    hint: 'Run Stage D to compute estimated elevation above sea level using the Standard Atmosphere equation.',
-  },
-  {
-    id: 'review-elevation-uncertainty',
-    order: 43,
-    title: 'Review elevation measurement uncertainty',
-    hint: 'Run Stage E to evaluate the lower and upper plausible elevation bounds.',
-  },
-  {
-    id: 'submit-elevation-results',
-    order: 44,
-    title: 'Submit verified elevation results',
-    hint: 'Complete Stage F by clicking Submit Results to log your survey in the Scientific Observation Journal.',
-  },
-  {
-    id: 'review-observation-journal',
-    order: 45,
-    title: 'Review the completed scientific observation journal',
-    hint: 'Open The Forge Master’s Trial at the Blacksmith Workbench and inspect your logged survey entry.',
-  },
-  {
-    id: 'verify-trial-readiness',
-    order: 46,
-    title: 'Verify the final scientific experiment and equipment readiness',
-    hint: 'Confirm gears, hypsometer calibration, and elevation results all pass the readiness checklist.',
-  },
-  {
-    id: 'review-resource-efficiency',
-    order: 47,
-    title: 'Review resource consumption and operational efficiency',
-    hint: 'Inspect your charcoal, water, active time, and safety efficiency ledger in the Trial panel.',
-  },
-  {
-    id: 'submit-forge-masters-trial',
-    order: 48,
-    title: 'Submit the Forge Master’s Trial',
-    hint: 'Confirm final completion at the Blacksmith Workbench to submit The Forge Master’s Trial.',
-  },
-  {
-    id: 'receive-performance-evaluation',
-    order: 49,
-    title: 'Receive the final performance evaluation',
-    hint: 'Review your 100-point scientific evaluation, star rank, and earned achievements.',
-  },
-  {
-    id: 'complete-foothill-forge',
-    order: 50,
-    title: 'Complete Foothill Forge and unlock High Ridge Hearth',
-    hint: 'Level 1 is conquered — High Ridge Hearth is unlocked in Level Selection.',
-  },
-];
 
 export type HeatWarningSeverity = 'info' | 'warning' | 'critical' | 'success';
 
@@ -447,6 +107,7 @@ export interface HeatNotification {
 }
 
 export interface HeatSystemSnapshot {
+  activeLevelId: string;
   temperatureC: number;
   ambientTemperatureC: number;
   maxTemperatureC: number;
@@ -495,6 +156,12 @@ export interface HeatSystemSnapshot {
   igniteDisabledReason: string | null;
   canExtinguish: boolean;
   extinguishDisabledReason: string | null;
+  essentialResourcesExhausted: boolean;
+
+  // Phase 13 Alpine Environment Telemetry
+  environment: EnvironmentStateSnapshot;
+  frozenHearthHoldSeconds: number;
+  frozenHearthHoldDurationSeconds: number;
 
   // Tutorial progression
   objectiveIndex: number;
@@ -534,6 +201,10 @@ export interface HeatStepEvents {
   hypsometerPuzzleCompleted: boolean;
   elevationInvalidated: boolean;
   elevationPuzzleCompleted: boolean;
+  gustStartedNow: boolean;
+  gustEndedNow: boolean;
+  environmentWarningLevelChanged: boolean;
+  frozenHearthStabilityHoldSeconds: number;
   objectiveCompleted: TutorialObjectiveSpec | null;
   tutorialJustCompleted: boolean;
   level1JustCompleted: boolean;
@@ -541,17 +212,19 @@ export interface HeatStepEvents {
 }
 
 export class HeatSystem {
-  public readonly config: HeatSystemConfig;
+  public activeLevelId: string = LEVEL_1_ID;
+  public config: HeatSystemConfig;
   public readonly airflowConfig: AirflowSystemConfig;
   public readonly mechanicalConfig: MechanicalSystemConfig;
-  public readonly barometricConfig: BarometricSystemConfig;
+  public barometricConfig: BarometricSystemConfig;
   public readonly hypsometerConfig: HypsometerConfig;
   public readonly elevationConfig: ElevationConfig;
-  public readonly resources: ResourceManager;
-  public readonly mechanics: MechanicalSimulation;
-  public readonly barometric: BarometricSimulation;
-  public readonly hypsometer: HypsometerInstrument;
-  public readonly elevation: ElevationController;
+  public resources: ResourceManager;
+  public mechanics: MechanicalSimulation;
+  public barometric: BarometricSimulation;
+  public hypsometer: HypsometerInstrument;
+  public elevation: ElevationController;
+  public readonly environment: EnvironmentController;
   public readonly progression: LevelProgressionManager;
 
   private currentObjectiveIndex = 0;
@@ -561,6 +234,7 @@ export class HeatSystem {
   private equilibriumHoldSeconds = 0;
   private automatedAirflowHoldSeconds = 0;
   private automatedEquilibriumHoldSeconds = 0;
+  private frozenHearthHoldSeconds = 0;
   private bellowsOperated = false;
   private gearPanelInspected = false;
   private tutorialCompleted = false;
@@ -579,6 +253,7 @@ export class HeatSystem {
   private poorCombustionLatched = false;
   private optimalAirflowLatched = false;
   private stableEquilibriumLatched = false;
+  private windGustWarnedLatched = false;
   private mechanicalFaultLatchedCode: MechanicalFailureCode | null = null;
 
   constructor(
@@ -600,7 +275,34 @@ export class HeatSystem {
     this.barometric = new BarometricSimulation(barometricConfig);
     this.hypsometer = new HypsometerInstrument(hypsometerConfig);
     this.elevation = new ElevationController(elevationConfig);
+    this.environment = new EnvironmentController(getLevelResourceProfile(LEVEL_1_ID).environment);
     this.progression = new LevelProgressionManager();
+  }
+
+  public setActiveLevel(levelId: string, resetProgressionRun = true): void {
+    const profile = getLevelResourceProfile(levelId);
+    this.activeLevelId = profile.levelId;
+    this.config = profile.heat;
+    this.barometricConfig = profile.barometric;
+    this.resources = new ResourceManager(profile.heat, this.airflowConfig);
+    this.mechanics = new MechanicalSimulation(this.mechanicalConfig);
+    this.barometric = new BarometricSimulation(profile.barometric);
+    this.hypsometer = new HypsometerInstrument(this.hypsometerConfig);
+    this.elevation = new ElevationController(this.elevationConfig);
+    this.environment.setProfile(profile.environment);
+    this.resetForgeSimulation();
+    if (resetProgressionRun) {
+      this.progression.resetForReplay();
+    }
+  }
+
+  public isEssentialResourcesExhausted(): boolean {
+    if (this.resources.furnace.isActive()) return false;
+    const totalCharcoal =
+      this.resources.fuelSystem.getStorageSupply() +
+      this.resources.inventory.getAmount() +
+      this.resources.fuelSystem.getFurnaceFuel();
+    return totalCharcoal < this.config.minIgnitionFuel;
   }
 
   public getSnapshot(): HeatSystemSnapshot {
@@ -617,14 +319,16 @@ export class HeatSystem {
       airEval.fuelConsumptionMultiplier,
     );
 
+    const objectives = getObjectivesForLevel(this.activeLevelId);
     const currentSpec =
-      FOOTHILL_TUTORIAL_OBJECTIVES[
-        Math.min(this.currentObjectiveIndex, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1)
-      ];
+      objectives[Math.min(this.currentObjectiveIndex, objectives.length - 1)];
 
     const automationStatus = this.mechanics.bellowsAdapter.evaluate(this.mechanics.transmission);
+    const envSnapshot = this.environment.getSnapshot();
+    const isLevel2 = this.activeLevelId === LEVEL_2_ID;
 
     return {
+      activeLevelId: this.activeLevelId,
       temperatureC: temp,
       ambientTemperatureC: this.config.ambientTemperatureC,
       maxTemperatureC: this.config.maxTemperatureC,
@@ -672,15 +376,24 @@ export class HeatSystem {
       igniteDisabledReason: igniteCheck.reason ?? null,
       canExtinguish: extinguishCheck.allowed,
       extinguishDisabledReason: extinguishCheck.reason ?? null,
+      essentialResourcesExhausted: this.isEssentialResourcesExhausted(),
+
+      environment: envSnapshot,
+      frozenHearthHoldSeconds: Math.round(this.frozenHearthHoldSeconds * 10) / 10,
+      frozenHearthHoldDurationSeconds: HIGH_RIDGE_HEARTH_RESOURCES.frozenHearthStabilityHoldSeconds,
 
       objectiveIndex: this.currentObjectiveIndex,
-      totalObjectives: FOOTHILL_TUTORIAL_OBJECTIVES.length,
+      totalObjectives: objectives.length,
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
-        ? 'Foothill Forge Complete'
+        ? isLevel2
+          ? 'The Frozen Hearth Complete'
+          : 'Foothill Forge Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
-        ? 'The Forge Master’s Trial completed! High Ridge Hearth is unlocked in Level Selection.'
+        ? isLevel2
+          ? 'High Ridge Hearth furnace stabilized against alpine winds — ready for future scientific ridge experiments.'
+          : 'The Forge Master’s Trial completed! High Ridge Hearth is unlocked in Level Selection.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
       targetHoldDurationSeconds: this.config.targetHoldDurationSeconds,
@@ -941,6 +654,67 @@ export class HeatSystem {
   public markGearPanelInspected(): TutorialObjectiveSpec | null {
     this.gearPanelInspected = true;
     return this.evaluateObjectives([]).objectiveCompleted;
+  }
+
+  public markWeatherStationInspected(): {
+    changed: boolean;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const changed = this.environment.markWeatherStationInspected();
+    const obj = this.evaluateObjectives([]);
+    return {
+      changed,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public markWindShieldInspected(): {
+    changed: boolean;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const changed = this.environment.markWindShieldInspected();
+    const obj = this.evaluateObjectives([]);
+    return {
+      changed,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
+  }
+
+  public setWindShieldPositionPct(nextPct: number): {
+    changed: boolean;
+    positionPct: number;
+    effectiveExposurePct: number;
+    environmentalHeatLossMultiplier: number;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    const res = this.environment.setWindShieldPositionPct(nextPct);
+    const envSnap = this.environment.getSnapshot();
+    let warning: HeatNotification | null = null;
+    if (res.changed && res.positionPct >= 75) {
+      warning = this.emitWarning(
+        'wind_shield_raised',
+        'success',
+        `Wind Shield set to ${res.positionPct}% — crosswind exposure lowered to ${envSnap.effectiveWindExposurePct}%.`,
+        3.2,
+      );
+    } else if (res.changed && res.positionPct <= 20) {
+      warning = this.emitWarning(
+        'wind_shield_low',
+        'warning',
+        `Wind Shield open (${res.positionPct}%) — freezing ridge gusts increase hearth heat loss.`,
+        3.6,
+      );
+    }
+    const obj = this.evaluateObjectives([]);
+    return {
+      changed: res.changed,
+      positionPct: res.positionPct,
+      effectiveExposurePct: envSnap.effectiveWindExposurePct,
+      environmentalHeatLossMultiplier: envSnap.environmentalHeatLossMultiplier,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
   }
 
   public pumpBellows(): {
@@ -1929,6 +1703,18 @@ export class HeatSystem {
     objectiveCompleted: TutorialObjectiveSpec | null;
     tutorialJustCompleted: boolean;
   } {
+    if (this.activeLevelId !== LEVEL_1_ID) {
+      return {
+        ok: false,
+        reason: 'The Forge Master’s Trial applies only to Foothill Forge (Level 1).',
+        result: null,
+        newlyUnlockedAchievements: [],
+        warning: null,
+        objectiveCompleted: null,
+        tutorialJustCompleted: false,
+      };
+    }
+
     const { validationInput, performanceContext } = this.buildProgressionInputs();
     const outcome = this.progression.submitLevel1Trial({
       validationInput,
@@ -1984,6 +1770,9 @@ export class HeatSystem {
       this.warningCooldown = Math.max(0, this.warningCooldown - safeDt);
     }
 
+    const envEvents = this.environment.step(safeDt);
+    const envSnap = envEvents.snapshot;
+
     const mechEvents = this.mechanics.step(safeDt);
     if (mechEvents.failureTriggered) {
       this.progression.tracker.recordGearFailureEvent();
@@ -1997,13 +1786,18 @@ export class HeatSystem {
     }
 
     const prevAirEval = this.resources.airflow.getEvaluation();
-    const airStep = this.resources.airflow.step(safeDt, mechEvents.automation);
+    const airStep = this.resources.airflow.step(
+      safeDt,
+      mechEvents.automation,
+      envSnap.windDraftPerturbationPct,
+    );
     const airEval = airStep.evaluation;
 
     const furnaceEvents = this.resources.furnace.step(safeDt, {
       combustionEfficiency: airEval.combustionEfficiency,
       fuelConsumptionMultiplier: airEval.fuelConsumptionMultiplier,
       flueCoolingMultiplier: airEval.flueCoolingMultiplier,
+      environmentalHeatLossMultiplier: envSnap.environmentalHeatLossMultiplier,
     });
     if (furnaceEvents.fuelConsumed > 0) {
       this.progression.tracker.recordCharcoalConsumed(furnaceEvents.fuelConsumed);
@@ -2021,6 +1815,10 @@ export class HeatSystem {
     const enteredExcessiveAirflow =
       prevAirEval.band !== 'excessive' && airEval.band === 'excessive';
 
+    if (!envSnap.gustActive) {
+      this.windGustWarnedLatched = false;
+    }
+
     // Threshold hysteresis & prioritized warning emission
     if (furnaceEvents.fuelDepletedNow) {
       warning = this.emitWarning(
@@ -2035,6 +1833,16 @@ export class HeatSystem {
         'critical',
         `Furnace overheating (> ${this.config.optimalHeatMaxC}°C) — close draft or extinguish.`,
         5.0,
+      );
+    } else if (
+      this.activeLevelId === LEVEL_2_ID &&
+      this.isEssentialResourcesExhausted()
+    ) {
+      warning = this.emitWarning(
+        'essential_resources_exhausted',
+        'critical',
+        'Essential charcoal reserves exhausted — restart High Ridge Hearth from the pause or level menu.',
+        5.5,
       );
     } else if (isLit) {
       // Hysteresis resets
@@ -2089,52 +1897,22 @@ export class HeatSystem {
           `Poor combustion efficiency (${airEval.combustionEfficiency.toFixed(2)}×) — increase airflow.`,
           4.0,
         );
-      }
-    }
-
-    // Phase 6 target hold timer (Objectives 6-7)
-    const isPhase6TargetStep =
-      !this.tutorialCompleted &&
-      (this.currentObjectiveIndex === 5 || this.currentObjectiveIndex === 6);
-
-    if (temp >= this.config.targetTutorialTemperatureC) {
-      if (!this.reachedTargetWarned && isPhase6TargetStep) {
-        this.reachedTargetWarned = true;
-        this.belowTargetWarned = false;
-        warning =
-          warning ??
-          this.emitWarning(
-            'target_reached',
-            'success',
-            `Target ${this.config.targetTutorialTemperatureC}°C reached — hold temperature for ${this.config.targetHoldDurationSeconds}s.`,
-            4.0,
-          );
-      }
-      if (this.currentObjectiveIndex === 6 && !this.tutorialCompleted) {
-        this.targetHoldSeconds = Math.min(
-          this.config.targetHoldDurationSeconds,
-          this.targetHoldSeconds + safeDt,
+      } else if (
+        this.activeLevelId === LEVEL_2_ID &&
+        envEvents.gustStartedNow &&
+        envSnap.effectiveWindExposureRatio >= 0.45 &&
+        !this.windGustWarnedLatched
+      ) {
+        this.windGustWarnedLatched = true;
+        warning = this.emitWarning(
+          'ridge_gust_exposed',
+          'warning',
+          `Mountain wind gust (${envSnap.windSpeedMps.toFixed(1)} m/s) draining unshielded heat — raise Furnace Wind Shield!`,
+          4.2,
         );
       }
-    } else if (this.currentObjectiveIndex === 6 && !this.tutorialCompleted) {
-      if (this.targetHoldSeconds > 0) {
-        this.targetHoldSeconds = Math.max(0, this.targetHoldSeconds - safeDt * 0.4);
-        if (!this.belowTargetWarned) {
-          this.belowTargetWarned = true;
-          this.reachedTargetWarned = false;
-          warning =
-            warning ??
-            this.emitWarning(
-              'below_target',
-              'warning',
-              `Temperature dropped below ${this.config.targetTutorialTemperatureC}°C — stoke charcoal or boost airflow.`,
-              4.2,
-            );
-        }
-      }
     }
 
-    // Phase 7 Optimal Airflow & Equilibrium Hold Timers (strict consecutive reset rules)
     const inOptimalAirflow =
       effAir >= this.airflowConfig.optimalAirflowMinPct &&
       effAir <= this.airflowConfig.optimalAirflowMaxPct;
@@ -2142,57 +1920,127 @@ export class HeatSystem {
       temp >= this.airflowConfig.targetHoldTemperatureMinC &&
       temp <= this.airflowConfig.targetHoldTemperatureMaxC;
 
-    if (inOptimalAirflow && this.currentObjectiveIndex >= 7 && !this.optimalAirflowLatched) {
-      this.optimalAirflowLatched = true;
-      warning =
-        warning ??
-        this.emitWarning(
-          'optimal_airflow',
-          'success',
-          'Optimal airflow achieved (60–80%) — peak charcoal-to-heat efficiency.',
-          3.6,
-        );
-    }
+    if (this.activeLevelId === LEVEL_1_ID) {
+      // Phase 6 target hold timer (Objectives 6-7)
+      const isPhase6TargetStep =
+        !this.tutorialCompleted &&
+        (this.currentObjectiveIndex === 5 || this.currentObjectiveIndex === 6);
 
-    if (
-      inOptimalAirflow &&
-      inEquilibriumTemp &&
-      isLit &&
-      this.currentObjectiveIndex >= 11 &&
-      !this.stableEquilibriumLatched
-    ) {
-      this.stableEquilibriumLatched = true;
-      warning =
-        warning ??
-        this.emitWarning(
-          'stable_temperature',
-          'success',
-          'Stable temperature (850–950°C) with Optimal airflow — hold steady.',
-          3.8,
-        );
-    }
-
-    if (this.currentObjectiveIndex === 11 && !this.tutorialCompleted) {
-      if (inOptimalAirflow) {
-        this.optimalAirflowHoldSeconds = Math.min(
-          this.airflowConfig.optimalAirflowHoldSeconds,
-          this.optimalAirflowHoldSeconds + safeDt,
-        );
-      } else {
-        // Strict consecutive timer reset when leaving 60-80%
-        this.optimalAirflowHoldSeconds = 0;
+      if (temp >= this.config.targetTutorialTemperatureC) {
+        if (!this.reachedTargetWarned && isPhase6TargetStep) {
+          this.reachedTargetWarned = true;
+          this.belowTargetWarned = false;
+          warning =
+            warning ??
+            this.emitWarning(
+              'target_reached',
+              'success',
+              `Target ${this.config.targetTutorialTemperatureC}°C reached — hold temperature for ${this.config.targetHoldDurationSeconds}s.`,
+              4.0,
+            );
+        }
+        if (this.currentObjectiveIndex === 6 && !this.tutorialCompleted) {
+          this.targetHoldSeconds = Math.min(
+            this.config.targetHoldDurationSeconds,
+            this.targetHoldSeconds + safeDt,
+          );
+        }
+      } else if (this.currentObjectiveIndex === 6 && !this.tutorialCompleted) {
+        if (this.targetHoldSeconds > 0) {
+          this.targetHoldSeconds = Math.max(0, this.targetHoldSeconds - safeDt * 0.4);
+          if (!this.belowTargetWarned) {
+            this.belowTargetWarned = true;
+            this.reachedTargetWarned = false;
+            warning =
+              warning ??
+              this.emitWarning(
+                'below_target',
+                'warning',
+                `Temperature dropped below ${this.config.targetTutorialTemperatureC}°C — stoke charcoal or boost airflow.`,
+                4.2,
+              );
+          }
+        }
       }
-    }
 
-    if (this.currentObjectiveIndex === 12 && !this.tutorialCompleted) {
-      if (inOptimalAirflow && inEquilibriumTemp) {
-        this.equilibriumHoldSeconds = Math.min(
-          this.airflowConfig.equilibriumHoldSeconds,
-          this.equilibriumHoldSeconds + safeDt,
-        );
-      } else {
-        // Strict consecutive timer reset when temperature or airflow leaves window
-        this.equilibriumHoldSeconds = 0;
+      if (inOptimalAirflow && this.currentObjectiveIndex >= 7 && !this.optimalAirflowLatched) {
+        this.optimalAirflowLatched = true;
+        warning =
+          warning ??
+          this.emitWarning(
+            'optimal_airflow',
+            'success',
+            'Optimal airflow achieved (60–80%) — peak charcoal-to-heat efficiency.',
+            3.6,
+          );
+      }
+
+      if (
+        inOptimalAirflow &&
+        inEquilibriumTemp &&
+        isLit &&
+        this.currentObjectiveIndex >= 11 &&
+        !this.stableEquilibriumLatched
+      ) {
+        this.stableEquilibriumLatched = true;
+        warning =
+          warning ??
+          this.emitWarning(
+            'stable_temperature',
+            'success',
+            'Stable temperature (850–950°C) with Optimal airflow — hold steady.',
+            3.8,
+          );
+      }
+
+      if (this.currentObjectiveIndex === 11 && !this.tutorialCompleted) {
+        if (inOptimalAirflow) {
+          this.optimalAirflowHoldSeconds = Math.min(
+            this.airflowConfig.optimalAirflowHoldSeconds,
+            this.optimalAirflowHoldSeconds + safeDt,
+          );
+        } else {
+          this.optimalAirflowHoldSeconds = 0;
+        }
+      }
+
+      if (this.currentObjectiveIndex === 12 && !this.tutorialCompleted) {
+        if (inOptimalAirflow && inEquilibriumTemp) {
+          this.equilibriumHoldSeconds = Math.min(
+            this.airflowConfig.equilibriumHoldSeconds,
+            this.equilibriumHoldSeconds + safeDt,
+          );
+        } else {
+          this.equilibriumHoldSeconds = 0;
+        }
+      }
+    } else if (this.activeLevelId === LEVEL_2_ID) {
+      // Phase 13 High Ridge Hearth: Objective 10 (index 9) consecutive 20s stability hold
+      if (inOptimalAirflow && this.currentObjectiveIndex >= 7 && !this.optimalAirflowLatched) {
+        this.optimalAirflowLatched = true;
+        warning =
+          warning ??
+          this.emitWarning(
+            'l2_optimal_airflow',
+            'success',
+            'Optimal airflow achieved (60–80%) against alpine crosswinds.',
+            3.4,
+          );
+      }
+      if (this.currentObjectiveIndex === 9 && !this.tutorialCompleted) {
+        if (
+          isLit &&
+          !this.resources.furnace.isOverheating() &&
+          inEquilibriumTemp &&
+          inOptimalAirflow
+        ) {
+          this.frozenHearthHoldSeconds = Math.min(
+            HIGH_RIDGE_HEARTH_RESOURCES.frozenHearthStabilityHoldSeconds,
+            this.frozenHearthHoldSeconds + safeDt,
+          );
+        } else {
+          this.frozenHearthHoldSeconds = 0;
+        }
       }
     }
 
@@ -2213,7 +2061,7 @@ export class HeatSystem {
     }
 
     const gearCoupled = mechEvents.automation.gearCoupled;
-    if (this.currentObjectiveIndex === 19 && !this.tutorialCompleted) {
+    if (this.activeLevelId === LEVEL_1_ID && this.currentObjectiveIndex === 19 && !this.tutorialCompleted) {
       if (gearCoupled && inOptimalAirflow) {
         this.automatedAirflowHoldSeconds = Math.min(
           this.mechanicalConfig.automatedAirflowHoldSeconds,
@@ -2224,7 +2072,7 @@ export class HeatSystem {
       }
     }
 
-    if (this.currentObjectiveIndex === 20 && !this.tutorialCompleted) {
+    if (this.activeLevelId === LEVEL_1_ID && this.currentObjectiveIndex === 20 && !this.tutorialCompleted) {
       if (gearCoupled && inOptimalAirflow && inEquilibriumTemp && isLit) {
         this.automatedEquilibriumHoldSeconds = Math.min(
           this.mechanicalConfig.automatedEquilibriumHoldSeconds,
@@ -2244,7 +2092,7 @@ export class HeatSystem {
     if (barometricEvents.totalEvaporatedStepMl > 0) {
       this.progression.tracker.recordWaterConsumed(barometricEvents.totalEvaporatedStepMl);
     }
-    if (barometricEvents.experimentJustCompleted) {
+    if (barometricEvents.experimentJustCompleted && this.activeLevelId === LEVEL_1_ID) {
       this.progression.achievements.unlock(
         'steam-scholar',
         this.progression.tracker.getActiveDurationSeconds(),
@@ -2269,14 +2117,14 @@ export class HeatSystem {
         `Tube ${label} low water (≤ ${this.barometricConfig.lowWaterThresholdMl} mL) — refill soon.`,
         4.0,
       );
-    } else if (barometricEvents.experimentJustCompleted && !warning) {
+    } else if (barometricEvents.experimentJustCompleted && !warning && this.activeLevelId === LEVEL_1_ID) {
       warning = this.emitWarning(
         'barometric_experiment_complete',
         'success',
         'Boiling Point Experiment verified across all 3 Barometric Tubes!',
         4.8,
       );
-    } else if (barometricEvents.allThreeBoilingNow && !warning) {
+    } else if (barometricEvents.allThreeBoilingNow && !warning && this.activeLevelId === LEVEL_1_ID) {
       const bp = this.barometric.getBoilingPointC();
       warning = this.emitWarning(
         'barometric_all_boiling',
@@ -2287,7 +2135,7 @@ export class HeatSystem {
     }
 
     const hypsometerEvents = this.hypsometer.step(safeDt, this.barometric.getSnapshot());
-    if (hypsometerEvents.tubeStabilityJustReached && !warning) {
+    if (hypsometerEvents.tubeStabilityJustReached && !warning && this.activeLevelId === LEVEL_1_ID) {
       warning = this.emitWarning(
         'hypsometer_tube_stable',
         'success',
@@ -2300,7 +2148,7 @@ export class HeatSystem {
     const elevationInvalidated = this.elevation.invalidateIfSourceChanged(
       this.getReadOnlyElevationInputData(),
     );
-    if (elevationInvalidated) {
+    if (elevationInvalidated && this.activeLevelId === LEVEL_1_ID) {
       this.clearElevationProgressObjectives();
       if (!warning) {
         warning = this.emitWarning(
@@ -2331,9 +2179,15 @@ export class HeatSystem {
       elevationInvalidated,
       elevationPuzzleCompleted:
         objResult.objectiveCompleted?.id === 'submit-elevation-results',
+      gustStartedNow: envEvents.gustStartedNow,
+      gustEndedNow: envEvents.gustEndedNow,
+      environmentWarningLevelChanged: envEvents.warningLevelChanged,
+      frozenHearthStabilityHoldSeconds: this.frozenHearthHoldSeconds,
       objectiveCompleted: objResult.objectiveCompleted,
       tutorialJustCompleted: objResult.tutorialJustCompleted,
-      level1JustCompleted: objResult.objectiveCompleted?.id === 'complete-foothill-forge',
+      level1JustCompleted:
+        this.activeLevelId === LEVEL_1_ID &&
+        objResult.objectiveCompleted?.id === 'complete-foothill-forge',
       warning,
     };
   }
@@ -2346,12 +2200,13 @@ export class HeatSystem {
       return { objectiveCompleted: null, tutorialJustCompleted: false };
     }
 
+    const objectives = getObjectivesForLevel(this.activeLevelId);
     let lastCompleted: TutorialObjectiveSpec | null = null;
     let guard = 0;
 
-    while (!this.tutorialCompleted && guard < FOOTHILL_TUTORIAL_OBJECTIVES.length) {
+    while (!this.tutorialCompleted && guard < objectives.length) {
       guard++;
-      const current = FOOTHILL_TUTORIAL_OBJECTIVES[this.currentObjectiveIndex];
+      const current = objectives[this.currentObjectiveIndex];
       if (!current) break;
 
       if (!this.isObjectiveConditionMet(current.id, nearbyStationIds)) {
@@ -2361,7 +2216,7 @@ export class HeatSystem {
       this.completedObjectiveIds.add(current.id);
       lastCompleted = current;
 
-      if (this.currentObjectiveIndex < FOOTHILL_TUTORIAL_OBJECTIVES.length - 1) {
+      if (this.currentObjectiveIndex < objectives.length - 1) {
         this.currentObjectiveIndex += 1;
       } else {
         this.tutorialCompleted = true;
@@ -2391,8 +2246,56 @@ export class HeatSystem {
     const mechFailure = this.mechanics.transmission.getFailureCode();
     const mechAutomation = this.mechanics.bellowsAdapter.evaluate(this.mechanics.transmission);
     const hasIntermediateGear = Boolean(mechEval.slots['mid-primary']?.installedGearId);
+    const envSnap = this.environment.getSnapshot();
 
     switch (id) {
+      // Level 2: High Ridge Hearth (The Frozen Hearth)
+      case 'l2-explore-frozen-forge':
+        return (
+          nearbyStationIds.length > 0 ||
+          envSnap.weatherStationInspected ||
+          envSnap.windShieldInspected ||
+          inv > 0 ||
+          fuel > 0 ||
+          isLit
+        );
+      case 'l2-inspect-weather-station':
+        return envSnap.weatherStationInspected;
+      case 'l2-collect-charcoal':
+        return inv > 0 || fuel > 0 || isLit;
+      case 'l2-load-cinder-hearth':
+        return fuel > 0 || isLit;
+      case 'l2-ignite-cinder-hearth':
+        return isLit;
+      case 'l2-inspect-wind-protection':
+        return envSnap.windShieldInspected || envSnap.windShieldAdjusted;
+      case 'l2-adjust-wind-shield':
+        return envSnap.windShieldAdjusted && envSnap.windShieldPositionPct >= 50;
+      case 'l2-operate-bellows':
+        return (
+          this.bellowsOperated &&
+          (this.resources.airflow.bellows.getPumpCount() > 0 ||
+            this.resources.airflow.draft.hasBeenAdjusted())
+        );
+      case 'l2-reach-stable-operating-temp':
+        return (
+          isLit &&
+          !this.resources.furnace.isOverheating() &&
+          temp >= this.airflowConfig.targetHoldTemperatureMinC &&
+          temp <= this.airflowConfig.targetHoldTemperatureMaxC &&
+          effAir >= this.airflowConfig.optimalAirflowMinPct &&
+          effAir <= this.airflowConfig.optimalAirflowMaxPct
+        );
+      case 'l2-maintain-stability-20s':
+        return (
+          this.frozenHearthHoldSeconds >=
+          HIGH_RIDGE_HEARTH_RESOURCES.frozenHearthStabilityHoldSeconds - 1e-4
+        );
+      case 'l2-complete-frozen-hearth':
+        // Introductory Level 2 mission concludes here WITHOUT marking Level 2 completed
+        return this.completedObjectiveIds.has('l2-maintain-stability-20s');
+
+      // Level 1: Foothill Forge
       case 'approach-charcoal-storage':
         return nearbyStationIds.includes('charcoal-storage') || inv > 0 || fuel > 0;
       case 'collect-charcoal':
@@ -2591,6 +2494,7 @@ export class HeatSystem {
     this.barometric.reset();
     this.hypsometer.reset();
     this.elevation.reset();
+    this.environment.reset();
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
@@ -2598,6 +2502,7 @@ export class HeatSystem {
     this.equilibriumHoldSeconds = 0;
     this.automatedAirflowHoldSeconds = 0;
     this.automatedEquilibriumHoldSeconds = 0;
+    this.frozenHearthHoldSeconds = 0;
     this.bellowsOperated = false;
     this.gearPanelInspected = false;
     this.tutorialCompleted = false;
@@ -2613,6 +2518,7 @@ export class HeatSystem {
     this.poorCombustionLatched = false;
     this.optimalAirflowLatched = false;
     this.stableEquilibriumLatched = false;
+    this.windGustWarnedLatched = false;
     this.mechanicalFaultLatchedCode = null;
   }
 
@@ -2627,6 +2533,7 @@ export class HeatSystem {
   }
 
   public restore(saved: {
+    activeLevelId?: string;
     playerCharcoal: number;
     storageCharcoal: number;
     furnaceFuel: number;
@@ -2637,6 +2544,8 @@ export class HeatSystem {
     completedObjectiveIds: string[];
     targetHoldSeconds: number;
     tutorialCompleted: boolean;
+    frozenHearthHoldSeconds?: number;
+    environmentState?: PersistedEnvironmentState;
     airflowState?: {
       generatedAirflowPct: number;
       draftOpeningPct: number;
@@ -2678,7 +2587,7 @@ export class HeatSystem {
         recordedAtSeconds: number | null;
       }>;
     };
-      hypsometerState?: {
+    hypsometerState?: {
       activeSource: HypsometerProbeSource;
       estimatedOffsetC: number;
       estimatedScaleFactor: number;
@@ -2696,7 +2605,16 @@ export class HeatSystem {
     progressionState?: PersistedProgressionState;
     completedLevelIdsFromRoot?: readonly string[];
   }): void {
+    const targetLevelId = saved.activeLevelId === LEVEL_2_ID ? LEVEL_2_ID : LEVEL_1_ID;
+    this.setActiveLevel(targetLevelId, false);
+
     this.resources.restore(saved);
+    if (saved.environmentState) {
+      this.environment.restore(saved.environmentState);
+    } else {
+      this.environment.reset();
+    }
+
     if (saved.mechanicalState) {
       this.mechanics.restore({
         assignments: saved.mechanicalState.assignments,
@@ -2721,16 +2639,20 @@ export class HeatSystem {
     }
     this.elevation.restore(saved.elevationState, this.getReadOnlyElevationInputData());
 
+    const activeObjectives = getObjectivesForLevel(this.activeLevelId);
     this.completedObjectiveIds = new Set(
       saved.completedObjectiveIds.filter((id) =>
-        FOOTHILL_TUTORIAL_OBJECTIVES.some((spec) => spec.id === id),
+        activeObjectives.some((spec) => spec.id === id),
       ),
     );
 
     // Restore performance counters or mark historical stats unavailable for pre-v0.12.0 saves
     if (saved.performanceState) {
       this.progression.tracker.restore(saved.performanceState);
-    } else if (this.completedObjectiveIds.size > 0 || saved.tutorialCompleted) {
+    } else if (
+      this.activeLevelId === LEVEL_1_ID &&
+      (this.completedObjectiveIds.size > 0 || saved.tutorialCompleted)
+    ) {
       this.progression.tracker.markMigratedFromLegacySave(
         saved.barometricState?.totalEvaporatedMl ?? null,
       );
@@ -2745,155 +2667,187 @@ export class HeatSystem {
       completedLevelIdsFromRoot: saved.completedLevelIdsFromRoot,
     });
 
-    // Silently backfill prior milestone achievements on migrated saves without toast spam
-    if (!saved.progressionState) {
-      if (this.completedObjectiveIds.has('ignite-furnace')) {
-        this.progression.achievements.unlock('first-flame', null);
+    if (this.activeLevelId === LEVEL_1_ID) {
+      // Silently backfill prior milestone achievements on migrated saves without toast spam
+      if (!saved.progressionState) {
+        if (this.completedObjectiveIds.has('ignite-furnace')) {
+          this.progression.achievements.unlock('first-flame', null);
+        }
+        if (this.mechanics.puzzle.isSolved()) {
+          this.progression.achievements.unlock('mechanical-mind', null);
+        }
+        if (this.barometric.controller.isExperimentCompleted()) {
+          this.progression.achievements.unlock('steam-scholar', null);
+        }
+        if (this.hypsometer.calibration.isCalibrationConfirmed()) {
+          this.progression.achievements.unlock('precision-scientist', null);
+        }
+        if (this.getElevationSnapshot().puzzleSolved) {
+          this.progression.achievements.unlock('height-seeker', null);
+        }
+        this.progression.achievements.clearPendingNotifications();
       }
-      if (this.mechanics.puzzle.isSolved()) {
-        this.progression.achievements.unlock('mechanical-mind', null);
-      }
-      if (this.barometric.controller.isExperimentCompleted()) {
-        this.progression.achievements.unlock('steam-scholar', null);
-      }
-      if (this.hypsometer.calibration.isCalibrationConfirmed()) {
-        this.progression.achievements.unlock('precision-scientist', null);
-      }
-      if (this.getElevationSnapshot().puzzleSolved) {
-        this.progression.achievements.unlock('height-seeker', null);
-      }
-      this.progression.achievements.clearPendingNotifications();
-    }
 
-    // Anti-tamper validation: revoke elevation & trial objectives whose prerequisites are unmet
-    const elevSnap = this.getElevationSnapshot();
-    const { validationInput } = this.buildProgressionInputs();
-    const checklist = this.progression.evaluateChecklist(validationInput);
-    const trialState = this.progression.getTrialState();
+      // Anti-tamper validation: revoke elevation & trial objectives whose prerequisites are unmet
+      const elevSnap = this.getElevationSnapshot();
+      const { validationInput } = this.buildProgressionInputs();
+      const checklist = this.progression.evaluateChecklist(validationInput);
+      const trialState = this.progression.getTrialState();
 
-    const validStageGateChecks: Array<[TutorialObjectiveId, boolean]> = [
-      ['import-hypsometer-measurements', elevSnap.sourceValidated && elevSnap.stageIndex >= 1],
-      [
-        'calculate-mean-boiling-temp',
-        elevSnap.sourceValidated && elevSnap.stageIndex >= 2 && elevSnap.meanBoilingTempC !== null,
-      ],
-      [
-        'convert-temp-to-pressure',
-        elevSnap.sourceValidated && elevSnap.stageIndex >= 3 && elevSnap.calculatedPressureKpa !== null,
-      ],
-      [
-        'convert-pressure-to-elevation',
-        elevSnap.sourceValidated && elevSnap.stageIndex >= 4 && elevSnap.estimatedElevationM !== null,
-      ],
-      [
-        'review-elevation-uncertainty',
-        elevSnap.sourceValidated && elevSnap.stageIndex >= 5 && elevSnap.uncertainty !== null,
-      ],
-      ['submit-elevation-results', elevSnap.sourceValidated && elevSnap.puzzleSolved],
-      ['review-observation-journal', elevSnap.puzzleSolved && trialState.journalReviewed],
-      ['verify-trial-readiness', checklist.allCorePrerequisitesMet && trialState.equipmentVerified],
-      ['review-resource-efficiency', trialState.efficiencyReviewed],
-      [
-        'submit-forge-masters-trial',
-        trialState.trialSubmitted && this.progression.isLevelCompleted(LEVEL_1_ID),
-      ],
-      [
-        'receive-performance-evaluation',
-        trialState.evaluationAcknowledged && this.progression.getLatestLevel1Result() !== null,
-      ],
-      [
-        'complete-foothill-forge',
-        this.progression.isLevelCompleted(LEVEL_1_ID) &&
-          this.progression.isLevelUnlocked(LEVEL_2_ID),
-      ],
-    ];
-    let elevationTampered = false;
-    for (const [objId, condMet] of validStageGateChecks) {
-      if (this.completedObjectiveIds.has(objId) && !condMet) {
-        this.completedObjectiveIds.delete(objId);
-        elevationTampered = true;
+      const validStageGateChecks: Array<[TutorialObjectiveId, boolean]> = [
+        ['import-hypsometer-measurements', elevSnap.sourceValidated && elevSnap.stageIndex >= 1],
+        [
+          'calculate-mean-boiling-temp',
+          elevSnap.sourceValidated && elevSnap.stageIndex >= 2 && elevSnap.meanBoilingTempC !== null,
+        ],
+        [
+          'convert-temp-to-pressure',
+          elevSnap.sourceValidated && elevSnap.stageIndex >= 3 && elevSnap.calculatedPressureKpa !== null,
+        ],
+        [
+          'convert-pressure-to-elevation',
+          elevSnap.sourceValidated && elevSnap.stageIndex >= 4 && elevSnap.estimatedElevationM !== null,
+        ],
+        [
+          'review-elevation-uncertainty',
+          elevSnap.sourceValidated && elevSnap.stageIndex >= 5 && elevSnap.uncertainty !== null,
+        ],
+        ['submit-elevation-results', elevSnap.sourceValidated && elevSnap.puzzleSolved],
+        ['review-observation-journal', elevSnap.puzzleSolved && trialState.journalReviewed],
+        ['verify-trial-readiness', checklist.allCorePrerequisitesMet && trialState.equipmentVerified],
+        ['review-resource-efficiency', trialState.efficiencyReviewed],
+        [
+          'submit-forge-masters-trial',
+          trialState.trialSubmitted && this.progression.isLevelCompleted(LEVEL_1_ID),
+        ],
+        [
+          'receive-performance-evaluation',
+          trialState.evaluationAcknowledged && this.progression.getLatestLevel1Result() !== null,
+        ],
+        [
+          'complete-foothill-forge',
+          this.progression.isLevelCompleted(LEVEL_1_ID) &&
+            this.progression.isLevelUnlocked(LEVEL_2_ID),
+        ],
+      ];
+      let elevationTampered = false;
+      for (const [objId, condMet] of validStageGateChecks) {
+        if (this.completedObjectiveIds.has(objId) && !condMet) {
+          this.completedObjectiveIds.delete(objId);
+          elevationTampered = true;
+        }
       }
-    }
 
-    const hasAirflowObjectivesDone =
-      this.completedObjectiveIds.has('maintain-optimal-hearth-equilibrium');
-    const hasMechanicalObjectivesDone =
-      this.completedObjectiveIds.has('maintain-automated-hearth-equilibrium');
-    const hasBarometricObjectivesDone =
-      this.completedObjectiveIds.has('record-tube-measurements');
-    const hasHypsometerObjectivesDone =
-      this.completedObjectiveIds.has('complete-hypsometer-analysis');
-    const hasElevationObjectivesDone =
-      this.completedObjectiveIds.has('submit-elevation-results');
-    const hasTrialObjectivesDone =
-      this.completedObjectiveIds.has('complete-foothill-forge');
+      const hasAirflowObjectivesDone =
+        this.completedObjectiveIds.has('maintain-optimal-hearth-equilibrium');
+      const hasMechanicalObjectivesDone =
+        this.completedObjectiveIds.has('maintain-automated-hearth-equilibrium');
+      const hasBarometricObjectivesDone =
+        this.completedObjectiveIds.has('record-tube-measurements');
+      const hasHypsometerObjectivesDone =
+        this.completedObjectiveIds.has('complete-hypsometer-analysis');
+      const hasElevationObjectivesDone =
+        this.completedObjectiveIds.has('submit-elevation-results');
+      const hasTrialObjectivesDone =
+        this.completedObjectiveIds.has('complete-foothill-forge');
 
-    // Preserve Phase 6 (Obj 8), Phase 7 (Obj 14), Phase 8 (Obj 22), Phase 9 (Obj 28), Phase 10 (Obj 37), and Phase 11 (Obj 45) saves
-    const wasPhase6CompletedSave =
-      saved.tutorialCompleted &&
-      !hasAirflowObjectivesDone &&
-      saved.airflowState === undefined;
-    const wasPhase7CompletedSave =
-      saved.tutorialCompleted &&
-      !hasMechanicalObjectivesDone &&
-      saved.mechanicalState === undefined;
-    const wasPhase8CompletedSave =
-      saved.tutorialCompleted &&
-      !hasBarometricObjectivesDone &&
-      saved.barometricState === undefined;
-    const wasPhase9CompletedSave =
-      saved.tutorialCompleted &&
-      !hasHypsometerObjectivesDone &&
-      saved.hypsometerState === undefined;
-    const wasPhase10CompletedSave =
-      saved.tutorialCompleted &&
-      !hasElevationObjectivesDone &&
-      saved.elevationState === undefined;
-    const wasPhase11CompletedSave =
-      saved.tutorialCompleted &&
-      hasElevationObjectivesDone &&
-      !hasTrialObjectivesDone &&
-      saved.trialState === undefined;
+      // Preserve Phase 6 (Obj 8), Phase 7 (Obj 14), Phase 8 (Obj 22), Phase 9 (Obj 28), Phase 10 (Obj 37), and Phase 11 (Obj 45) saves
+      const wasPhase6CompletedSave =
+        saved.tutorialCompleted &&
+        !hasAirflowObjectivesDone &&
+        saved.airflowState === undefined;
+      const wasPhase7CompletedSave =
+        saved.tutorialCompleted &&
+        !hasMechanicalObjectivesDone &&
+        saved.mechanicalState === undefined;
+      const wasPhase8CompletedSave =
+        saved.tutorialCompleted &&
+        !hasBarometricObjectivesDone &&
+        saved.barometricState === undefined;
+      const wasPhase9CompletedSave =
+        saved.tutorialCompleted &&
+        !hasHypsometerObjectivesDone &&
+        saved.hypsometerState === undefined;
+      const wasPhase10CompletedSave =
+        saved.tutorialCompleted &&
+        !hasElevationObjectivesDone &&
+        saved.elevationState === undefined;
+      const wasPhase11CompletedSave =
+        saved.tutorialCompleted &&
+        hasElevationObjectivesDone &&
+        !hasTrialObjectivesDone &&
+        saved.trialState === undefined;
 
-    if (wasPhase6CompletedSave) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 7;
-    } else if (wasPhase7CompletedSave) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 13;
-    } else if (wasPhase8CompletedSave) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 21;
-    } else if (wasPhase9CompletedSave) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 27;
-    } else if (wasPhase10CompletedSave) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 36;
-    } else if (wasPhase11CompletedSave) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 44;
-    } else if (
-      elevationTampered ||
-      (saved.tutorialCompleted && !hasTrialObjectivesDone)
-    ) {
-      this.tutorialCompleted = false;
-      const firstIncompleteIdx = FOOTHILL_TUTORIAL_OBJECTIVES.findIndex(
-        (spec) => !this.completedObjectiveIds.has(spec.id),
-      );
-      this.currentObjectiveIndex =
-        firstIncompleteIdx >= 0
-          ? firstIncompleteIdx
-          : Math.min(44, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1);
+      if (wasPhase6CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 7;
+      } else if (wasPhase7CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 13;
+      } else if (wasPhase8CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 21;
+      } else if (wasPhase9CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 27;
+      } else if (wasPhase10CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 36;
+      } else if (wasPhase11CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 44;
+      } else if (
+        elevationTampered ||
+        (saved.tutorialCompleted && !hasTrialObjectivesDone)
+      ) {
+        this.tutorialCompleted = false;
+        const firstIncompleteIdx = FOOTHILL_TUTORIAL_OBJECTIVES.findIndex(
+          (spec) => !this.completedObjectiveIds.has(spec.id),
+        );
+        this.currentObjectiveIndex =
+          firstIncompleteIdx >= 0
+            ? firstIncompleteIdx
+            : Math.min(44, FOOTHILL_TUTORIAL_OBJECTIVES.length - 1);
+      } else {
+        this.tutorialCompleted = Boolean(saved.tutorialCompleted);
+        this.currentObjectiveIndex = this.tutorialCompleted
+          ? FOOTHILL_TUTORIAL_OBJECTIVES.length - 1
+          : clamp(
+              Math.floor(saved.currentObjectiveIndex),
+              0,
+              FOOTHILL_TUTORIAL_OBJECTIVES.length - 1,
+            );
+      }
+      this.frozenHearthHoldSeconds = 0;
     } else {
-      this.tutorialCompleted = Boolean(saved.tutorialCompleted);
+      // Level 2 (High Ridge Hearth) restoration
+      this.tutorialCompleted =
+        Boolean(saved.tutorialCompleted) &&
+        this.completedObjectiveIds.has('l2-complete-frozen-hearth');
       this.currentObjectiveIndex = this.tutorialCompleted
-        ? FOOTHILL_TUTORIAL_OBJECTIVES.length - 1
-        : clamp(
-            Math.floor(saved.currentObjectiveIndex),
-            0,
-            FOOTHILL_TUTORIAL_OBJECTIVES.length - 1,
-          );
+        ? activeObjectives.length - 1
+        : clamp(Math.floor(saved.currentObjectiveIndex), 0, activeObjectives.length - 1);
+
+      const temp = this.resources.thermal.getTemperatureC();
+      const effAir = this.resources.airflow.getEffectiveAirflowPct();
+      const withinStabilityWindow =
+        this.resources.furnace.isActive() &&
+        !this.resources.furnace.isOverheating() &&
+        temp >= this.airflowConfig.targetHoldTemperatureMinC &&
+        temp <= this.airflowConfig.targetHoldTemperatureMaxC &&
+        effAir >= this.airflowConfig.optimalAirflowMinPct &&
+        effAir <= this.airflowConfig.optimalAirflowMaxPct;
+
+      this.frozenHearthHoldSeconds =
+        withinStabilityWindow &&
+        saved.frozenHearthHoldSeconds !== undefined &&
+        Number.isFinite(saved.frozenHearthHoldSeconds)
+          ? clamp(
+              saved.frozenHearthHoldSeconds,
+              0,
+              HIGH_RIDGE_HEARTH_RESOURCES.frozenHearthStabilityHoldSeconds,
+            )
+          : 0;
     }
 
     this.targetHoldSeconds = Number.isFinite(saved.targetHoldSeconds)
@@ -2938,10 +2892,12 @@ export class HeatSystem {
     this.bellowsOperated = Boolean(
       saved.airflowState?.bellowsOperated ||
         (saved.airflowState?.pumpCount ?? 0) > 0 ||
-        this.currentObjectiveIndex > 8,
+        (this.activeLevelId === LEVEL_1_ID && this.currentObjectiveIndex > 8) ||
+        (this.activeLevelId === LEVEL_2_ID && this.currentObjectiveIndex > 7),
     );
     this.gearPanelInspected = Boolean(
-      saved.mechanicalState?.gearPanelInspected || this.currentObjectiveIndex > 14,
+      saved.mechanicalState?.gearPanelInspected ||
+        (this.activeLevelId === LEVEL_1_ID && this.currentObjectiveIndex > 14),
     );
 
     this.belowTargetWarned = false;
@@ -2957,6 +2913,7 @@ export class HeatSystem {
     this.poorCombustionLatched = false;
     this.optimalAirflowLatched = false;
     this.stableEquilibriumLatched = false;
+    this.windGustWarnedLatched = false;
     this.mechanicalFaultLatchedCode = null;
   }
 }

@@ -1,4 +1,4 @@
-import { FORGE_WORKSTATIONS } from '../levels/levelRegistry';
+import { getWorkstationsForLevel } from '../levels/levelRegistry';
 import { Collider } from './Collider';
 import { CollisionManager } from './CollisionManager';
 import { CollisionResolution, MovingBodyState, RoomBoundaries } from './CollisionResolver';
@@ -83,9 +83,93 @@ export const DEFAULT_FORGE_SPAWN = {
   facing: 'right' as const,
 };
 
-export function createForgeCollisionManager(): CollisionManager {
+export const HIGH_RIDGE_SOLID_OBJECTS: readonly SolidRect[] = [
+  {
+    id: 'ridge-hearth-pier',
+    x: 236,
+    y: 340,
+    width: 82,
+    height: 255,
+  },
+];
+
+export const HIGH_RIDGE_ONE_WAY_PLATFORMS: readonly SolidRect[] = [
+  {
+    id: 'ridge-charcoal-bunker-top',
+    x: 90,
+    y: 506,
+    width: 120,
+    height: 14,
+  },
+  {
+    id: 'ridge-workbench-slab-top',
+    x: 536,
+    y: 448,
+    width: 360,
+    height: 18,
+  },
+  {
+    id: 'ridge-weather-deck-top',
+    x: 1068,
+    y: 496,
+    width: 136,
+    height: 14,
+  },
+];
+
+export const HIGH_RIDGE_TRIGGER_ZONES: readonly TriggerZone[] = [
+  {
+    id: 'ridge-hearth-warmth-zone',
+    label: 'Frozen Hearth Draft Zone',
+    category: 'trigger_zone',
+    bounds: { x: 318, y: 270, width: 205, height: 325 },
+    enabled: true,
+  },
+  {
+    id: 'ridge-calibration-zone',
+    label: 'Ridge Assay Bay',
+    category: 'trigger_zone',
+    bounds: { x: 536, y: 200, width: 360, height: 260 },
+    enabled: true,
+  },
+  {
+    id: 'ridge-weather-exposure-zone',
+    label: 'Alpine Weather Exposure Zone',
+    category: 'trigger_zone',
+    bounds: { x: 1060, y: 280, width: 150, height: 315 },
+    enabled: true,
+  },
+];
+
+export const HIGH_RIDGE_SPAWN = {
+  x: 492,
+  y: FORGE_ROOM_BOUNDS.floorY,
+  facing: 'left' as const,
+};
+
+export function getSpawnForLevel(levelId?: string): {
+  x: number;
+  y: number;
+  facing: 'left' | 'right';
+} {
+  if (levelId === 'level-02-high-ridge-hearth') {
+    return HIGH_RIDGE_SPAWN;
+  }
+  return DEFAULT_FORGE_SPAWN;
+}
+
+export function createForgeCollisionManager(
+  levelId = 'level-01-foothill-forge',
+): CollisionManager {
+  const isHighRidge = levelId === 'level-02-high-ridge-hearth';
+  const solids = isHighRidge ? HIGH_RIDGE_SOLID_OBJECTS : FORGE_SOLID_OBJECTS;
+  const platforms = isHighRidge ? HIGH_RIDGE_ONE_WAY_PLATFORMS : FORGE_ONE_WAY_PLATFORMS;
+  const triggers = isHighRidge ? HIGH_RIDGE_TRIGGER_ZONES : FORGE_TRIGGER_ZONES;
+  const spawn = getSpawnForLevel(levelId);
+  const stations = getWorkstationsForLevel(levelId);
+
   const colliders: Collider[] = [
-    ...FORGE_SOLID_OBJECTS.map((obj) => ({
+    ...solids.map((obj) => ({
       id: obj.id,
       category: 'solid_environment' as const,
       bounds: { x: obj.x, y: obj.y, width: obj.width, height: obj.height },
@@ -94,7 +178,7 @@ export function createForgeCollisionManager(): CollisionManager {
       enabled: true,
       label: obj.id,
     })),
-    ...FORGE_ONE_WAY_PLATFORMS.map((plat) => ({
+    ...platforms.map((plat) => ({
       id: plat.id,
       category: 'solid_environment' as const,
       bounds: { x: plat.x, y: plat.y, width: plat.width, height: plat.height },
@@ -103,7 +187,7 @@ export function createForgeCollisionManager(): CollisionManager {
       enabled: true,
       label: plat.id,
     })),
-    ...FORGE_WORKSTATIONS.map((station) => ({
+    ...stations.map((station) => ({
       id: `equip:${station.id}`,
       category: 'interactive_equipment' as const,
       bounds: { x: station.x, y: station.y, width: station.width, height: station.height },
@@ -111,29 +195,50 @@ export function createForgeCollisionManager(): CollisionManager {
       enabled: true,
       label: station.label,
     })),
-    {
-      id: 'decor:window-casement',
-      category: 'decorative',
-      bounds: { x: 968, y: 96, width: 164, height: 128 },
-      solid: false,
-      enabled: true,
-      label: 'Twilight Casement',
-    },
-    {
-      id: 'decor:wall-tool-rack',
-      category: 'decorative',
-      bounds: { x: 856, y: 264, width: 74, height: 60 },
-      solid: false,
-      enabled: true,
-      label: 'Smithing Tool Rack',
-    },
+    ...(isHighRidge
+      ? [
+          {
+            id: 'decor:frost-casement',
+            category: 'decorative' as const,
+            bounds: { x: 964, y: 88, width: 184, height: 144 },
+            solid: false,
+            enabled: true,
+            label: 'Frost-Covered Ridge Casement',
+          },
+          {
+            id: 'decor:frozen-water-casks',
+            category: 'decorative' as const,
+            bounds: { x: 642, y: 492, width: 120, height: 102 },
+            solid: false,
+            enabled: true,
+            label: 'Frozen Water Reservoir Casks',
+          },
+        ]
+      : [
+          {
+            id: 'decor:window-casement',
+            category: 'decorative' as const,
+            bounds: { x: 968, y: 96, width: 164, height: 128 },
+            solid: false,
+            enabled: true,
+            label: 'Twilight Casement',
+          },
+          {
+            id: 'decor:wall-tool-rack',
+            category: 'decorative' as const,
+            bounds: { x: 856, y: 264, width: 74, height: 60 },
+            solid: false,
+            enabled: true,
+            label: 'Smithing Tool Rack',
+          },
+        ]),
   ];
 
   return new CollisionManager(
     FORGE_ROOM_BOUNDS,
     colliders,
-    FORGE_TRIGGER_ZONES,
-    DEFAULT_FORGE_SPAWN.x,
+    triggers,
+    spawn.x,
   );
 }
 

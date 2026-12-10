@@ -2,6 +2,20 @@
 
 All notable changes to **Ember Hypsometer** are documented in this file.
 
+## [0.13.0] - Phase 13: High Ridge Hearth Environment and Gameplay
+
+### Added
+- **Level 2 Activation & Multi-Level State Isolation (`level-02-high-ridge-hearth`)**: Activated **High Ridge Hearth** for players who have completed Level 1 (*Foothill Forge*) while keeping locked players blocked in `LevelSelectModal.tsx` and `GameEngine.selectLevel()`. Added `HIGH_RIDGE_SPAWN`, `HIGH_RIDGE_WORKSTATIONS` (10 stations), `LevelResourceConfiguration.ts`, `LevelObjectiveRegistry.ts`, per-level `levelStates` save/resume in `storage.ts`, `returnToLevelSelect()` in `GameEngine.ts`, and restart prompts when essential charcoal is exhausted—preserving Level 1 replay and shared permanent progression/achievements with zero consumable carryover.
+- **High Ridge Hearth Environment, Scene & Lighting (`HighRidgeEnvironmentRenderer.ts`, `HighRidgeHearthScene.ts`, `LightingRenderer.ts`)**: Built a distinct side-view medieval alpine forge combining cold blue mountain lighting (snow peaks, valleys, clouds, frost-covered casement, snow eaves, frozen water casks, hanging lanterns) with warm orange hearth glow, plus pooled snowfall/wind-streak particles (`EnvironmentalParticlePool`, `ParticlePhysics.ts`), articulated **Furnace Wind Shield** shutter, and **Mountain Weather Station** anemometer rig.
+- **Reusable Environmental Simulation & Cold Heat Management (`src/environment/`, `src/heat/`)**: Added `EnvironmentConfiguration.ts`, `EnvironmentState.ts`, `WindSimulation.ts`, `WindShieldController.ts`, and `EnvironmentController.ts` modeling deterministic seeded mountain wind, periodic gusts, directions (`N|NE|W|NW`), snowfall intensity, `nominal`/`advisory`/`warning` states, pause-frozen stepping, and `0–100%` Wind Shield attenuation (`15%` minimum ventilation floor). Coupled `environmentalHeatLossMultiplier` (`1.25×–1.40×`) and bounded wind draft ripples into the existing single `ThermalSimulation` engine alongside `-10°C` ambient and `1.25` heavy-iron firebox efficiency (`HIGH_RIDGE_HEARTH_RESOURCES`) without altering Level 1 thermal behavior.
+- **Level 2 Resources, Stations, Audio & *The Frozen Hearth* (`Objectives 1–11`)**: Configured independent Level 2 charcoal (`80` storage, `20` carry, `40` hopper) and additive water (`2400 mL` reservoir + `3 × 250 mL` initial tubes = `3150 mL`), computed scientifically consistent `70.1 kPa` ISA reference elevation (`~3000.9 m`) and Antoine boiling point (`~90.0°C`) while masking unsubmitted target values across Level 2 HUD/UI/modals, added `MountainWeatherPanel.tsx`, `WindShieldControlPanel.tsx`, `EnvironmentStatusHUD.tsx`, alpine wind/shield/warning synthesis in `AudioManager.ts`, and the 11-objective *The Frozen Hearth* stability loop (`l2-explore-frozen-forge` through `l2-complete-frozen-hearth`) without marking Level 2 completed.
+
+### Validation
+- Passed TypeScript type checking (`npx tsc --noEmit` / `npm run lint`).
+- Passed production build (`npm run build` / `vite build`).
+- Verified scientific profile consistency (`93.65 kPa → ~97.81°C / ~659.4 m`; `70.1 kPa → ~90.03°C / ~3000.9 m`) and atmospheric pressure independence from bellows/wind; deterministic seeded wind & pause freezing; `15%` minimum ventilation floor & `1.25×–1.40×` heat-loss multiplier bounds; full 50-objective Level 1 regression playthrough (`98/100`, `3★`) unlocking Level 2; Level 2 resource conservation (`80` charcoal, `3150 mL` additive water), zero Level 1 carryover & essential exhaustion detection; full 11-objective Level 2 *The Frozen Hearth* playthrough (concluding with `64.6/80` charcoal left and Level 2 uncompleted) plus follow-on boiling feasibility across all 3 tubes (`~90.00°C`, `2980 mL` water remaining); Phase 13 `levelStates` persistence & Phase 12 legacy save compatibility; and all 10 `HIGH_RIDGE_WORKSTATIONS` proximity/collision bounds & `AudioManager` alpine cues via Node + esbuild simulation tests.
+- Live headless browser visual rendering and Web Audio speaker output were not executed in this container because no browser binary is installed.
+
 ## [0.12.0] - Phase 12: Level 1 Completion System
 
 ### Added

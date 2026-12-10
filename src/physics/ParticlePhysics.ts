@@ -69,6 +69,13 @@ export class ParticlePhysics {
         const driftY = Math.cos(elapsedTime * 0.55 + p.phase) * 4;
         p.x += (p.vx + driftX) * dt * motionFactor;
         p.y += (p.vy + driftY) * dt * motionFactor;
+      } else if (p.kind === 'snow') {
+        const swirlX = Math.sin(elapsedTime * 1.9 + p.phase) * 18;
+        p.x += (p.vx + swirlX) * dt * motionFactor;
+        p.y += p.vy * dt * motionFactor;
+      } else if (p.kind === 'wind_streak') {
+        p.x += p.vx * dt * motionFactor;
+        p.y += p.vy * dt * motionFactor;
       } else {
         // Ash flakes drifting slowly downward with light flutter
         const flutter = Math.sin(elapsedTime * 1.4 + p.phase) * 14;

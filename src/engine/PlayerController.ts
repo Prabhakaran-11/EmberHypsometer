@@ -33,20 +33,24 @@ export class PlayerController {
   private readonly animations: PlayerAnimationController;
   private readonly collisionManager: CollisionManager;
   private readonly interactionManager: InteractionManager;
+  private readonly defaultSpawn: SavedPlayerState;
 
-  private supportY: number = DEFAULT_FORGE_SPAWN.y;
+  private supportY: number;
   private prevEligibleCount = 0;
 
   constructor(
     collisionManager: CollisionManager = createForgeCollisionManager(),
     interactionManager: InteractionManager = new InteractionManager(true),
+    defaultSpawn: SavedPlayerState = DEFAULT_FORGE_SPAWN,
   ) {
     this.collisionManager = collisionManager;
     this.interactionManager = interactionManager;
+    this.defaultSpawn = { ...defaultSpawn };
+    this.supportY = defaultSpawn.y;
     this.entity = new PlayerEntity(
-      DEFAULT_FORGE_SPAWN.x,
-      DEFAULT_FORGE_SPAWN.y,
-      DEFAULT_FORGE_SPAWN.facing,
+      defaultSpawn.x,
+      defaultSpawn.y,
+      defaultSpawn.facing,
     );
     this.animations = new PlayerAnimationController();
   }
@@ -60,8 +64,8 @@ export class PlayerController {
   }
 
   public spawn(savedState?: SavedPlayerState): void {
-    const targetX = savedState ? savedState.x : DEFAULT_FORGE_SPAWN.x;
-    const targetY = savedState ? savedState.y : DEFAULT_FORGE_SPAWN.y;
+    const targetX = savedState ? savedState.x : this.defaultSpawn.x;
+    const targetY = savedState ? savedState.y : this.defaultSpawn.y;
     const safe = this.collisionManager.ensureSafePosition(
       targetX,
       targetY,
@@ -73,7 +77,7 @@ export class PlayerController {
     this.entity.y = safe.y;
     this.entity.vx = 0;
     this.entity.vy = 0;
-    this.entity.facing = savedState?.facing ?? DEFAULT_FORGE_SPAWN.facing;
+    this.entity.facing = savedState?.facing ?? this.defaultSpawn.facing;
     this.entity.grounded = true;
     this.supportY = this.collisionManager.computeShadowSurfaceY(
       this.entity.x,
@@ -89,7 +93,7 @@ export class PlayerController {
   }
 
   public resetToSpawn(): void {
-    this.spawn(DEFAULT_FORGE_SPAWN);
+    this.spawn(this.defaultSpawn);
   }
 
   public getEntity(): PlayerEntity {

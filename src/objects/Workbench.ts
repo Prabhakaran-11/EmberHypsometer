@@ -12,16 +12,30 @@ export class Workbench implements GameObject {
   public height: number;
   public readonly layer = 3;
 
+  private readonly hypsometerCenterX: number;
+  private readonly ledgerOffsetX: number;
+
   private elapsedTime = 0;
   private reducedMotion = false;
   private hypsometerSnapshot: HypsometerSnapshot | null = null;
   private elevationSnapshot: ElevationCalculationSnapshot | null = null;
 
-  constructor(x = 535, y = 432, width = 395, height = 164) {
+  constructor(
+    x = 535,
+    y = 432,
+    width = 395,
+    height = 164,
+    options?: {
+      hypsometerCenterX?: number;
+      ledgerOffsetX?: number;
+    },
+  ) {
     this.x = x;
     this.y = y;
     this.width = width;
     this.height = height;
+    this.hypsometerCenterX = options?.hypsometerCenterX ?? 731;
+    this.ledgerOffsetX = options?.ledgerOffsetX ?? 266;
   }
 
   public update(
@@ -105,11 +119,11 @@ export class Workbench implements GameObject {
     ctx.arc(x + width - 36, y - 12, 10, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Parchment Elevation Calculation Ledger & inkwell on right-center bench surface
-    this.renderScientificLedger(ctx, x + 266, y);
+    // Parchment Elevation Calculation Ledger & inkwell on bench surface
+    this.renderScientificLedger(ctx, x + this.ledgerOffsetX, y);
 
-    // Precision Hypsometer Instrument mounted prominently on center copper plate (x: 668..794, y: 288..440)
-    this.renderHypsometerInstrument(ctx, 731, y);
+    // Precision Hypsometer Instrument mounted prominently on bench copper plate
+    this.renderHypsometerInstrument(ctx, this.hypsometerCenterX, y);
 
     ctx.restore();
   }

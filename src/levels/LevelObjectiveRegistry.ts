@@ -1,0 +1,464 @@
+export type FoothillObjectiveId =
+  | 'approach-charcoal-storage'
+  | 'collect-charcoal'
+  | 'approach-cinder-hearth'
+  | 'load-charcoal'
+  | 'ignite-furnace'
+  | 'reach-target-temperature'
+  | 'maintain-target-temperature'
+  | 'approach-bellows-assembly'
+  | 'operate-bellows'
+  | 'reach-optimal-airflow'
+  | 'adjust-draft-vent'
+  | 'maintain-optimal-airflow'
+  | 'maintain-optimal-hearth-equilibrium'
+  | 'approach-gear-mechanism'
+  | 'inspect-mechanical-transmission'
+  | 'install-valid-gear-configuration'
+  | 'establish-transmission-path'
+  | 'achieve-output-speed-torque'
+  | 'engage-automatic-bellows'
+  | 'maintain-automated-airflow'
+  | 'maintain-automated-hearth-equilibrium'
+  | 'approach-barometric-tubes'
+  | 'inspect-barometric-tubes'
+  | 'adjust-barometric-valves'
+  | 'boil-all-barometric-tubes'
+  | 'maintain-stable-boiling'
+  | 'record-tube-measurements'
+  | 'approach-hypsometer-instrument'
+  | 'inspect-hypsometer-instrument'
+  | 'calibrate-zero-reference'
+  | 'calibrate-upper-reference'
+  | 'verify-calibration-standards'
+  | 'measure-barometric-tube-a'
+  | 'measure-barometric-tube-b'
+  | 'measure-barometric-tube-c'
+  | 'complete-hypsometer-analysis'
+  | 'approach-elevation-workbench'
+  | 'inspect-elevation-station'
+  | 'import-hypsometer-measurements'
+  | 'calculate-mean-boiling-temp'
+  | 'convert-temp-to-pressure'
+  | 'convert-pressure-to-elevation'
+  | 'review-elevation-uncertainty'
+  | 'submit-elevation-results'
+  | 'review-observation-journal'
+  | 'verify-trial-readiness'
+  | 'review-resource-efficiency'
+  | 'submit-forge-masters-trial'
+  | 'receive-performance-evaluation'
+  | 'complete-foothill-forge';
+
+export type HighRidgeObjectiveId =
+  | 'l2-explore-frozen-forge'
+  | 'l2-inspect-weather-station'
+  | 'l2-collect-charcoal'
+  | 'l2-load-cinder-hearth'
+  | 'l2-ignite-cinder-hearth'
+  | 'l2-inspect-wind-protection'
+  | 'l2-adjust-wind-shield'
+  | 'l2-operate-bellows'
+  | 'l2-reach-stable-operating-temp'
+  | 'l2-maintain-stability-20s'
+  | 'l2-complete-frozen-hearth';
+
+export type TutorialObjectiveId = FoothillObjectiveId | HighRidgeObjectiveId;
+
+export interface TutorialObjectiveSpec {
+  readonly id: TutorialObjectiveId;
+  readonly order: number;
+  readonly title: string;
+  readonly hint: string;
+  readonly stationHint?: string;
+}
+
+export const FOOTHILL_TUTORIAL_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
+  {
+    id: 'approach-charcoal-storage',
+    order: 1,
+    title: 'Approach the Charcoal Storage',
+    hint: 'Walk to the oak Charcoal Storage bunker beside the hearth.',
+  },
+  {
+    id: 'collect-charcoal',
+    order: 2,
+    title: 'Collect charcoal',
+    hint: 'Press E at Charcoal Storage to gather charcoal charges.',
+  },
+  {
+    id: 'approach-cinder-hearth',
+    order: 3,
+    title: 'Approach the Cinder Hearth',
+    hint: 'Step up to the stone Cinder Hearth furnace on the left.',
+  },
+  {
+    id: 'load-charcoal',
+    order: 4,
+    title: 'Load charcoal into the furnace',
+    hint: 'Press E to open Furnace Controls and click Load Charcoal.',
+  },
+  {
+    id: 'ignite-furnace',
+    order: 5,
+    title: 'Ignite the furnace',
+    hint: 'Click Ignite Furnace to start hearth combustion.',
+  },
+  {
+    id: 'reach-target-temperature',
+    order: 6,
+    title: 'Reach 850°C furnace temperature',
+    hint: 'Feed sufficient charcoal until hearth heat reaches 850°C.',
+  },
+  {
+    id: 'maintain-target-temperature',
+    order: 7,
+    title: 'Maintain 850°C for 10 seconds',
+    hint: 'Keep hearth temperature at or above 850°C for 10.0 seconds.',
+  },
+  {
+    id: 'approach-bellows-assembly',
+    order: 8,
+    title: 'Approach the Bellows Assembly',
+    hint: 'Jump onto the Charcoal Storage bunker beneath the overhead bellows.',
+  },
+  {
+    id: 'operate-bellows',
+    order: 9,
+    title: 'Operate the bellows',
+    hint: 'Press E to open Bellows Controls, then Space (or Pump) to pump air.',
+  },
+  {
+    id: 'reach-optimal-airflow',
+    order: 10,
+    title: 'Increase effective airflow to Optimal (60–80%)',
+    hint: 'Pump steadily until effective furnace airflow reaches 60–80%.',
+  },
+  {
+    id: 'adjust-draft-vent',
+    order: 11,
+    title: 'Adjust the furnace draft vent',
+    hint: 'Use the Draft Vent control in Bellows Controls to regulate airflow.',
+  },
+  {
+    id: 'maintain-optimal-airflow',
+    order: 12,
+    title: 'Maintain 60–80% airflow for 10 seconds',
+    hint: 'Pump periodically to hold effective airflow between 60% and 80%.',
+  },
+  {
+    id: 'maintain-optimal-hearth-equilibrium',
+    order: 13,
+    title: 'Hold 850–950°C with Optimal airflow for 15 seconds',
+    hint: 'Keep hearth between 850–950°C while maintaining 60–80% effective airflow.',
+  },
+  {
+    id: 'approach-gear-mechanism',
+    order: 14,
+    title: 'Approach the Coupled Gear Mechanism',
+    hint: 'Walk to the brass Coupled Gear Mechanism on the right forge wall.',
+  },
+  {
+    id: 'inspect-mechanical-transmission',
+    order: 15,
+    title: 'Inspect the Broken Transmission',
+    hint: 'Press E near the Coupled Gear Mechanism to open the Gear Control Panel.',
+  },
+  {
+    id: 'install-valid-gear-configuration',
+    order: 16,
+    title: 'Install a compatible gear configuration',
+    hint: 'Mount a meshing intermediate gear onto the empty countershaft without overlaps or jams.',
+  },
+  {
+    id: 'establish-transmission-path',
+    order: 17,
+    title: 'Establish a connected CW transmission path',
+    hint: 'Bridge Input Shaft (12T) to Output Shaft (36T) with an even number of meshes for CW rotation.',
+  },
+  {
+    id: 'achieve-output-speed-torque',
+    order: 18,
+    title: 'Achieve valid output speed and torque',
+    hint: 'Configure 15–30 RPM CW output and at least 20 simulated torque units (24T idler achieves 20 RPM, 29.2 torque).',
+  },
+  {
+    id: 'engage-automatic-bellows',
+    order: 19,
+    title: 'Engage automatic bellows operation',
+    hint: 'Click Start Drive and Engage Transmission in the Gear Control Panel.',
+  },
+  {
+    id: 'maintain-automated-airflow',
+    order: 20,
+    title: 'Maintain 60–80% airflow automatically for 15 seconds',
+    hint: 'Let gear-driven bellows sustain 60–80% effective airflow continuously for 15.0s.',
+  },
+  {
+    id: 'maintain-automated-hearth-equilibrium',
+    order: 21,
+    title: 'Hold 850–950°C automatically for 20 seconds',
+    hint: 'Keep furnace lit between 850–950°C with gear-driven Optimal airflow for 20.0s.',
+  },
+  {
+    id: 'approach-barometric-tubes',
+    order: 22,
+    title: 'Approach the Barometric Tubes',
+    hint: 'Step up beneath or onto the workbench by the 3 vertical Barometric Tubes.',
+  },
+  {
+    id: 'inspect-barometric-tubes',
+    order: 23,
+    title: 'Open Barometric Tube Controls',
+    hint: 'Press E near the Barometric Tubes to inspect pressure, levels, and heat valves.',
+  },
+  {
+    id: 'adjust-barometric-valves',
+    order: 24,
+    title: 'Regulate heat control valves',
+    hint: 'Adjust tube heat valves (0–100%) to channel Cinder Hearth heat into the columns.',
+  },
+  {
+    id: 'boil-all-barometric-tubes',
+    order: 25,
+    title: 'Bring all 3 tubes to boiling (97.8°C)',
+    hint: 'Keep hearth heated and open valves until all three water columns boil steadily.',
+  },
+  {
+    id: 'maintain-stable-boiling',
+    order: 26,
+    title: 'Hold stable boiling for 15 seconds',
+    hint: 'Sustain pressure-dependent boiling across all 3 tubes for 15.0s without running empty.',
+  },
+  {
+    id: 'record-tube-measurements',
+    order: 27,
+    title: 'Record boiling readings from all 3 tubes',
+    hint: 'Click Record Reading on Tubes A, B, and C while boiling near 97.8°C.',
+  },
+  {
+    id: 'approach-hypsometer-instrument',
+    order: 28,
+    title: 'Approach the Hypsometer Instrument',
+    hint: 'Step to the brass Hypsometer Instrument on the right end of the stone workbench.',
+  },
+  {
+    id: 'inspect-hypsometer-instrument',
+    order: 29,
+    title: 'Inspect the instrument and identify measurement error',
+    hint: 'Press E near the Hypsometer Instrument to inspect its +2.5°C offset and scale drift.',
+  },
+  {
+    id: 'calibrate-zero-reference',
+    order: 30,
+    title: 'Calibrate the zero-point reference',
+    hint: 'Select Ref A (0.0°C), wait 3.0s to settle, dial Zero-Point Offset within ±0.3°C, and verify Ref A.',
+  },
+  {
+    id: 'calibrate-upper-reference',
+    order: 31,
+    title: 'Calibrate the upper temperature reference',
+    hint: 'Select Ref B (100.0°C), wait 3.0s to settle, adjust Scale Factor within ±0.3°C, and verify Ref B.',
+  },
+  {
+    id: 'verify-calibration-standards',
+    order: 32,
+    title: 'Verify both calibration standards',
+    hint: 'Confirm Two-Point Calibration after both Reference A (0°C) and Reference B (100°C) pass within ±0.3°C.',
+  },
+  {
+    id: 'measure-barometric-tube-a',
+    order: 33,
+    title: 'Obtain a valid measurement from Tube A',
+    hint: 'Connect probe to boiling Tube A, wait for 3.0s lag + 5.0s steady boiling, and click Record Measurement.',
+  },
+  {
+    id: 'measure-barometric-tube-b',
+    order: 34,
+    title: 'Obtain a valid measurement from Tube B',
+    hint: 'Connect probe to boiling Tube B, hold 5.0s stable boiling within ±0.3°C, and record Tube B.',
+  },
+  {
+    id: 'measure-barometric-tube-c',
+    order: 35,
+    title: 'Obtain a valid measurement from Tube C',
+    hint: 'Connect probe to boiling Tube C, hold 5.0s stable boiling within ±0.3°C, and record Tube C.',
+  },
+  {
+    id: 'complete-hypsometer-analysis',
+    order: 36,
+    title: 'Complete the scientific measurement analysis',
+    hint: 'Inspect the 3 consistent tube readings, mean boiling temperature, and uncertainty, then click Complete Analysis.',
+  },
+  {
+    id: 'approach-elevation-workbench',
+    order: 37,
+    title: 'Approach the Elevation Calculation Workbench',
+    hint: 'Walk to the Blacksmith Workbench calculation station below the barometric apparatus.',
+  },
+  {
+    id: 'inspect-elevation-station',
+    order: 38,
+    title: 'Open the Elevation Calculation Station',
+    hint: 'Press E at the Blacksmith Workbench (or cycle with Q) to inspect the Elevation Station.',
+  },
+  {
+    id: 'import-hypsometer-measurements',
+    order: 39,
+    title: 'Import 3 validated boiling measurements',
+    hint: 'Click Calculate: Import Readings (Stage A) to transfer Tube A, B, and C measurements.',
+  },
+  {
+    id: 'calculate-mean-boiling-temp',
+    order: 40,
+    title: 'Calculate the mean boiling temperature',
+    hint: 'Run Stage B to compute the mean boiling point and spread from your 3 tube readings.',
+  },
+  {
+    id: 'convert-temp-to-pressure',
+    order: 41,
+    title: 'Convert temperature to atmospheric pressure',
+    hint: 'Run Stage C to apply the Antoine equation and convert boiling temperature into kPa.',
+  },
+  {
+    id: 'convert-pressure-to-elevation',
+    order: 42,
+    title: 'Convert pressure into estimated elevation',
+    hint: 'Run Stage D to compute estimated elevation above sea level using the Standard Atmosphere equation.',
+  },
+  {
+    id: 'review-elevation-uncertainty',
+    order: 43,
+    title: 'Review elevation measurement uncertainty',
+    hint: 'Run Stage E to evaluate the lower and upper plausible elevation bounds.',
+  },
+  {
+    id: 'submit-elevation-results',
+    order: 44,
+    title: 'Submit verified elevation results',
+    hint: 'Complete Stage F by clicking Submit Results to log your survey in the Scientific Observation Journal.',
+  },
+  {
+    id: 'review-observation-journal',
+    order: 45,
+    title: 'Review the completed scientific observation journal',
+    hint: 'Open The Forge Master’s Trial at the Blacksmith Workbench and inspect your logged survey entry.',
+  },
+  {
+    id: 'verify-trial-readiness',
+    order: 46,
+    title: 'Verify the final scientific experiment and equipment readiness',
+    hint: 'Confirm gears, hypsometer calibration, and elevation results all pass the readiness checklist.',
+  },
+  {
+    id: 'review-resource-efficiency',
+    order: 47,
+    title: 'Review resource consumption and operational efficiency',
+    hint: 'Inspect your charcoal, water, active time, and safety efficiency ledger in the Trial panel.',
+  },
+  {
+    id: 'submit-forge-masters-trial',
+    order: 48,
+    title: 'Submit the Forge Master’s Trial',
+    hint: 'Confirm final completion at the Blacksmith Workbench to submit The Forge Master’s Trial.',
+  },
+  {
+    id: 'receive-performance-evaluation',
+    order: 49,
+    title: 'Receive the final performance evaluation',
+    hint: 'Review your 100-point scientific evaluation, star rank, and earned achievements.',
+  },
+  {
+    id: 'complete-foothill-forge',
+    order: 50,
+    title: 'Complete Foothill Forge and unlock High Ridge Hearth',
+    hint: 'Level 1 is conquered — High Ridge Hearth is unlocked in Level Selection.',
+  },
+];
+
+export const HIGH_RIDGE_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
+  {
+    id: 'l2-explore-frozen-forge',
+    order: 1,
+    title: 'Explore Mountain Forge',
+    hint: 'Walk across High Ridge Hearth and approach Charcoal Storage, Cinder Hearth, or the Weather Station.',
+    stationHint: 'Walk Left / Right (A/D)',
+  },
+  {
+    id: 'l2-inspect-weather-station',
+    order: 2,
+    title: 'Inspect Weather Station',
+    hint: 'Approach the Mountain Weather Station by the frost window and press E to review alpine conditions.',
+    stationHint: 'Mountain Weather Station',
+  },
+  {
+    id: 'l2-collect-charcoal',
+    order: 3,
+    title: 'Collect Rationed Charcoal',
+    hint: 'Collect charcoal from Charcoal Storage (80 units available; 20 carry cap).',
+    stationHint: 'Charcoal Storage',
+  },
+  {
+    id: 'l2-load-cinder-hearth',
+    order: 4,
+    title: 'Load Cinder Hearth',
+    hint: 'Carry charcoal to the heavy iron Cinder Hearth and load the firebox hopper (recommended 20–30 units).',
+    stationHint: 'Cinder Hearth',
+  },
+  {
+    id: 'l2-ignite-cinder-hearth',
+    order: 5,
+    title: 'Ignite Cinder Hearth',
+    hint: 'Ignite the furnace inside Furnace Controls to overcome the −10°C alpine cold.',
+    stationHint: 'Cinder Hearth',
+  },
+  {
+    id: 'l2-inspect-wind-protection',
+    order: 6,
+    title: 'Inspect Wind Protection',
+    hint: 'Approach the Furnace Wind Shield shutter beside Cinder Hearth and press E to inspect wind exposure.',
+    stationHint: 'Furnace Wind Shield',
+  },
+  {
+    id: 'l2-adjust-wind-shield',
+    order: 7,
+    title: 'Raise Wind Shield',
+    hint: 'Raise the Furnace Wind Shield shutter (to ≥ 50%, ideally 75–100%) to block ridge gusts while keeping ventilation open.',
+    stationHint: 'Furnace Wind Shield',
+  },
+  {
+    id: 'l2-operate-bellows',
+    order: 8,
+    title: 'Operate Bellows Assembly',
+    hint: 'Jump onto the central deck, open the Bellows Assembly (E), and pump airflow toward the 60%–80% Optimal band.',
+    stationHint: 'Bellows Assembly',
+  },
+  {
+    id: 'l2-reach-stable-operating-temp',
+    order: 9,
+    title: 'Stabilize Hearth Heat',
+    hint: 'Bring Cinder Hearth to 850°C–950°C while maintaining 60%–80% Optimal airflow.',
+    stationHint: 'Cinder Hearth & Bellows',
+  },
+  {
+    id: 'l2-maintain-stability-20s',
+    order: 10,
+    title: 'Hold 20s Stability',
+    hint: 'Hold 850°C–950°C and 60%–80% airflow continuously for 20s without overheating or running out of charcoal.',
+    stationHint: 'Wind Shield & Bellows',
+  },
+  {
+    id: 'l2-complete-frozen-hearth',
+    order: 11,
+    title: 'The Frozen Hearth Complete',
+    hint: 'Hearth stabilized against alpine gusts — prepare for upcoming scientific ridge expeditions.',
+    stationHint: 'High Ridge Hearth',
+  },
+];
+
+export function getObjectivesForLevel(levelId: string): readonly TutorialObjectiveSpec[] {
+  if (levelId === 'level-02-high-ridge-hearth') {
+    return HIGH_RIDGE_OBJECTIVES;
+  }
+  return FOOTHILL_TUTORIAL_OBJECTIVES;
+}

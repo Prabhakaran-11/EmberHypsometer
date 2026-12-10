@@ -20,7 +20,7 @@ import { evaluateStarRating } from './StarRatingSystem';
 export const LEVEL_1_ID = PLAYABLE_LEVELS[0].id;
 export const LEVEL_2_ID = PLAYABLE_LEVELS[1].id;
 export const LEVEL_2_COMING_SOON_NOTICE =
-  'Unlocked upon completing Level 1. Coming in the Next Development Phase — full High Ridge Hearth ascent is not yet active.';
+  'Complete Level 1 (Foothill Forge) to unlock High Ridge Hearth.';
 
 export interface PersistedProgressionState {
   readonly completedLevelIds: readonly string[];

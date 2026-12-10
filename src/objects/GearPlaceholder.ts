@@ -11,6 +11,9 @@ export class GearPlaceholder implements GameObject {
   public height: number;
   public readonly layer = 2;
 
+  private readonly bellowsTargetX: number;
+  private readonly bellowsTargetY: number;
+
   private mainAngle = 0.15;
   private shaftPhase = 0;
   private elapsedTime = 0;
@@ -19,11 +22,22 @@ export class GearPlaceholder implements GameObject {
   private vibrationX = 0;
   private vibrationY = 0;
 
-  constructor(x = 955, y = 252, width = 235, height = 326) {
+  constructor(
+    x = 955,
+    y = 252,
+    width = 235,
+    height = 326,
+    options?: {
+      bellowsTargetX?: number;
+      bellowsTargetY?: number;
+    },
+  ) {
     this.x = x;
     this.y = y;
     this.width = width;
     this.height = height;
+    this.bellowsTargetX = options?.bellowsTargetX ?? 540;
+    this.bellowsTargetY = options?.bellowsTargetY ?? 178;
   }
 
   public update(
@@ -205,7 +219,7 @@ export class GearPlaceholder implements GameObject {
       }
       ctx.beginPath();
       ctx.moveTo(shaftX, 74);
-      ctx.lineTo(540, 178 + (engaged ? Math.sin(this.shaftPhase) * 6 : 0));
+      ctx.lineTo(this.bellowsTargetX, this.bellowsTargetY + (engaged ? Math.sin(this.shaftPhase) * 6 : 0));
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -237,19 +251,21 @@ export class GearPlaceholder implements GameObject {
       ctx.fill();
     }
 
+    const fitScale = Math.min(1, width / 235);
+
     if (!this.mechSnapshot) {
-      // Decorative MainMenu fallback
-      this.drawGearWheel(ctx, x + 82, y + 114, 52, 14, this.mainAngle, FORGE_PALETTE.bronze);
+      // Decorative fallback
+      this.drawGearWheel(ctx, x + width * 0.35, y + 114, 52 * fitScale, 14, this.mainAngle, FORGE_PALETTE.bronze);
       this.drawGearWheel(
         ctx,
-        x + 150,
+        x + width * 0.64,
         y + 194,
-        38,
+        38 * fitScale,
         10,
         -this.mainAngle * 1.4 + 0.25,
         FORGE_PALETTE.copper,
       );
-      this.drawGearWheel(ctx, x + 76, y + 252, 30, 8, this.mainAngle * 1.75, FORGE_PALETTE.ironRim);
+      this.drawGearWheel(ctx, x + width * 0.32, y + 252, 30 * fitScale, 8, this.mainAngle * 1.75, FORGE_PALETTE.ironRim);
       ctx.restore();
       return;
     }
@@ -258,7 +274,7 @@ export class GearPlaceholder implements GameObject {
     const snap = this.mechSnapshot;
     const originX = x + 6;
     const originY = y + 48;
-    const scale = 0.85;
+    const scale = 0.85 * fitScale;
     const gearById = new Map(snap.allGears.map((g) => [g.id, g]));
 
     // Draw rear plane first, then front plane

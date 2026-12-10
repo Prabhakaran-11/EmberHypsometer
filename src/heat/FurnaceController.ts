@@ -174,6 +174,7 @@ export class FurnaceController {
       combustionEfficiency?: number;
       fuelConsumptionMultiplier?: number;
       flueCoolingMultiplier?: number;
+      environmentalHeatLossMultiplier?: number;
     },
   ): FurnaceStepEvents {
     const safeDt = Math.max(0, dt);
@@ -214,6 +215,7 @@ export class FurnaceController {
       fuelRatio: this.fuelSystem.getFurnaceFuelRatio(),
       combustionEfficiency: options?.combustionEfficiency,
       flueCoolingMultiplier: options?.flueCoolingMultiplier,
+      environmentalHeatLossMultiplier: options?.environmentalHeatLossMultiplier,
     });
 
     const nextState = this.resolveOperatingState(thermalOut.temperatureC, thermalOut.netRateCPerSec);

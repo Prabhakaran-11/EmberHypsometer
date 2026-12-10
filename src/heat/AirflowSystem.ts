@@ -33,6 +33,7 @@ export class AirflowSystem {
   private ductPulse = 0;
   private gearAutomatedActive = false;
   private crankStrokeAccumulator = 0;
+  private windDraftPerturbationPct = 0;
 
   constructor(config: AirflowSystemConfig = DEFAULT_AIRFLOW_CONFIG) {
     this.config = config;
@@ -53,7 +54,15 @@ export class AirflowSystem {
   }
 
   public getEffectiveAirflowPct(): number {
-    return this.draft.computeEffectiveAirflowPct(this.generatedAirflowPct);
+    const base = this.draft.computeEffectiveAirflowPct(this.generatedAirflowPct);
+    if (this.windDraftPerturbationPct === 0) {
+      return base;
+    }
+    return clamp(
+      base + this.windDraftPerturbationPct,
+      this.config.minAirflowPct,
+      this.config.maxAirflowPct,
+    );
   }
 
   public getDuctPulse(): number {
@@ -91,8 +100,12 @@ export class AirflowSystem {
   public step(
     dt: number,
     automationTarget?: CoupledGearBellowsAutomationTarget,
+    windDraftPerturbationPct = 0,
   ): AirflowStepEvents {
     const safeDt = Math.max(0, dt);
+    this.windDraftPerturbationPct = Number.isFinite(windDraftPerturbationPct)
+      ? clamp(windDraftPerturbationPct, -8, 8)
+      : 0;
     const bellowsEvents = this.bellows.step(safeDt);
 
     const isCoupled = Boolean(
@@ -189,6 +202,7 @@ export class AirflowSystem {
     this.ductPulse = 0;
     this.gearAutomatedActive = false;
     this.crankStrokeAccumulator = 0;
+    this.windDraftPerturbationPct = 0;
     this.bellows.reset();
     this.draft.reset();
     this.pressure.reset(this.generatedAirflowPct, this.draft.getDraftOpeningPct());

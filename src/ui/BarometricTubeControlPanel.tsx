@@ -7,6 +7,7 @@ interface BarometricTubeControlPanelProps {
   barometric: BarometricSimulationSnapshot;
   heat: HeatSystemSnapshot;
   isInRange: boolean;
+  hideReferenceValues?: boolean;
   reducedMotion: boolean;
   onSelectTube: (tubeId: TubeId) => void;
   onSetValve: (tubeId: TubeId, nextPct: number) => void;
@@ -54,6 +55,7 @@ export function BarometricTubeControlPanel({
   barometric,
   heat,
   isInRange,
+  hideReferenceValues = false,
   reducedMotion,
   onSelectTube,
   onSetValve,
@@ -76,11 +78,10 @@ export function BarometricTubeControlPanel({
     Math.min(100, (barometric.reservoirMl / Math.max(1, barometric.initialReservoirMl)) * 100),
   );
 
-  // Pressure dial angle mapped over 50..110 kPa arc
-  const pressureNorm = Math.max(
-    0,
-    Math.min(1, (barometric.atmosphericPressureKpa - 50) / 60),
-  );
+  // Pressure dial angle mapped over 50..110 kPa arc (parked when unsurveyed)
+  const pressureNorm = hideReferenceValues
+    ? 0.5
+    : Math.max(0, Math.min(1, (barometric.atmosphericPressureKpa - 50) / 60));
   const needleAngleDeg = -135 + pressureNorm * 270;
 
   return (
@@ -145,10 +146,18 @@ export function BarometricTubeControlPanel({
           <div className="min-w-0">
             <p className="text-[11px] text-stone-400 uppercase tracking-wider">Atm Pressure</p>
             <p className="font-mono-tabular text-sm font-bold text-stone-100">
-              {barometric.atmosphericPressureKpa.toFixed(2)} kPa
+              {hideReferenceValues
+                ? 'Unsurveyed'
+                : `${barometric.atmosphericPressureKpa.toFixed(2)} kPa`}
             </p>
             <p className="font-mono-tabular text-[11px] text-amber-300">
-              T<sub>bp</sub> = {barometric.theoreticalBoilingPointC.toFixed(1)}°C
+              {hideReferenceValues
+                ? 'T_bp measured in assay'
+                : (
+                  <>
+                    T<sub>bp</sub> = {barometric.theoreticalBoilingPointC.toFixed(1)}°C
+                  </>
+                )}
             </p>
           </div>
         </div>

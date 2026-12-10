@@ -1,4 +1,4 @@
-import { FORGE_WORKSTATIONS } from '../levels/levelRegistry';
+import { getWorkstationsForLevel } from '../levels/levelRegistry';
 import { StationPlacement } from '../levels/levelTypes';
 import {
   aabbIntersectsInclusive,
@@ -46,7 +46,7 @@ const STATION_METADATA: Record<
     archetype: 'station',
   },
   'charcoal-storage': {
-    purpose: 'Stores rationed forge charcoal (100 units max) gathered for furnace firing.',
+    purpose: 'Stores rationed forge charcoal gathered for furnace firing.',
     availability: 'operational',
     availabilityNote: 'Operational — press E nearby to collect charcoal into your inventory.',
     archetype: 'charcoal_draft',
@@ -57,6 +57,18 @@ const STATION_METADATA: Record<
     availabilityNote: 'Operational — press E nearby to open Bellows Controls (Space to pump air).',
     archetype: 'control_lever',
   },
+  'wind-shield-control': {
+    purpose: 'Protective iron storm shutter shielding the furnace draft from freezing mountain gusts while keeping ventilation active.',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to adjust the Furnace Wind Shield (0%–100%).',
+    archetype: 'charcoal_draft',
+  },
+  'mountain-weather-station': {
+    purpose: 'Measures alpine ambient temperature, mountain wind speed and direction, gust warnings, and snowfall intensity.',
+    availability: 'operational',
+    availabilityNote: 'Operational — press E nearby to inspect Mountain Weather Station diagnostics.',
+    archetype: 'calibration_node',
+  },
   'barometric-tubes': {
     purpose: 'Three vented glass columns heated by Cinder Hearth steam to measure pressure-dependent boiling.',
     availability: 'operational',
@@ -66,7 +78,7 @@ const STATION_METADATA: Record<
   'pressure-gauge': {
     purpose: 'Indicates manifold steam pressure along the overhead copper conduit.',
     availability: 'unavailable',
-    availabilityNote: 'Unavailable in Phase 10 — live pressure telemetry arrives in later phases.',
+    availabilityNote: 'Inspectable manifold gauge — summit barometric survey proceeds in later phases.',
     archetype: 'calibration_node',
   },
   'hypsometer-instrument': {
@@ -99,20 +111,63 @@ export interface StationInteractionMeta {
   archetype: EquipmentArchetype;
 }
 
-export function getStationInteractionMeta(stationId: string | null): StationInteractionMeta | null {
+export function getStationInteractionMeta(
+  stationId: string | null,
+  levelId?: string,
+): StationInteractionMeta | null {
   if (!stationId) return null;
-  return STATION_METADATA[stationId] ?? null;
+  const base = STATION_METADATA[stationId] ?? null;
+  if (!base) return null;
+  if (levelId === 'level-02-high-ridge-hearth' && stationId === 'charcoal-storage') {
+    return {
+      ...base,
+      purpose: 'Stores rationed alpine forge charcoal (80 units max) gathered for mountain hearth firing.',
+    };
+  }
+  return base;
 }
 
-function createZoneForStation(station: StationPlacement): InteractionZone {
+function createZoneForStation(station: StationPlacement, levelId?: string): InteractionZone {
+  const isHighRidge = levelId === 'level-02-high-ridge-hearth';
+
+  if (station.id === 'wind-shield-control') {
+    return {
+      id: `zone:${station.id}`,
+      interactableId: station.id,
+      bounds: {
+        x: station.x - 16,
+        y: station.y - 12,
+        width: station.width + 48,
+        height: station.height + 92,
+      },
+      maxDistance: 72,
+      anchor: { x: station.x + station.width * 0.55, y: station.y + station.height * 0.65 },
+    };
+  }
+
+  if (station.id === 'mountain-weather-station') {
+    return {
+      id: `zone:${station.id}`,
+      interactableId: station.id,
+      bounds: {
+        x: station.x - 24,
+        y: station.y - 16,
+        width: station.width + 32,
+        height: station.height + 96,
+      },
+      maxDistance: 68,
+      anchor: { x: station.x + station.width * 0.5, y: station.y + station.height * 0.65 },
+    };
+  }
+
   if (station.id === 'bellows-assembly') {
     return {
       id: `zone:${station.id}`,
       interactableId: station.id,
       bounds: {
-        x: station.x - 28,
+        x: station.x - 24,
         y: station.y - 20,
-        width: station.width + 54,
+        width: station.width + 48,
         height: station.height + 104,
       },
       maxDistance: 76,
@@ -126,11 +181,11 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
       bounds: {
         x: station.x - 16,
         y: station.y,
-        width: station.width + 42,
+        width: station.width + 36,
         height: station.height + 12,
       },
       maxDistance: 52,
-      anchor: { x: station.x + station.width * 0.56, y: station.y + station.height * 0.72 },
+      anchor: { x: station.x + station.width * 0.52, y: station.y + station.height * 0.72 },
     };
   }
   if (station.id === 'coupled-gear-mechanism') {
@@ -138,16 +193,30 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
       id: `zone:${station.id}`,
       interactableId: station.id,
       bounds: {
-        x: station.x - 32,
+        x: station.x - 26,
         y: station.y - 16,
-        width: station.width + 64,
+        width: station.width + 52,
         height: station.height + 50,
       },
       maxDistance: 56,
-      anchor: { x: station.x + station.width * 0.48, y: station.y + station.height * 0.58 },
+      anchor: { x: station.x + station.width * 0.5, y: station.y + station.height * 0.58 },
     };
   }
   if (station.id === 'barometric-tubes') {
+    if (isHighRidge) {
+      return {
+        id: `zone:${station.id}`,
+        interactableId: station.id,
+        bounds: {
+          x: station.x - 14,
+          y: station.y - 16,
+          width: station.width + 24,
+          height: station.height + 92,
+        },
+        maxDistance: 68,
+        anchor: { x: station.x + station.width * 0.5, y: station.y + station.height * 0.68 },
+      };
+    }
     return {
       id: `zone:${station.id}`,
       interactableId: station.id,
@@ -162,6 +231,20 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
     };
   }
   if (station.id === 'pressure-gauge') {
+    if (isHighRidge) {
+      return {
+        id: `zone:${station.id}`,
+        interactableId: station.id,
+        bounds: {
+          x: station.x - 12,
+          y: station.y - 16,
+          width: station.width + 24,
+          height: station.height + 84,
+        },
+        maxDistance: 68,
+        anchor: { x: station.x + station.width * 0.5, y: station.y + station.height * 0.62 },
+      };
+    }
     return {
       id: `zone:${station.id}`,
       interactableId: station.id,
@@ -176,6 +259,20 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
     };
   }
   if (station.id === 'hypsometer-instrument') {
+    if (isHighRidge) {
+      return {
+        id: `zone:${station.id}`,
+        interactableId: station.id,
+        bounds: {
+          x: station.x - 14,
+          y: station.y - 20,
+          width: station.width + 24,
+          height: station.height + 64,
+        },
+        maxDistance: 56,
+        anchor: { x: station.x + station.width * 0.5, y: station.y + station.height * 0.65 },
+      };
+    }
     return {
       id: `zone:${station.id}`,
       interactableId: station.id,
@@ -200,7 +297,10 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
         height: station.height + 24,
       },
       maxDistance: 56,
-      anchor: { x: station.x + 290, y: station.y + 88 },
+      anchor: {
+        x: station.x + (isHighRidge ? 200 : 290),
+        y: station.y + 88,
+      },
     };
   }
   return {
@@ -220,6 +320,7 @@ function createZoneForStation(station: StationPlacement): InteractionZone {
 export class InteractionManager {
   private readonly interactables: Interactable[] = [];
   private readonly playerBoxBuffer: BoundingBox = { x: 0, y: 0, width: 34, height: 136 };
+  private readonly levelId: string;
   private eligibleNearby: Interactable[] = [];
   private focusedNearbyId: string | null = null;
   private nearestDistance: number | null = null;
@@ -227,15 +328,17 @@ export class InteractionManager {
   private interactingStationId: string | null = null;
   private interactingTimer = 0;
 
-  constructor(registerDefaults = true) {
+  constructor(registerDefaults = true, levelId = 'level-01-foothill-forge') {
+    this.levelId = levelId;
     if (registerDefaults) {
       this.registerDefaultForgeStations();
     }
   }
 
   private registerDefaultForgeStations(): void {
-    for (const station of FORGE_WORKSTATIONS) {
-      const meta = STATION_METADATA[station.id] ?? {
+    const stations = getWorkstationsForLevel(this.levelId);
+    for (const station of stations) {
+      const meta = getStationInteractionMeta(station.id, this.levelId) ?? {
         purpose: station.shortRole,
         availability: 'unavailable' as const,
         availabilityNote: station.plannedMechanicsNote,
@@ -248,7 +351,7 @@ export class InteractionManager {
         purpose: meta.purpose,
         description: station.description,
         archetype: meta.archetype,
-        zone: createZoneForStation(station),
+        zone: createZoneForStation(station, this.levelId),
         priority: station.priority,
         availability: meta.availability,
         availabilityNote: meta.availabilityNote,

@@ -33,6 +33,12 @@ export class AudioManager {
   private barometricSteamIntensity = 0;
   private lastBubbleAtMs = 0;
   private lastSteamCueAtMs = 0;
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windSource: AudioBufferSourceNode | null = null;
+  private isAlpineLevel = false;
+  private windIntensityPct = 0;
+  private windGustActive = false;
 
   public applySettings(nextSettings: GameSettings): void {
     this.settings = { ...nextSettings };
@@ -91,6 +97,24 @@ export class AudioManager {
     this.barometricSteamIntensity = clamp(Number.isFinite(steamIntensity) ? steamIntensity : 0, 0, 1);
   }
 
+  public setEnvironmentAudioState(
+    isAlpineLevel: boolean,
+    windIntensityPct: number,
+    gustActive: boolean,
+  ): void {
+    const nextWind = clamp(Number.isFinite(windIntensityPct) ? windIntensityPct : 0, 0, 100);
+    const changed =
+      this.isAlpineLevel !== isAlpineLevel ||
+      this.windGustActive !== gustActive ||
+      Math.abs(this.windIntensityPct - nextWind) > 3;
+    this.isAlpineLevel = isAlpineLevel;
+    this.windIntensityPct = nextWind;
+    this.windGustActive = gustActive;
+    if (changed) {
+      this.syncVolumes();
+    }
+  }
+
   public unlock(): void {
     if (typeof window === 'undefined') return;
     const AudioCtx =
@@ -103,7 +127,9 @@ export class AudioManager {
         this.context = new AudioCtx();
         this.masterGain = this.context.createGain();
         this.ambientGain = this.context.createGain();
+        this.windGain = this.context.createGain();
         this.ambientGain.connect(this.masterGain);
+        this.windGain.connect(this.masterGain);
         this.masterGain.connect(this.context.destination);
         this.syncVolumes();
       } catch {
@@ -216,7 +242,12 @@ export class AudioManager {
       return;
     }
 
-    // Metallic bronze/iron inspection chime for gears, pipes, gauge, workbench, and hypsometer
+    if (stationId === 'wind-shield-control') {
+      this.playWindShieldAdjust();
+      return;
+    }
+
+    // Metallic bronze/iron inspection chime for gears, pipes, gauge, workbench, weather station, and hypsometer
     const now = this.context.currentTime;
     const osc = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -225,9 +256,11 @@ export class AudioManager {
         ? 620
         : stationId === 'pressure-gauge'
           ? 510
-          : stationId === 'coupled-gear-mechanism'
-            ? 280
-            : 410;
+          : stationId === 'mountain-weather-station'
+            ? 560
+            : stationId === 'coupled-gear-mechanism'
+              ? 280
+              : 410;
 
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(baseFreq, now);
@@ -775,6 +808,107 @@ export class AudioManager {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.055);
+  }
+
+  public playWindShieldAdjust(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(132, now + 0.08);
+    const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  public playWindGust(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const sampleRate = this.context.sampleRate;
+    const len = Math.floor(sampleRate * 0.42);
+    const buf = this.context.createBuffer(1, len, sampleRate);
+    const data = buf.getChannelData(0);
+    let smooth = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      smooth = (smooth + 0.07 * white) / 1.07;
+      data[i] = clamp(smooth * 2.4 * Math.sin((i / len) * Math.PI), -0.9, 0.9);
+    }
+    const src = this.context.createBufferSource();
+    src.buffer = buf;
+    const filter = this.context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(280, now);
+    filter.frequency.exponentialRampToValueAtTime(640, now + 0.22);
+    filter.frequency.exponentialRampToValueAtTime(310, now + 0.42);
+    filter.Q.setValueAtTime(1.5, now);
+
+    const gain = this.context.createGain();
+    const peak = clamp(this.settings.sfxVolume * 0.11, 0, 0.22);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playColdExposureWarning(): void {
+    this.unlock();
+    if (
+      !this.context ||
+      !this.masterGain ||
+      this.settings.muted ||
+      this.simulationPaused ||
+      this.settings.sfxVolume <= 0
+    ) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const freqs = [587.33, 493.88];
+    freqs.forEach((freq, idx) => {
+      if (!this.context || !this.masterGain) return;
+      const start = now + idx * 0.08;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      const peak = clamp(this.settings.sfxVolume * 0.065, 0, 0.14);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.11);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.12);
+    });
   }
 
   public playExcessiveAirflowWarning(): void {
@@ -1632,6 +1766,34 @@ export class AudioManager {
 
       this.ambientSource = source;
       this.ambientFilter = lowpass;
+
+      if (this.windGain) {
+        const windBufferLength = sampleRate * 2;
+        const windBuf = this.context.createBuffer(1, windBufferLength, sampleRate);
+        const windData = windBuf.getChannelData(0);
+        let smoothWind = 0;
+        for (let i = 0; i < windBufferLength; i++) {
+          const white = Math.random() * 2 - 1;
+          smoothWind = (smoothWind + 0.06 * white) / 1.06;
+          windData[i] = clamp(smoothWind * 2.2, -0.85, 0.85);
+        }
+        const wSrc = this.context.createBufferSource();
+        wSrc.buffer = windBuf;
+        wSrc.loop = true;
+
+        const wFilter = this.context.createBiquadFilter();
+        wFilter.type = 'bandpass';
+        wFilter.frequency.setValueAtTime(340, this.context.currentTime);
+        wFilter.Q.setValueAtTime(1.1, this.context.currentTime);
+
+        wSrc.connect(wFilter);
+        wFilter.connect(this.windGain);
+        wSrc.start();
+
+        this.windSource = wSrc;
+        this.windFilter = wFilter;
+      }
+
       this.isAmbientRunning = true;
       this.syncVolumes();
     } catch {
@@ -1664,6 +1826,17 @@ export class AudioManager {
       this.ambientFilter.frequency.setTargetAtTime(targetCutoff, now, 0.08);
     }
 
+    if (this.windGain && this.windFilter) {
+      const windNorm = clamp(this.windIntensityPct / 100, 0, 1);
+      const alpineActive = this.inForgeScene && this.isAlpineLevel && !this.simulationPaused && !this.settings.muted;
+      const windLevel = alpineActive
+        ? clamp(this.settings.sfxVolume * (0.04 + windNorm * 0.13 + (this.windGustActive ? 0.06 : 0)), 0, 0.26)
+        : 0;
+      const windCutoff = 240 + windNorm * 440 + (this.windGustActive ? 190 : 0);
+      this.windGain.gain.setTargetAtTime(windLevel, now, 0.12);
+      this.windFilter.frequency.setTargetAtTime(windCutoff, now, 0.12);
+    }
+
     this.masterGain.gain.setTargetAtTime(master, now, 0.03);
     this.ambientGain.gain.setTargetAtTime(ambient, now, 0.08);
   }
@@ -1689,6 +1862,18 @@ export class AudioManager {
       this.ambientSource = null;
     }
     this.ambientFilter = null;
+
+    if (this.windSource) {
+      try {
+        this.windSource.stop();
+        this.windSource.disconnect();
+      } catch {
+        // Ignore already-stopped wind source.
+      }
+      this.windSource = null;
+    }
+    this.windFilter = null;
+    this.windGain = null;
 
     this.isAmbientRunning = false;
 

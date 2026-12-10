@@ -5,20 +5,20 @@ interface HowToPlayModalProps {
 
 const PLANNED_SYSTEMS = [
   {
-    title: 'Pressure Gauge Telemetry',
-    detail: 'Monitor manifold steam pressure along the overhead copper conduit across varying furnace loads.',
+    title: 'High Ridge Scientific Assay',
+    detail: 'Boil the frost-shielded barometric columns, recalibrate the hypsometer against cold drift, and survey High Ridge elevation in upcoming phases.',
   },
   {
     title: 'Precision Fitting Fabrication',
-    detail: 'Forge specialized brass collars and altitude adapters on the workbench in upcoming phases.',
+    detail: 'Forge specialized brass collars and altitude adapters on the workbench in later expeditions.',
   },
   {
-    title: 'High Ridge Hearth Expedition',
-    detail: 'Carry calibrated instruments up to the 2,400 m alpine forge where water boils near 92°C.',
+    title: 'Alpine Weather & Gust Trials',
+    detail: 'Combine Wind Shield discipline with automated gear drives during extended summit experiments.',
   },
   {
-    title: 'Expedition Scoring & Completion',
-    detail: 'Complete elevation verification within charcoal limits to clear Foothill Forge and unlock High Ridge Hearth.',
+    title: 'Expedition Mastery & Summit Route',
+    detail: 'Complete multi-level scientific trials across Foothill Forge, High Ridge Hearth, and the highest mountain peaks.',
   },
 ] as const;
 
@@ -55,12 +55,15 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
           </button>
         </header>
 
-        <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-1.5">
+        <section className="border border-[#8C6239]/45 bg-[#181411] p-4 space-y-2">
           <h3 className="text-sm font-semibold text-amber-300">
-            Available Now · Phase 12 Complete Level 1 Trial, Scoring &amp; Progression
+            Available Now · Level 1 Trial &amp; Level 2 High Ridge Hearth (Phase 13)
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
-            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. Fire the Cinder Hearth, automate Bellows via Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer (<span className="font-mono-tabular text-stone-100">0.0°C</span> &amp; <span className="font-mono-tabular text-stone-100">100.0°C</span> standards within <span className="font-mono-tabular text-stone-100">±0.3°C</span>), and compute site elevation at the Blacksmith Workbench (<span className="font-mono-tabular text-stone-100">E</span>). Once your survey is verified, complete <strong className="text-amber-200">The Forge Master&apos;s Trial</strong> to earn a 100-point performance score, star rating, permanent achievements, and unlock Level 2 (High Ridge Hearth).
+            Move with <span className="font-mono-tabular text-stone-100">A / D</span> or <span className="font-mono-tabular text-stone-100">← / →</span> and jump onto platforms with <span className="font-mono-tabular text-stone-100">W / ↑</span>. In <strong className="text-stone-100">Foothill Forge</strong>, fire the Cinder Hearth, automate Bellows via Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer (<span className="font-mono-tabular text-stone-100">0.0°C</span> &amp; <span className="font-mono-tabular text-stone-100">100.0°C</span> standards within <span className="font-mono-tabular text-stone-100">±0.3°C</span>), and complete <strong className="text-amber-200">The Forge Master&apos;s Trial</strong> to unlock <strong className="text-sky-200">Level 2: High Ridge Hearth</strong>.
+          </p>
+          <p className="text-xs sm:text-sm leading-relaxed text-stone-300">
+            In <strong className="text-sky-200">High Ridge Hearth</strong>, sub-zero (<span className="font-mono-tabular text-stone-100">-10°C</span>) ridge winds drain hearth heat faster and disrupt draft airflow. Inspect the <strong className="text-sky-200">Mountain Weather Station</strong>, position the <strong className="text-sky-200">Hearth Wind Shield</strong> shutter, and ration limited charcoal reserves to stabilize the furnace through gusts.
           </p>
         </section>
 
@@ -69,7 +72,7 @@ export function HowToPlayModal({ onClose, onButtonHover }: HowToPlayModalProps) 
             <h3 className="text-sm font-semibold text-stone-100">
               Planned Gameplay Mechanics (Upcoming Phases)
             </h3>
-            <span className="text-xs text-stone-400">Implemented in Phases 13–20</span>
+            <span className="text-xs text-stone-400">Implemented in Phases 14–20</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

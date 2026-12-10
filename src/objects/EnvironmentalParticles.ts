@@ -4,7 +4,7 @@ import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
 import { clamp, randomRange } from '../utils/math';
 import { ParticleDensity } from '../utils/storage';
 
-export type AtmosphericParticleKind = 'spark' | 'dust' | 'ash';
+export type AtmosphericParticleKind = 'spark' | 'dust' | 'ash' | 'snow' | 'wind_streak';
 
 export interface AtmosphericParticle {
   active: boolean;
@@ -23,7 +23,7 @@ export interface AtmosphericParticle {
 export class EnvironmentalParticlePool {
   public readonly particles: AtmosphericParticle[] = [];
 
-  constructor(capacity = 110) {
+  constructor(capacity = 140) {
     for (let i = 0; i < capacity; i++) {
       this.particles.push({
         active: false,
@@ -89,6 +89,46 @@ export class EnvironmentalParticlePool {
     return true;
   }
 
+  public spawnSnow(
+    windDirectionSign: number,
+    windIntensityPct: number,
+    snowfallIntensity: number,
+  ): boolean {
+    const slot = this.acquire();
+    if (!slot) return false;
+    const windRatio = clamp(windIntensityPct / 100, 0.1, 1);
+    const dir = windDirectionSign >= 0 ? 1 : -1;
+    slot.kind = 'snow';
+    slot.x = dir > 0 ? randomRange(-40, LOGICAL_WIDTH * 0.92) : randomRange(LOGICAL_WIDTH * 0.08, LOGICAL_WIDTH + 40);
+    slot.y = randomRange(44, 160);
+    slot.vx = dir * (28 + windRatio * 120 + randomRange(-12, 18));
+    slot.vy = 42 + snowfallIntensity * 46 + randomRange(0, 22);
+    slot.size = randomRange(1.5, 3.2);
+    slot.age = 0;
+    slot.lifetime = randomRange(3.2, 6.2);
+    slot.phase = randomRange(0, Math.PI * 2);
+    slot.alpha = randomRange(0.32, 0.68) * clamp(0.55 + snowfallIntensity * 0.5, 0.4, 1);
+    return true;
+  }
+
+  public spawnWindStreak(windDirectionSign: number, windIntensityPct: number): boolean {
+    const slot = this.acquire();
+    if (!slot) return false;
+    const windRatio = clamp(windIntensityPct / 100, 0.15, 1);
+    const dir = windDirectionSign >= 0 ? 1 : -1;
+    slot.kind = 'wind_streak';
+    slot.x = dir > 0 ? randomRange(-80, LOGICAL_WIDTH * 0.6) : randomRange(LOGICAL_WIDTH * 0.4, LOGICAL_WIDTH + 80);
+    slot.y = randomRange(90, 560);
+    slot.vx = dir * (160 + windRatio * 220);
+    slot.vy = randomRange(6, 20);
+    slot.size = 18 + windRatio * 28;
+    slot.age = 0;
+    slot.lifetime = randomRange(0.9, 1.8);
+    slot.phase = randomRange(0, Math.PI * 2);
+    slot.alpha = randomRange(0.12, 0.28) * windRatio;
+    return true;
+  }
+
   private acquire(): AtmosphericParticle | null {
     for (let i = 0; i < this.particles.length; i++) {
       if (!this.particles[i].active) {
@@ -133,6 +173,18 @@ export class EnvironmentalParticlePool {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'snow') {
+        ctx.fillStyle = hexToRgba(FORGE_PALETTE.iceHighlight, alpha);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'wind_streak') {
+        ctx.strokeStyle = hexToRgba(FORGE_PALETTE.snowMist, alpha);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - Math.sign(p.vx) * p.size, p.y - p.vy * 0.08);
+        ctx.stroke();
       } else {
         ctx.fillStyle = hexToRgba(FORGE_PALETTE.ashFlake, alpha);
         ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.35, p.size, p.size * 0.7);

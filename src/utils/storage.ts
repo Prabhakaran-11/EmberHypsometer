@@ -34,7 +34,12 @@ import {
   PersistedAchievementEntry,
 } from '../progression/AchievementManager';
 import { isValidAchievementId } from '../progression/AchievementRegistry';
+import { PersistedEnvironmentState, isValidWindDirection } from '../environment/EnvironmentState';
+import { HIGH_RIDGE_ENVIRONMENT_PROFILE } from '../environment/EnvironmentConfiguration';
+import { getObjectivesForLevel } from '../levels/LevelObjectiveRegistry';
+import { getLevelResourceProfile } from '../levels/LevelResourceConfiguration';
 import {
+  LEVEL_1_ID,
   PersistedProgressionState,
   PersistedTrialState,
 } from '../progression/LevelProgressionManager';
@@ -143,6 +148,8 @@ export interface SavedHeatState {
   completedObjectiveIds: string[];
   targetHoldSeconds: number;
   tutorialCompleted: boolean;
+  frozenHearthHoldSeconds?: number;
+  environmentState?: PersistedEnvironmentState;
   airflowState?: SavedAirflowState;
   mechanicalState?: SavedMechanicalState;
   barometricState?: SavedBarometricState;
@@ -150,6 +157,11 @@ export interface SavedHeatState {
   elevationState?: SavedElevationState;
   performanceState?: PersistedPerformanceStats;
   trialState?: PersistedTrialState;
+}
+
+export interface SavedLevelStateEntry {
+  playerState?: SavedPlayerState;
+  heatState?: SavedHeatState;
 }
 
 export interface GameSettings {
@@ -169,6 +181,7 @@ export interface SaveData {
   completedLevelIds: string[];
   playerState?: SavedPlayerState;
   heatState?: SavedHeatState;
+  levelStates?: Record<string, SavedLevelStateEntry>;
   progressionState?: PersistedProgressionState;
   updatedAt: string;
 }
@@ -395,8 +408,83 @@ function parseSavedMechanicalState(
   };
 }
 
+function parseSavedEnvironmentState(
+  raw: unknown,
+): { valid: boolean; value?: PersistedEnvironmentState } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<PersistedEnvironmentState>;
+  if (
+    typeof c.seedState !== 'number' ||
+    !Number.isFinite(c.seedState) ||
+    typeof c.simulationElapsedSeconds !== 'number' ||
+    !Number.isFinite(c.simulationElapsedSeconds) ||
+    typeof c.windSpeedMps !== 'number' ||
+    !Number.isFinite(c.windSpeedMps) ||
+    typeof c.targetWindSpeedMps !== 'number' ||
+    !Number.isFinite(c.targetWindSpeedMps) ||
+    !isValidWindDirection(c.windDirection) ||
+    typeof c.gustActive !== 'boolean' ||
+    typeof c.gustRemainingSeconds !== 'number' ||
+    !Number.isFinite(c.gustRemainingSeconds) ||
+    typeof c.gustDurationSeconds !== 'number' ||
+    !Number.isFinite(c.gustDurationSeconds) ||
+    typeof c.timeUntilNextGustSeconds !== 'number' ||
+    !Number.isFinite(c.timeUntilNextGustSeconds) ||
+    typeof c.gustBonusMps !== 'number' ||
+    !Number.isFinite(c.gustBonusMps) ||
+    typeof c.snowfallIntensity !== 'number' ||
+    !Number.isFinite(c.snowfallIntensity) ||
+    typeof c.windShieldPositionPct !== 'number' ||
+    !Number.isFinite(c.windShieldPositionPct) ||
+    typeof c.windShieldAdjusted !== 'boolean' ||
+    typeof c.weatherStationInspected !== 'boolean' ||
+    typeof c.windShieldInspected !== 'boolean'
+  ) {
+    return { valid: false };
+  }
+
+  return {
+    valid: true,
+    value: {
+      seedState: Math.floor(c.seedState) >>> 0,
+      simulationElapsedSeconds: Math.max(0, c.simulationElapsedSeconds),
+      windSpeedMps: clamp(
+        c.windSpeedMps,
+        0,
+        HIGH_RIDGE_ENVIRONMENT_PROFILE.maxBaseWindSpeedMps +
+          HIGH_RIDGE_ENVIRONMENT_PROFILE.gustMaxBonusMps +
+          2,
+      ),
+      targetWindSpeedMps: clamp(
+        c.targetWindSpeedMps,
+        0,
+        HIGH_RIDGE_ENVIRONMENT_PROFILE.maxBaseWindSpeedMps +
+          HIGH_RIDGE_ENVIRONMENT_PROFILE.gustMaxBonusMps +
+          2,
+      ),
+      windDirection: c.windDirection,
+      gustActive: c.gustActive,
+      gustRemainingSeconds: Math.max(0, c.gustRemainingSeconds),
+      gustDurationSeconds: Math.max(0, c.gustDurationSeconds),
+      timeUntilNextGustSeconds: Math.max(0, c.timeUntilNextGustSeconds),
+      gustBonusMps: Math.max(0, c.gustBonusMps),
+      snowfallIntensity: clamp(c.snowfallIntensity, 0, 1),
+      windShieldPositionPct: Math.round(clamp(c.windShieldPositionPct, 0, 100)),
+      windShieldAdjusted: c.windShieldAdjusted,
+      weatherStationInspected: c.weatherStationInspected,
+      windShieldInspected: c.windShieldInspected,
+    },
+  };
+}
+
 function parseSavedBarometricState(
   raw: unknown,
+  levelId: string = LEVEL_1_ID,
 ): { valid: boolean; value?: SavedBarometricState } {
   if (raw === undefined) {
     // Phase 2–8 saves without barometricState remain valid
@@ -405,6 +493,7 @@ function parseSavedBarometricState(
   if (!raw || typeof raw !== 'object') {
     return { valid: false };
   }
+  const barometricCfg = getLevelResourceProfile(levelId).barometric;
   const c = raw as Partial<SavedBarometricState>;
   if (
     typeof c.atmosphericPressureKpa !== 'number' ||
@@ -441,7 +530,7 @@ function parseSavedBarometricState(
       typeof t.valvePct !== 'number' ||
       !Number.isFinite(t.valvePct) ||
       t.waterMl < -0.5 ||
-      t.waterMl > DEFAULT_BAROMETRIC_CONFIG.maxTubeCapacityMl + 0.5
+      t.waterMl > barometricCfg.maxTubeCapacityMl + 0.5
     ) {
       return { valid: false };
     }
@@ -462,12 +551,12 @@ function parseSavedBarometricState(
     }
 
     seenIds.add(t.id);
-    const cleanWater = clamp(t.waterMl, 0, DEFAULT_BAROMETRIC_CONFIG.maxTubeCapacityMl);
+    const cleanWater = clamp(t.waterMl, 0, barometricCfg.maxTubeCapacityMl);
     sumTubeWater += cleanWater;
     cleanTubes.push({
       id: t.id,
       waterMl: cleanWater,
-      temperatureC: clamp(t.temperatureC, DEFAULT_BAROMETRIC_CONFIG.ambientWaterTempC, 125),
+      temperatureC: clamp(t.temperatureC, barometricCfg.ambientWaterTempC, 125),
       valvePct: Math.round(clamp(t.valvePct, 0, 100)),
       recordedTempC:
         typeof t.recordedTempC === 'number' ? clamp(t.recordedTempC, 0, 125) : null,
@@ -477,26 +566,26 @@ function parseSavedBarometricState(
   }
 
   const maxSystemWater =
-    DEFAULT_BAROMETRIC_CONFIG.initialReservoirMl +
-    BAROMETRIC_TUBE_DESCRIPTORS.length * DEFAULT_BAROMETRIC_CONFIG.initialTubeWaterMl;
+    barometricCfg.initialReservoirMl +
+    BAROMETRIC_TUBE_DESCRIPTORS.length * barometricCfg.initialTubeWaterMl;
 
   if (
     c.reservoirMl < -0.5 ||
-    c.reservoirMl > DEFAULT_BAROMETRIC_CONFIG.initialReservoirMl + 0.5 ||
+    c.reservoirMl > barometricCfg.initialReservoirMl + 0.5 ||
     c.reservoirMl + sumTubeWater > maxSystemWater + 1
   ) {
     return { valid: false };
   }
 
-  const cleanReservoir = clamp(c.reservoirMl, 0, DEFAULT_BAROMETRIC_CONFIG.initialReservoirMl);
+  const cleanReservoir = clamp(c.reservoirMl, 0, barometricCfg.initialReservoirMl);
 
   return {
     valid: true,
     value: {
       atmosphericPressureKpa: clamp(
         c.atmosphericPressureKpa,
-        DEFAULT_BAROMETRIC_CONFIG.minPressureKpa,
-        DEFAULT_BAROMETRIC_CONFIG.maxPressureKpa,
+        barometricCfg.minPressureKpa,
+        barometricCfg.maxPressureKpa,
       ),
       reservoirMl: cleanReservoir,
       totalEvaporatedMl:
@@ -507,7 +596,7 @@ function parseSavedBarometricState(
       stableBoilingHoldSeconds: clamp(
         c.stableBoilingHoldSeconds,
         0,
-        DEFAULT_BAROMETRIC_CONFIG.stableBoilingHoldSeconds,
+        barometricCfg.stableBoilingHoldSeconds,
       ),
       panelInspected: c.panelInspected,
       experimentCompleted: c.experimentCompleted,
@@ -1025,13 +1114,19 @@ function parseSavedProgressionState(
   };
 }
 
-function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatState } {
+function parseSavedHeatState(
+  raw: unknown,
+  levelId: string = LEVEL_1_ID,
+): { valid: boolean; value?: SavedHeatState } {
   if (raw === undefined) {
     return { valid: true, value: undefined };
   }
   if (!raw || typeof raw !== 'object') {
     return { valid: false };
   }
+  const profile = getLevelResourceProfile(levelId);
+  const heatCfg = profile.heat;
+  const maxObjectiveIdx = Math.max(0, getObjectivesForLevel(levelId).length - 1);
   const candidate = raw as Partial<SavedHeatState>;
   if (
     typeof candidate.playerCharcoal !== 'number' ||
@@ -1061,6 +1156,11 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
+  const envCheck = parseSavedEnvironmentState(candidate.environmentState);
+  if (!envCheck.valid) {
+    return { valid: false };
+  }
+
   const airflowCheck = parseSavedAirflowState(candidate.airflowState);
   if (!airflowCheck.valid) {
     return { valid: false };
@@ -1071,7 +1171,7 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
-  const barometricCheck = parseSavedBarometricState(candidate.barometricState);
+  const barometricCheck = parseSavedBarometricState(candidate.barometricState, levelId);
   if (!barometricCheck.valid) {
     return { valid: false };
   }
@@ -1096,41 +1196,31 @@ function parseSavedHeatState(raw: unknown): { valid: boolean; value?: SavedHeatS
     return { valid: false };
   }
 
-  const clampedFuel = clamp(
-    candidate.furnaceFuel,
-    0,
-    DEFAULT_HEAT_CONFIG.furnaceFuelCapacity,
-  );
+  const clampedFuel = clamp(candidate.furnaceFuel, 0, heatCfg.furnaceFuelCapacity);
 
   return {
     valid: true,
     value: {
-      playerCharcoal: clamp(
-        candidate.playerCharcoal,
-        0,
-        DEFAULT_HEAT_CONFIG.playerInventoryCapacity,
-      ),
-      storageCharcoal: clamp(
-        candidate.storageCharcoal,
-        0,
-        DEFAULT_HEAT_CONFIG.charcoalStorageCapacity,
-      ),
+      playerCharcoal: clamp(candidate.playerCharcoal, 0, heatCfg.playerInventoryCapacity),
+      storageCharcoal: clamp(candidate.storageCharcoal, 0, heatCfg.charcoalStorageCapacity),
       furnaceFuel: clampedFuel,
       furnaceTemperatureC: clamp(
         candidate.furnaceTemperatureC,
-        DEFAULT_HEAT_CONFIG.ambientTemperatureC,
-        DEFAULT_HEAT_CONFIG.maxTemperatureC,
+        heatCfg.ambientTemperatureC,
+        heatCfg.maxTemperatureC,
       ),
       isLit: Boolean(candidate.isLit && clampedFuel > 0),
       operatingState: candidate.operatingState,
-      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, 49),
+      currentObjectiveIndex: clamp(Math.floor(candidate.currentObjectiveIndex), 0, maxObjectiveIdx),
       completedObjectiveIds: completedIds,
-      targetHoldSeconds: clamp(
-        candidate.targetHoldSeconds,
-        0,
-        DEFAULT_HEAT_CONFIG.targetHoldDurationSeconds,
-      ),
+      targetHoldSeconds: clamp(candidate.targetHoldSeconds, 0, heatCfg.targetHoldDurationSeconds),
       tutorialCompleted: candidate.tutorialCompleted,
+      frozenHearthHoldSeconds:
+        typeof candidate.frozenHearthHoldSeconds === 'number' &&
+        Number.isFinite(candidate.frozenHearthHoldSeconds)
+          ? clamp(candidate.frozenHearthHoldSeconds, 0, profile.frozenHearthStabilityHoldSeconds)
+          : 0,
+      environmentState: envCheck.value,
       airflowState: airflowCheck.value,
       mechanicalState: mechCheck.value,
       barometricState: barometricCheck.value,
@@ -1244,9 +1334,32 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
       return { status: 'corrupted', saveData: null };
     }
 
-    const heatCheck = parseSavedHeatState(parsed.heatState);
+    const heatCheck = parseSavedHeatState(parsed.heatState, parsed.currentLevelId);
     if (!heatCheck.valid) {
       return { status: 'corrupted', saveData: null };
+    }
+
+    let cleanLevelStates: Record<string, SavedLevelStateEntry> | undefined;
+    if (parsed.levelStates !== undefined) {
+      if (!parsed.levelStates || typeof parsed.levelStates !== 'object') {
+        return { status: 'corrupted', saveData: null };
+      }
+      cleanLevelStates = {};
+      for (const [lvlId, rawEntry] of Object.entries(parsed.levelStates)) {
+        if (!validLevelIds.includes(lvlId) || !rawEntry || typeof rawEntry !== 'object') {
+          return { status: 'corrupted', saveData: null };
+        }
+        const entry = rawEntry as Partial<SavedLevelStateEntry>;
+        const pCheck = parseSavedPlayerState(entry.playerState);
+        const hCheck = parseSavedHeatState(entry.heatState, lvlId);
+        if (!pCheck.valid || !hCheck.valid) {
+          return { status: 'corrupted', saveData: null };
+        }
+        cleanLevelStates[lvlId] = {
+          playerState: pCheck.value,
+          heatState: hCheck.value,
+        };
+      }
     }
 
     const progCheck = parseSavedProgressionState(parsed.progressionState, validLevelIds);
@@ -1273,6 +1386,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
         completedLevelIds: verifiedCompletedIds,
         playerState: playerCheck.value,
         heatState: heatCheck.value,
+        levelStates: cleanLevelStates,
         progressionState: progCheck.value,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       },
@@ -1282,62 +1396,83 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
   }
 }
 
+export function cloneSavedHeatState(heatState: SavedHeatState): SavedHeatState {
+  return {
+    ...heatState,
+    completedObjectiveIds: [...heatState.completedObjectiveIds],
+    environmentState: heatState.environmentState ? { ...heatState.environmentState } : undefined,
+    airflowState: heatState.airflowState ? { ...heatState.airflowState } : undefined,
+    mechanicalState: heatState.mechanicalState
+      ? {
+          ...heatState.mechanicalState,
+          assignments: { ...heatState.mechanicalState.assignments },
+        }
+      : undefined,
+    barometricState: heatState.barometricState
+      ? {
+          ...heatState.barometricState,
+          tubes: heatState.barometricState.tubes.map((t) => ({ ...t })),
+        }
+      : undefined,
+    hypsometerState: heatState.hypsometerState
+      ? {
+          ...heatState.hypsometerState,
+          recordedMeasurements: heatState.hypsometerState.recordedMeasurements.map((m) => ({
+            ...m,
+          })),
+        }
+      : undefined,
+    elevationState: heatState.elevationState
+      ? {
+          ...heatState.elevationState,
+          importedMeasurements: heatState.elevationState.importedMeasurements.map((r) => ({
+            ...r,
+          })),
+          journalEntries: heatState.elevationState.journalEntries.map((j) => ({
+            ...j,
+            tubeReadings: j.tubeReadings.map((tr) => ({ ...tr })),
+          })),
+        }
+      : undefined,
+    performanceState: heatState.performanceState
+      ? { ...heatState.performanceState }
+      : undefined,
+    trialState: heatState.trialState ? { ...heatState.trialState } : undefined,
+  };
+}
+
 export function createNewSaveData(
   levelId: string,
   completedLevelIds: string[] = [],
   playerState?: SavedPlayerState,
   heatState?: SavedHeatState,
   progressionState?: PersistedProgressionState,
+  levelStates?: Record<string, SavedLevelStateEntry>,
 ): SaveData {
+  const clonedLevelStates: Record<string, SavedLevelStateEntry> = {};
+  if (levelStates) {
+    for (const [lvlId, entry] of Object.entries(levelStates)) {
+      clonedLevelStates[lvlId] = {
+        playerState: entry.playerState ? { ...entry.playerState } : undefined,
+        heatState: entry.heatState ? cloneSavedHeatState(entry.heatState) : undefined,
+      };
+    }
+  }
+  if (playerState || heatState) {
+    clonedLevelStates[levelId] = {
+      playerState: playerState ? { ...playerState } : undefined,
+      heatState: heatState ? cloneSavedHeatState(heatState) : undefined,
+    };
+  }
+
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     gameVersion: GAME_VERSION,
     currentLevelId: levelId,
     completedLevelIds: [...completedLevelIds],
     playerState: playerState ? { ...playerState } : undefined,
-    heatState: heatState
-      ? {
-          ...heatState,
-          completedObjectiveIds: [...heatState.completedObjectiveIds],
-          airflowState: heatState.airflowState ? { ...heatState.airflowState } : undefined,
-          mechanicalState: heatState.mechanicalState
-            ? {
-                ...heatState.mechanicalState,
-                assignments: { ...heatState.mechanicalState.assignments },
-              }
-            : undefined,
-          barometricState: heatState.barometricState
-            ? {
-                ...heatState.barometricState,
-                tubes: heatState.barometricState.tubes.map((t) => ({ ...t })),
-              }
-            : undefined,
-          hypsometerState: heatState.hypsometerState
-            ? {
-                ...heatState.hypsometerState,
-                recordedMeasurements: heatState.hypsometerState.recordedMeasurements.map((m) => ({
-                  ...m,
-                })),
-              }
-            : undefined,
-          elevationState: heatState.elevationState
-            ? {
-                ...heatState.elevationState,
-                importedMeasurements: heatState.elevationState.importedMeasurements.map((r) => ({
-                  ...r,
-                })),
-                journalEntries: heatState.elevationState.journalEntries.map((j) => ({
-                  ...j,
-                  tubeReadings: j.tubeReadings.map((tr) => ({ ...tr })),
-                })),
-              }
-            : undefined,
-          performanceState: heatState.performanceState
-            ? { ...heatState.performanceState }
-            : undefined,
-          trialState: heatState.trialState ? { ...heatState.trialState } : undefined,
-        }
-      : undefined,
+    heatState: heatState ? cloneSavedHeatState(heatState) : undefined,
+    levelStates: clonedLevelStates,
     progressionState: progressionState
       ? {
           completedLevelIds: [...progressionState.completedLevelIds],

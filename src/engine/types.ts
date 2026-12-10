@@ -22,7 +22,7 @@ export type GameState =
   | 'FORGE_PREVIEW'
   | 'PAUSED';
 
-export type SceneId = 'menu-preview' | 'forge-preview';
+export type SceneId = 'menu-preview' | 'forge-preview' | 'high-ridge-hearth';
 
 export interface EngineSnapshot {
   gameState: GameState;
@@ -52,6 +52,8 @@ export interface EngineSnapshot {
   barometricPanelOpen: boolean;
   hypsometerPanelOpen: boolean;
   elevationPanelOpen: boolean;
+  weatherStationPanelOpen: boolean;
+  windShieldPanelOpen: boolean;
   debugEnabled: boolean;
   fps: number;
   hasSaveData: boolean;

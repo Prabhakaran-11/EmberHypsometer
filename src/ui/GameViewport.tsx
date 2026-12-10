@@ -47,6 +47,8 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   barometricPanelOpen: false,
   hypsometerPanelOpen: false,
   elevationPanelOpen: false,
+  weatherStationPanelOpen: false,
+  windShieldPanelOpen: false,
   debugEnabled: false,
   fps: 60,
   hasSaveData: false,
@@ -117,7 +119,8 @@ export function GameViewport() {
     (isMenuOverlayOpen && snapshot.activeSceneId === 'menu-preview');
 
   const showForgeHud =
-    snapshot.activeSceneId === 'forge-preview' &&
+    (snapshot.activeSceneId === 'forge-preview' ||
+      snapshot.activeSceneId === 'high-ridge-hearth') &&
     (snapshot.gameState === 'FORGE_PREVIEW' ||
       snapshot.gameState === 'PAUSED' ||
       snapshot.gameState === 'HOW_TO_PLAY' ||
@@ -189,6 +192,8 @@ export function GameViewport() {
               barometricPanelOpen={snapshot.barometricPanelOpen}
               hypsometerPanelOpen={snapshot.hypsometerPanelOpen}
               elevationPanelOpen={snapshot.elevationPanelOpen}
+              weatherStationPanelOpen={snapshot.weatherStationPanelOpen}
+              windShieldPanelOpen={snapshot.windShieldPanelOpen}
               reducedMotion={snapshot.settings.reducedMotion}
               debugEnabled={snapshot.debugEnabled}
               muted={snapshot.settings.muted}
@@ -200,6 +205,9 @@ export function GameViewport() {
               onCloseBarometricPanel={() => engine?.closeBarometricPanel()}
               onCloseHypsometerPanel={() => engine?.closeHypsometerPanel()}
               onCloseElevationPanel={() => engine?.closeElevationPanel()}
+              onCloseWeatherStationPanel={() => engine?.closeWeatherStationPanel()}
+              onCloseWindShieldPanel={() => engine?.closeWindShieldPanel()}
+              onSetWindShieldPosition={(nextPct) => engine?.setWindShieldPositionPct(nextPct)}
               onImportElevationMeasurements={() => engine?.importElevationMeasurements()}
               onCalculateElevationMean={() => engine?.calculateElevationMean()}
               onCalculateElevationPressure={() => engine?.calculateElevationPressure()}
@@ -261,6 +269,7 @@ export function GameViewport() {
               onResume={() => engine?.resumeGame()}
               onRestartLevel={() => engine?.restartLevel()}
               onOpenSettings={() => engine?.openSettings()}
+              onReturnToLevelSelect={() => engine?.returnToLevelSelect()}
               onReturnToMenu={() => engine?.returnToMainMenu()}
               onButtonHover={handleHover}
             />

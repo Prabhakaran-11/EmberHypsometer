@@ -10,9 +10,14 @@ import {
 import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { getStationInteractionMeta } from '../interaction/InteractionManager';
 import { InteractionState } from '../interaction/InteractionTypes';
-import { FORGE_WORKSTATIONS, getLevelById, getStationById } from '../levels/levelRegistry';
+import {
+  getLevelById,
+  getStationById,
+  getWorkstationsForLevel,
+} from '../levels/levelRegistry';
 import { formatDirectionLabel } from '../mechanics/Gear';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
+import { LEVEL_1_ID, LEVEL_2_ID } from '../progression/LevelProgressionManager';
 import {
   LevelCompletionSnapshot,
   UnlockedAchievementEvent,
@@ -21,10 +26,13 @@ import { AchievementNotification } from './AchievementNotification';
 import { BarometricTubeControlPanel } from './BarometricTubeControlPanel';
 import { BellowsControlPanel } from './BellowsControlPanel';
 import { ElevationCalculationPanel } from './ElevationCalculationPanel';
+import { EnvironmentStatusHUD } from './EnvironmentStatusHUD';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
 import { HypsometerControlPanel } from './HypsometerControlPanel';
 import { LevelCompletionScreen } from './LevelCompletionScreen';
+import { MountainWeatherPanel } from './MountainWeatherPanel';
+import { WindShieldControlPanel } from './WindShieldControlPanel';
 
 interface ForgeOverlayProps {
   gameState: GameState;
@@ -51,6 +59,8 @@ interface ForgeOverlayProps {
   barometricPanelOpen: boolean;
   hypsometerPanelOpen: boolean;
   elevationPanelOpen: boolean;
+  weatherStationPanelOpen: boolean;
+  windShieldPanelOpen: boolean;
   reducedMotion: boolean;
   debugEnabled: boolean;
   muted: boolean;
@@ -62,6 +72,9 @@ interface ForgeOverlayProps {
   onCloseBarometricPanel: () => void;
   onCloseHypsometerPanel: () => void;
   onCloseElevationPanel: () => void;
+  onCloseWeatherStationPanel: () => void;
+  onCloseWindShieldPanel: () => void;
+  onSetWindShieldPosition: (nextPct: number) => void;
   onImportElevationMeasurements: () => void;
   onCalculateElevationMean: () => void;
   onCalculateElevationPressure: () => void;
@@ -115,6 +128,7 @@ interface ForgeOverlayProps {
   onResume: () => void;
   onRestartLevel: () => void;
   onOpenSettings: () => void;
+  onReturnToLevelSelect: () => void;
   onReturnToMenu: () => void;
   onButtonHover: () => void;
 }
@@ -144,6 +158,8 @@ export function ForgeOverlay({
   barometricPanelOpen,
   hypsometerPanelOpen,
   elevationPanelOpen,
+  weatherStationPanelOpen,
+  windShieldPanelOpen,
   reducedMotion,
   debugEnabled,
   muted,
@@ -155,6 +171,9 @@ export function ForgeOverlay({
   onCloseBarometricPanel,
   onCloseHypsometerPanel,
   onCloseElevationPanel,
+  onCloseWeatherStationPanel,
+  onCloseWindShieldPanel,
+  onSetWindShieldPosition,
   onImportElevationMeasurements,
   onCalculateElevationMean,
   onCalculateElevationPressure,
@@ -208,16 +227,19 @@ export function ForgeOverlay({
   onResume,
   onRestartLevel,
   onOpenSettings,
+  onReturnToLevelSelect,
   onReturnToMenu,
   onButtonHover,
 }: ForgeOverlayProps) {
   const isPaused = gameState === 'PAUSED';
   const level = getLevelById(activeLevelId);
-  const selectedStation = getStationById(selectedStationId);
+  const isLevel2 = level.id === LEVEL_2_ID;
+  const levelStations = getWorkstationsForLevel(level.id);
+  const selectedStation = getStationById(selectedStationId, level.id);
   const selectedMeta = getStationInteractionMeta(selectedStationId);
-  const nearbyStation = getStationById(nearbyStationId);
+  const nearbyStation = getStationById(nearbyStationId, level.id);
   const nearbyMeta = getStationInteractionMeta(nearbyStationId);
-  const hoveredStation = getStationById(hoveredStationId);
+  const hoveredStation = getStationById(hoveredStationId, level.id);
 
   const isSelectedInRange = Boolean(selectedStationId && nearbyStationIds.includes(selectedStationId));
   const isHearthInRange = nearbyStationIds.includes('cinder-hearth');
@@ -226,7 +248,10 @@ export function ForgeOverlay({
   const isBarometricInRange = nearbyStationIds.includes('barometric-tubes');
   const isHypsometerInRange = nearbyStationIds.includes('hypsometer-instrument');
   const isWorkbenchInRange = nearbyStationIds.includes('blacksmith-workbench');
-  const hideFoothillTarget = level.id === 'level-01-foothill-forge' && !elevation.puzzleSolved;
+  const isWeatherStationInRange = nearbyStationIds.includes('mountain-weather-station');
+  const isWindShieldInRange = nearbyStationIds.includes('wind-shield-control');
+  const hideLevelTarget =
+    (level.id === LEVEL_1_ID || level.id === LEVEL_2_ID) && !elevation.puzzleSolved;
   const selectedBarometricTube =
     barometric.tubes.find((t) => t.id === barometric.selectedTubeId) ?? barometric.tubes[0];
 
@@ -304,6 +329,13 @@ export function ForgeOverlay({
       (hypsometer.stabilityHoldSeconds / Math.max(1, hypsometer.requiredStabilitySeconds)) * 100,
     ),
   );
+  const frozenHearthHoldPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (heat.frozenHearthHoldSeconds / Math.max(1, heat.frozenHearthHoldDurationSeconds)) * 100,
+    ),
+  );
 
   const airflowToneClass =
     heat.airflowBand === 'excessive'
@@ -366,7 +398,11 @@ export function ForgeOverlay({
       return `Gears: ${mechanics.statusLabel} · Out: ${mechanics.outputRpmMagnitude.toFixed(1)} RPM ${formatDirectionLabel(mechanics.outputDirection)} (${ratioText}, ${mechanics.outputTorqueUnits.toFixed(1)} torque u)${inRange ? ' · Press E to Configure Gears' : ' · Approach gear wall to configure'}`;
     }
     if (stationId === 'barometric-tubes') {
-      return `Tubes: ${barometric.boilingTubeCount}/3 Boiling · Tube ${selectedBarometricTube.shortLabel}: ${selectedBarometricTube.temperatureC.toFixed(1)}°C (${Math.round(selectedBarometricTube.waterMl)} mL) · Atm ${barometric.atmosphericPressureKpa.toFixed(1)} kPa (Tbp ${barometric.theoreticalBoilingPointC.toFixed(1)}°C) · Reservoir ${Math.round(barometric.reservoirMl)} mL${inRange ? ' · Press E for Barometric Controls' : ' · Approach workbench tubes to operate'}`;
+      const pressureSummary =
+        isLevel2 && !elevation.puzzleSolved
+          ? 'Atm Unsurveyed'
+          : `Atm ${barometric.atmosphericPressureKpa.toFixed(1)} kPa (Tbp ${barometric.theoreticalBoilingPointC.toFixed(1)}°C)`;
+      return `Tubes: ${barometric.boilingTubeCount}/3 Boiling · Tube ${selectedBarometricTube.shortLabel}: ${selectedBarometricTube.temperatureC.toFixed(1)}°C (${Math.round(selectedBarometricTube.waterMl)} mL) · ${pressureSummary} · Reservoir ${Math.round(barometric.reservoirMl)} mL${inRange ? ' · Press E for Barometric Controls' : ' · Approach workbench tubes to operate'}`;
     }
     if (stationId === 'hypsometer-instrument') {
       return `Hypsometer: ${hypsometer.operatingStateLabel} · Cal: ${hypsometer.calibrationStatusLabel} · Source: ${hypsometer.activeSourceLabel} · Corrected: ${hypsometer.correctedReadingC.toFixed(1)}°C (Raw ${hypsometer.rawReadingC.toFixed(1)}°C) · Recorded: ${hypsometer.recordedCount}/3${inRange ? ' · Press E to Calibrate Hypsometer' : ' · Approach workbench hypsometer to calibrate'}`;
@@ -381,20 +417,28 @@ export function ForgeOverlay({
         : '';
       return `Workbench: ${elevation.stageLabel} · ${elevText}${accText} · Journal ${elevation.journalCount} entries${inRange ? ' · Press E for Elevation Station' : ' · Approach workbench to calculate elevation'}`;
     }
+    if (stationId === 'mountain-weather-station') {
+      const env = heat.environment;
+      return `Ambient: ${Math.round(env.ambientTemperatureC)}°C · Wind ${Math.round(env.windIntensityPct)}% (${env.windSpeedMps.toFixed(1)} m/s ${env.windDirection}) · Heat Loss ${env.environmentalHeatLossMultiplier.toFixed(2)}×${env.gustActive ? ' · GUST ACTIVE' : ''}${inRange ? ' · Press E for Weather Telemetry' : ' · Walk to ridge station to inspect'}`;
+    }
+    if (stationId === 'wind-shield-control') {
+      const env = heat.environment;
+      return `Wind Shield: ${Math.round(env.windShieldPositionPct)}% Closed · Crosswind Exposure ${Math.round(env.effectiveWindExposurePct)}% · Heat Loss ${env.environmentalHeatLossMultiplier.toFixed(2)}×${inRange ? ' · Press E to Adjust Wind Shield' : ' · Approach hearth baffle to adjust'}`;
+    }
     return null;
   };
 
   const cycleStation = (direction: 1 | -1): void => {
     const currentIndex = selectedStationId
-      ? FORGE_WORKSTATIONS.findIndex((s) => s.id === selectedStationId)
+      ? levelStations.findIndex((s) => s.id === selectedStationId)
       : -1;
     const nextIndex =
       currentIndex === -1
         ? direction === 1
           ? 0
-          : FORGE_WORKSTATIONS.length - 1
-        : (currentIndex + direction + FORGE_WORKSTATIONS.length) % FORGE_WORKSTATIONS.length;
-    onSelectStation(FORGE_WORKSTATIONS[nextIndex].id);
+          : levelStations.length - 1
+        : (currentIndex + direction + levelStations.length) % levelStations.length;
+    onSelectStation(levelStations[nextIndex].id);
   };
 
   return (
@@ -562,7 +606,9 @@ export function ForgeOverlay({
               </strong>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-300">
-                {barometric.atmosphericPressureKpa.toFixed(1)} kPa
+                {isLevel2 && !elevation.puzzleSolved
+                  ? 'Atm Unsurveyed'
+                  : `${barometric.atmosphericPressureKpa.toFixed(1)} kPa`}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-sky-300">
@@ -705,13 +751,15 @@ export function ForgeOverlay({
         </header>
 
         {/* Compact Active Objective & Warning Strip */}
-        <div className="flex flex-col items-start gap-1 max-w-xl">
+        <div className="flex flex-col items-start gap-1 max-w-2xl">
           <div className="bg-[#110E0C]/86 border border-[#8C6239]/50 px-3 py-1.5 text-xs flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="font-mono-tabular font-semibold text-[#D48349]">
               {heat.tutorialCompleted
-                ? levelCompletion.result
-                  ? 'Level 1 Complete'
-                  : 'Forge Calibration Complete'
+                ? isLevel2
+                  ? 'The Frozen Hearth Complete'
+                  : levelCompletion.result
+                    ? 'Level 1 Complete'
+                    : 'Forge Calibration Complete'
                 : `Objective ${heat.objectiveIndex + 1}/${heat.totalObjectives}`}
             </span>
             <span aria-hidden="true" className="text-stone-600">·</span>
@@ -817,8 +865,32 @@ export function ForgeOverlay({
                   </span>
                 </>
               )}
+            {!heat.tutorialCompleted &&
+              heat.currentObjectiveId === 'l2-maintain-stability-20s' && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-sky-300 font-semibold">
+                    Ridge Hold {heat.frozenHearthHoldSeconds.toFixed(1)}/{heat.frozenHearthHoldDurationSeconds.toFixed(1)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-sky-400 transition-all duration-100"
+                      style={{ width: `${frozenHearthHoldPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
             <span className="text-stone-400 hidden md:inline">— {heat.currentObjectiveHint}</span>
           </div>
+
+          {isLevel2 && (
+            <EnvironmentStatusHUD
+              environment={heat.environment}
+              essentialResourcesExhausted={heat.essentialResourcesExhausted}
+              onRestartLevel={onRestartLevel}
+              onButtonHover={onButtonHover}
+            />
+          )}
 
           {heat.activeWarning && (
             <div
@@ -898,6 +970,7 @@ export function ForgeOverlay({
           barometric={barometric}
           heat={heat}
           isInRange={isBarometricInRange}
+          hideReferenceValues={isLevel2 && !elevation.puzzleSolved}
           reducedMotion={reducedMotion}
           onSelectTube={onSelectBarometricTube}
           onSetValve={onSetBarometricValve}
@@ -952,6 +1025,27 @@ export function ForgeOverlay({
           onSubmitForgeMastersTrial={onSubmitForgeMastersTrial}
           onOpenCompletionReport={onOpenCompletionScreen}
           onClose={onCloseElevationPanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
+      {/* Mountain Weather Station Panel (Level 2 alpine wind & frost telemetry) */}
+      {weatherStationPanelOpen && !isPaused && !showLevelIntro && !completionScreenOpen && (
+        <MountainWeatherPanel
+          environment={heat.environment}
+          isInRange={isWeatherStationInRange}
+          onClose={onCloseWeatherStationPanel}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
+      {/* Wind Shield Control Panel (Level 2 hearth baffle control) */}
+      {windShieldPanelOpen && !isPaused && !showLevelIntro && !completionScreenOpen && (
+        <WindShieldControlPanel
+          environment={heat.environment}
+          isInRange={isWindShieldInRange}
+          onSetWindShieldPosition={onSetWindShieldPosition}
+          onClose={onCloseWindShieldPanel}
           onButtonHover={onButtonHover}
         />
       )}
@@ -1032,7 +1126,11 @@ export function ForgeOverlay({
                               ? 'Press E to Calibrate Hypsometer'
                               : nearbyStation.id === 'blacksmith-workbench'
                                 ? 'Press E to Open Elevation Station'
-                                : 'Press E to Inspect'}
+                                : nearbyStation.id === 'mountain-weather-station'
+                                  ? 'Press E to Inspect Weather Telemetry'
+                                  : nearbyStation.id === 'wind-shield-control'
+                                    ? 'Press E to Adjust Wind Shield'
+                                    : 'Press E to Inspect'}
                 </span>
                 {nearbyStationIds.length > 1 && (
                   <>
@@ -1051,19 +1149,27 @@ export function ForgeOverlay({
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-stone-200">
-                {hoveredStation ? `Hovering: ${hoveredStation.label}` : 'Hearth, Gears, Tubes, Hypsometer & Workbench'}
+                {hoveredStation
+                  ? `Hovering: ${hoveredStation.label}`
+                  : isLevel2
+                    ? 'Weather Station, Wind Shield, Hearth, Bellows & Workbench'
+                    : 'Hearth, Gears, Tubes, Hypsometer & Workbench'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
               <span className="text-stone-400">
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
-                  : 'Boil all 3 Barometric Tubes, calibrate the Hypsometer, and calculate site elevation at the Workbench'}
+                  : isLevel2
+                    ? 'Inspect the Mountain Weather Station, adjust the Wind Shield shutter, and hold 850–950°C against sub-zero ridge gusts'
+                    : 'Boil all 3 Barometric Tubes, calibrate the Hypsometer, and calculate site elevation at the Workbench'}
               </span>
             </div>
           )}
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
-            A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer / Workbench · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug
+            {isLevel2
+              ? 'A/D or ←/→ Move · W/↑ Jump · E Inspect / Weather / Wind Shield / Furnace / Bellows · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'
+              : 'A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer / Workbench · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'}
           </p>
         </div>
 
@@ -1138,13 +1244,13 @@ export function ForgeOverlay({
             <div className="space-y-2">
               <p className="font-mono-tabular text-xs uppercase tracking-[0.22em] text-[#D48349] font-semibold">
                 Level 0{level.order} ·{' '}
-                {hideFoothillTarget
+                {hideLevelTarget
                   ? 'Elevation Unsurveyed'
-                  : `${level.elevationMeters} m Elevation`}{' '}
+                  : `${Math.round(level.elevationMeters)} m Elevation`}{' '}
                 ·{' '}
-                {hideFoothillTarget
+                {hideLevelTarget
                   ? 'Boiling Point Discovered in Forge'
-                  : `${level.ambientBoilingPointC} °C Boiling Point`}
+                  : `${level.ambientBoilingPointC.toFixed(1)} °C Boiling Point`}
               </p>
               <h2 id="level-intro-title" className="font-display text-2xl sm:text-3xl font-bold text-stone-50">
                 {level.shortTitle}
@@ -1153,7 +1259,9 @@ export function ForgeOverlay({
                 {level.introTagline}
               </p>
               <p className="text-xs text-stone-400">
-                Gather charcoal, fire the Cinder Hearth, regulate Bellows &amp; Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer, and calculate the forge&apos;s elevation at the Blacksmith Workbench.
+                {isLevel2
+                  ? 'Check the Mountain Weather Station, deploy the Hearth Wind Shield against alpine gusts, ration 80 charcoal units, and hold 850–950°C with 60–80% airflow for 20 seconds.'
+                  : 'Gather charcoal, fire the Cinder Hearth, regulate Bellows & Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer, and calculate the forge\u2019s elevation at the Blacksmith Workbench.'}
               </p>
             </div>
 
@@ -1164,7 +1272,7 @@ export function ForgeOverlay({
                 onMouseEnter={onButtonHover}
                 className="min-h-[44px] px-7 py-2.5 bg-[#D95B16] hover:bg-[#EA6A22] active:translate-y-px text-stone-950 text-sm font-semibold tracking-wide transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                Enter Forge
+                {isLevel2 ? 'Enter High Ridge' : 'Enter Forge'}
               </button>
             </div>
           </div>
@@ -1217,6 +1325,14 @@ export function ForgeOverlay({
                 className="w-full min-h-[44px] px-4 py-2 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 hover:border-[#B86B35]/75 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
                 Settings
+              </button>
+              <button
+                type="button"
+                onClick={onReturnToLevelSelect}
+                onMouseEnter={onButtonHover}
+                className="w-full min-h-[44px] px-4 py-2 bg-[#1B1714] hover:bg-[#27201C] border border-stone-700 hover:border-[#B86B35]/75 text-stone-200 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                Level Selection
               </button>
               <button
                 type="button"

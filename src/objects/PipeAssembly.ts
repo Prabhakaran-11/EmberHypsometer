@@ -12,15 +12,35 @@ export class PipeAssembly implements GameObject {
   public height: number;
   public readonly layer = 1;
 
+  private readonly pipeStartX: number;
+  private readonly pipeEndX: number;
+  private readonly gaugeCenterX: number;
+  private readonly gaugeCenterY: number;
+
   private elapsedTime = 0;
   private reducedMotion = false;
   private barometric: BarometricSimulationSnapshot | null = null;
 
-  constructor(x = 552, y = 168, width = 158, height = 220) {
+  constructor(
+    x = 552,
+    y = 168,
+    width = 158,
+    height = 220,
+    options?: {
+      pipeStartX?: number;
+      pipeEndX?: number;
+      gaugeCenterX?: number;
+      gaugeCenterY?: number;
+    },
+  ) {
     this.x = x;
     this.y = y;
     this.width = width;
     this.height = height;
+    this.pipeStartX = options?.pipeStartX ?? 352;
+    this.pipeEndX = options?.pipeEndX ?? x + width + 184;
+    this.gaugeCenterX = options?.gaugeCenterX ?? 784;
+    this.gaugeCenterY = options?.gaugeCenterY ?? 256;
   }
 
   public update(
@@ -53,15 +73,15 @@ export class PipeAssembly implements GameObject {
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
     ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.moveTo(354, y + 66);
-    ctx.lineTo(x + width + 185, y + 66);
+    ctx.moveTo(this.pipeStartX + 2, y + 66);
+    ctx.lineTo(this.pipeEndX + 1, y + 66);
     ctx.stroke();
 
     ctx.strokeStyle = FORGE_PALETTE.agedCopper;
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.moveTo(352, y + 62 + vibY);
-    ctx.lineTo(x + width + 184, y + 62 + vibY);
+    ctx.moveTo(this.pipeStartX, y + 62 + vibY);
+    ctx.lineTo(this.pipeEndX, y + 62 + vibY);
     ctx.stroke();
 
     // Heat distribution manifold rising into the 3 Barometric Tubes
@@ -79,7 +99,7 @@ export class PipeAssembly implements GameObject {
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(x + width - 10, y + 122 + vibY * 0.6);
-    ctx.lineTo(x + width + 255, y + 122 + vibY * 0.6);
+    ctx.lineTo(Math.max(this.pipeEndX, this.gaugeCenterX + 52), y + 122 + vibY * 0.6);
     ctx.stroke();
 
     // Brass pipe flange collars
@@ -87,10 +107,10 @@ export class PipeAssembly implements GameObject {
       ctx.fillStyle = FORGE_PALETTE.bronzeLight;
       ctx.fillRect(fx - 4, fy - 9, 8, 18);
     };
-    drawFlange(445, y + 62 + vibY);
+    drawFlange(Math.round((this.pipeStartX + x) * 0.5), y + 62 + vibY);
     drawFlange(x + 12, y + 62 + vibY);
-    drawFlange(x + width + 42, y + 62 + vibY);
-    drawFlange(x + width + 148, y + 62 + vibY);
+    drawFlange(x + width + 24, y + 62 + vibY);
+    drawFlange(this.pipeEndX - 32, y + 62 + vibY);
 
     // Three vertical Barometric Tubes inside iron mounting rack
     const rackX = x + 10;
@@ -127,9 +147,9 @@ export class PipeAssembly implements GameObject {
       );
     }
 
-    // Ornate wall-mounted Brass Pressure Gauge station (x: 728..840, y: 198..320)
-    const dialX = 784;
-    const dialY = 256;
+    // Ornate wall-mounted Brass Pressure Gauge station
+    const dialX = this.gaugeCenterX;
+    const dialY = this.gaugeCenterY;
     const dialR = 38;
 
     ctx.fillStyle = FORGE_PALETTE.ironDark;

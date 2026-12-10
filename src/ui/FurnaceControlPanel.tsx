@@ -93,7 +93,7 @@ export function FurnaceControlPanel({
           ? heat.loadDisabledReason
           : 'Balance charcoal loading to maintain steady 850°C hearth output.';
 
-  const ticks = [25, 200, 500, 800, 1000, 1200];
+  const ticks = [Math.round(heat.ambientTemperatureC), 200, 500, 800, 1000, 1200];
 
   return (
     <aside

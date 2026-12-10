@@ -13,6 +13,12 @@ export interface StationPlacement {
 
 export type LevelDifficulty = 'Standard' | 'Challenging';
 
+export interface LevelSpawnConfig {
+  readonly x: number;
+  readonly y: number;
+  readonly facing: 'left' | 'right';
+}
+
 export interface LevelConfig {
   id: string;
   order: number;
@@ -21,10 +27,12 @@ export interface LevelConfig {
   difficulty: LevelDifficulty;
   elevationMeters: number;
   ambientBoilingPointC: number;
+  ambientTemperatureC?: number;
   hearthBaseIntensity: number;
   introTagline: string;
   objectiveLabel: string;
   description: string;
   previewImageUrl?: string;
+  spawn?: LevelSpawnConfig;
   stations: StationPlacement[];
 }

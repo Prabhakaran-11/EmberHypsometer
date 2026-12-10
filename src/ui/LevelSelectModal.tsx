@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PLAYABLE_LEVELS } from '../levels/levelRegistry';
 import { ACHIEVEMENT_REGISTRY } from '../progression/AchievementRegistry';
-import { LEVEL_2_COMING_SOON_NOTICE } from '../progression/LevelProgressionManager';
+import { LEVEL_1_ID, LEVEL_2_ID } from '../progression/LevelProgressionManager';
 import { SaveData } from '../utils/storage';
 
 interface LevelSelectModalProps {
@@ -70,29 +70,32 @@ export function LevelSelectModal({
             const isCompleted = completedIds.includes(level.id);
             const isUnlocked =
               isLevel1 ||
-              (completedIds.includes(PLAYABLE_LEVELS[0].id) && unlockedIds.includes(level.id));
+              (completedIds.includes(LEVEL_1_ID) && unlockedIds.includes(level.id));
             const best = bestResults[level.id] ?? null;
-            const isPlayableNow = isLevel1;
 
             const imgFailed = Boolean(failedImages[level.id]);
-            const foothillSolved = Boolean(saveData?.heatState?.elevationState?.puzzleSolved);
-            const hideFoothillTarget = level.id === 'level-01-foothill-forge' && !foothillSolved && !isCompleted;
-            const elevationText = hideFoothillTarget
+            const levelSavedState =
+              saveData?.levelStates?.[level.id]?.heatState ??
+              (saveData?.currentLevelId === level.id ? saveData?.heatState : undefined);
+            const levelElevationSolved = Boolean(levelSavedState?.elevationState?.puzzleSolved);
+            const hideTarget =
+              (level.id === LEVEL_1_ID || level.id === LEVEL_2_ID) &&
+              !levelElevationSolved &&
+              !isCompleted;
+            const elevationText = hideTarget
               ? 'Surveyed in Forge'
-              : `${level.elevationMeters} m`;
-            const boilingText = hideFoothillTarget
+              : `${Math.round(level.elevationMeters)} m`;
+            const boilingText = hideTarget
               ? 'Measured in Forge'
-              : `${level.ambientBoilingPointC} °C`;
+              : `${level.ambientBoilingPointC.toFixed(1)} °C`;
 
             const statusLabel = isCompleted
               ? 'Completed'
               : isUnlocked
-                ? isPlayableNow
-                  ? 'Available'
-                  : 'Unlocked · Coming Soon'
+                ? 'Available'
                 : 'Locked · Complete Level 1 first';
 
-            const canLaunch = isUnlocked && isPlayableNow;
+            const canLaunch = isUnlocked;
 
             return (
               <article
@@ -177,14 +180,6 @@ export function LevelSelectModal({
                       </div>
                     )}
 
-                    {!isLevel1 && isUnlocked && (
-                      <div className="border border-amber-500/55 bg-[#20160D] px-3 py-2 text-xs text-amber-200">
-                        <strong className="font-mono-tabular uppercase tracking-wider block text-[10px] text-amber-300">
-                          Coming in the Next Development Phase
-                        </strong>
-                        <span>{LEVEL_2_COMING_SOON_NOTICE}</span>
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -216,11 +211,11 @@ export function LevelSelectModal({
                   >
                     {canLaunch
                       ? isCompleted
-                        ? 'Replay Level 1'
-                        : 'Enter Forge'
-                      : isUnlocked
-                        ? 'Coming Soon'
-                        : 'Locked'}
+                        ? `Replay Level ${level.order}`
+                        : isLevel1
+                          ? 'Enter Forge'
+                          : 'Enter High Ridge'
+                      : 'Locked'}
                   </button>
                 </div>
               </article>
@@ -230,7 +225,7 @@ export function LevelSelectModal({
 
         <footer className="flex items-center justify-between gap-4 border-t border-stone-800 pt-3 text-xs text-stone-400">
           <span>
-            Complete The Forge Master&apos;s Trial in Level 1 (Foothill Forge) to earn your star rating, unlock achievements, and open the High Ridge Hearth route for the next development phase.
+            Complete The Forge Master&apos;s Trial in Level 1 (Foothill Forge) to unlock High Ridge Hearth, where sub-zero winds and hearth shielding test your thermal discipline.
           </span>
         </footer>
       </div>
