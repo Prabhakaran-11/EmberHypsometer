@@ -1647,6 +1647,100 @@ export class AudioManager {
     }
   }
 
+  public playGameVictoryFinale(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+
+    const now = this.context.currentTime;
+    // Resonant alpine brass & chime progression (D major rising to bright octave resolve)
+    const arpeggio = [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66];
+    for (let i = 0; i < arpeggio.length; i++) {
+      const start = now + i * 0.11;
+      const isFinal = i === arpeggio.length - 1;
+      const osc = this.context.createOscillator();
+      const shimmer = this.context.createOscillator();
+      const gain = this.context.createGain();
+
+      osc.type = i < 3 ? 'triangle' : 'sine';
+      shimmer.type = 'triangle';
+      osc.frequency.setValueAtTime(arpeggio[i], start);
+      shimmer.frequency.setValueAtTime(arpeggio[i] * 1.5, start);
+
+      const peak = clamp(this.settings.sfxVolume * (isFinal ? 0.14 : 0.095), 0, 0.24);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + (isFinal ? 1.15 : 0.48));
+
+      osc.connect(gain);
+      shimmer.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      shimmer.start(start);
+      osc.stop(start + (isFinal ? 1.2 : 0.52));
+      shimmer.stop(start + (isFinal ? 1.2 : 0.52));
+    }
+  }
+
+  public playFinalReportConfirm(): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted || this.settings.sfxVolume <= 0) {
+      return;
+    }
+    const now = this.context.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      const start = now + i * 0.065;
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      const peak = clamp(this.settings.sfxVolume * 0.085, 0, 0.17);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.3);
+    }
+  }
+
+  public playEndingSceneChord(sceneIndex: number): void {
+    this.unlock();
+    if (!this.context || !this.masterGain || this.settings.muted) {
+      return;
+    }
+    const vol = Math.max(this.settings.musicVolume, this.settings.sfxVolume * 0.7);
+    if (vol <= 0) {
+      return;
+    }
+    const chords: readonly (readonly number[])[] = [
+      [220.0, 277.18, 329.63],
+      [246.94, 311.13, 369.99],
+      [261.63, 329.63, 392.0],
+      [293.66, 369.99, 440.0],
+      [293.66, 440.0, 587.33, 739.99],
+    ];
+    const chord = chords[Math.max(0, Math.min(chords.length - 1, Math.floor(sceneIndex)))];
+    const now = this.context.currentTime;
+    for (let i = 0; i < chord.length; i++) {
+      const osc = this.context.createOscillator();
+      const gain = this.context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(chord[i], now + i * 0.05);
+      const peak = clamp(vol * 0.065, 0, 0.14);
+      gain.gain.setValueAtTime(0.001, now + i * 0.05);
+      gain.gain.exponentialRampToValueAtTime(peak, now + i * 0.05 + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.05 + 1.1);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + i * 0.05);
+      osc.stop(now + i * 0.05 + 1.15);
+    }
+  }
+
   private maybePlayTubeBubbling(): void {
     if (
       !this.context ||

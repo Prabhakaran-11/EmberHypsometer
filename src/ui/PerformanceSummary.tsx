@@ -104,6 +104,42 @@ export function PerformanceSummary({
     },
   ];
 
+  const hasAlpineMetrics =
+    metrics.equipmentStressEvents !== undefined ||
+    metrics.maintenanceApplications !== undefined ||
+    metrics.environmentalStabilityRatingPct !== undefined;
+
+  if (hasAlpineMetrics) {
+    statItems.push(
+      {
+        label: 'Equipment Stress',
+        value: formatCount(metrics.equipmentStressEvents ?? null),
+        accent:
+          metrics.equipmentStressEvents === 0
+            ? 'text-emerald-300'
+            : metrics.equipmentStressEvents !== null &&
+                metrics.equipmentStressEvents !== undefined &&
+                metrics.equipmentStressEvents > 0
+              ? 'text-orange-300'
+              : undefined,
+      },
+      {
+        label: 'Maintenance Used',
+        value: formatCount(metrics.maintenanceApplications ?? null, ' uses'),
+      },
+      {
+        label: 'Env. Stability',
+        value: formatCount(metrics.environmentalStabilityRatingPct ?? null, '%'),
+        accent:
+          metrics.environmentalStabilityRatingPct !== null &&
+          metrics.environmentalStabilityRatingPct !== undefined &&
+          metrics.environmentalStabilityRatingPct >= 80
+            ? 'text-emerald-300'
+            : undefined,
+      },
+    );
+  }
+
   return (
     <div className="space-y-3">
       {/* Category Score Breakdown */}

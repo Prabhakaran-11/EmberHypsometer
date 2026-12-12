@@ -8,6 +8,10 @@ export interface PersistedPerformanceStats {
   readonly totalWaterConsumedMl: number | null;
   readonly furnaceOverheatEvents: number | null;
   readonly gearFailureEvents: number | null;
+  readonly equipmentStressEvents?: number | null;
+  readonly maintenanceApplications?: number | null;
+  readonly environmentalStableSeconds?: number | null;
+  readonly environmentalTrackedSeconds?: number | null;
   readonly invalidMeasurementAttempts: number | null;
   readonly calibrationAttempts: number | null;
   readonly migratedPartialStats: boolean;
@@ -29,6 +33,10 @@ export class PerformanceTracker {
   private totalWaterConsumedMl: number | null = 0;
   private furnaceOverheatEvents: number | null = 0;
   private gearFailureEvents: number | null = 0;
+  private equipmentStressEvents: number | null = 0;
+  private maintenanceApplications: number | null = 0;
+  private environmentalStableSeconds: number | null = 0;
+  private environmentalTrackedSeconds: number | null = 0;
   private invalidMeasurementAttempts: number | null = 0;
   private calibrationAttempts: number | null = 0;
   private migratedPartialStats = false;
@@ -82,6 +90,43 @@ export class PerformanceTracker {
     this.gearFailureEvents = clamp(this.gearFailureEvents + 1, 0, 1000);
   }
 
+  public recordEquipmentStressEvent(): void {
+    if (this.equipmentStressEvents === null) {
+      return;
+    }
+    this.equipmentStressEvents = clamp(this.equipmentStressEvents + 1, 0, 1000);
+  }
+
+  public recordMaintenanceApplication(): void {
+    if (this.maintenanceApplications === null) {
+      return;
+    }
+    this.maintenanceApplications = clamp(this.maintenanceApplications + 1, 0, 1000);
+  }
+
+  public recordEnvironmentalStep(dtSeconds: number, isStable: boolean): void {
+    if (
+      !Number.isFinite(dtSeconds) ||
+      dtSeconds <= 0 ||
+      this.environmentalTrackedSeconds === null ||
+      this.environmentalStableSeconds === null
+    ) {
+      return;
+    }
+    this.environmentalTrackedSeconds = clamp(
+      this.environmentalTrackedSeconds + dtSeconds,
+      0,
+      365 * 24 * 3600,
+    );
+    if (isStable) {
+      this.environmentalStableSeconds = clamp(
+        this.environmentalStableSeconds + dtSeconds,
+        0,
+        this.environmentalTrackedSeconds,
+      );
+    }
+  }
+
   public recordInvalidMeasurementAttempt(): void {
     if (this.invalidMeasurementAttempts === null) {
       return;
@@ -100,6 +145,21 @@ export class PerformanceTracker {
     return this.activeDurationSeconds !== null
       ? Math.round(this.activeDurationSeconds * 10) / 10
       : null;
+  }
+
+  public getEnvironmentalStabilityRatingPct(): number | null {
+    if (
+      this.environmentalTrackedSeconds === null ||
+      this.environmentalStableSeconds === null
+    ) {
+      return null;
+    }
+    if (this.environmentalTrackedSeconds < 1) {
+      return 100;
+    }
+    return Math.round(
+      clamp((this.environmentalStableSeconds / this.environmentalTrackedSeconds) * 100, 0, 100) * 10,
+    ) / 10;
   }
 
   public buildMetrics(context: LivePerformanceContext): PerformanceMetrics {
@@ -124,6 +184,9 @@ export class PerformanceTracker {
       remainingWaterMl: Math.max(0, Math.round(context.remainingWaterMl * 10) / 10),
       furnaceOverheatEvents: this.furnaceOverheatEvents,
       gearFailureEvents: this.gearFailureEvents,
+      equipmentStressEvents: this.equipmentStressEvents,
+      maintenanceApplications: this.maintenanceApplications,
+      environmentalStabilityRatingPct: this.getEnvironmentalStabilityRatingPct(),
       invalidMeasurementAttempts: this.invalidMeasurementAttempts,
       calibrationAttempts: this.calibrationAttempts,
       elevationErrorM:
@@ -157,6 +220,16 @@ export class PerformanceTracker {
           : null,
       furnaceOverheatEvents: this.furnaceOverheatEvents,
       gearFailureEvents: this.gearFailureEvents,
+      equipmentStressEvents: this.equipmentStressEvents,
+      maintenanceApplications: this.maintenanceApplications,
+      environmentalStableSeconds:
+        this.environmentalStableSeconds !== null
+          ? Math.round(this.environmentalStableSeconds * 100) / 100
+          : null,
+      environmentalTrackedSeconds:
+        this.environmentalTrackedSeconds !== null
+          ? Math.round(this.environmentalTrackedSeconds * 100) / 100
+          : null,
       invalidMeasurementAttempts: this.invalidMeasurementAttempts,
       calibrationAttempts: this.calibrationAttempts,
       migratedPartialStats: this.migratedPartialStats,
@@ -173,6 +246,10 @@ export class PerformanceTracker {
         : null;
     this.furnaceOverheatEvents = null;
     this.gearFailureEvents = null;
+    this.equipmentStressEvents = null;
+    this.maintenanceApplications = null;
+    this.environmentalStableSeconds = null;
+    this.environmentalTrackedSeconds = null;
     this.invalidMeasurementAttempts = null;
     this.calibrationAttempts = null;
     this.migratedPartialStats = true;
@@ -194,6 +271,33 @@ export class PerformanceTracker {
     this.totalWaterConsumedMl = cleanNumOrNull(saved.totalWaterConsumedMl, 100000);
     this.furnaceOverheatEvents = cleanIntOrNull(saved.furnaceOverheatEvents, 1000);
     this.gearFailureEvents = cleanIntOrNull(saved.gearFailureEvents, 1000);
+    this.equipmentStressEvents =
+      saved.equipmentStressEvents !== undefined
+        ? cleanIntOrNull(saved.equipmentStressEvents, 1000)
+        : saved.migratedPartialStats
+          ? null
+          : 0;
+    this.maintenanceApplications =
+      saved.maintenanceApplications !== undefined
+        ? cleanIntOrNull(saved.maintenanceApplications, 1000)
+        : saved.migratedPartialStats
+          ? null
+          : 0;
+    this.environmentalTrackedSeconds =
+      saved.environmentalTrackedSeconds !== undefined
+        ? cleanNumOrNull(saved.environmentalTrackedSeconds, 365 * 24 * 3600)
+        : saved.migratedPartialStats
+          ? null
+          : 0;
+    this.environmentalStableSeconds =
+      saved.environmentalStableSeconds !== undefined
+        ? cleanNumOrNull(
+            saved.environmentalStableSeconds,
+            this.environmentalTrackedSeconds ?? 365 * 24 * 3600,
+          )
+        : saved.migratedPartialStats
+          ? null
+          : 0;
     this.invalidMeasurementAttempts = cleanIntOrNull(saved.invalidMeasurementAttempts, 1000);
     this.calibrationAttempts = cleanIntOrNull(saved.calibrationAttempts, 1000);
     this.migratedPartialStats = Boolean(saved.migratedPartialStats);
@@ -206,6 +310,10 @@ export class PerformanceTracker {
     this.totalWaterConsumedMl = 0;
     this.furnaceOverheatEvents = 0;
     this.gearFailureEvents = 0;
+    this.equipmentStressEvents = 0;
+    this.maintenanceApplications = 0;
+    this.environmentalStableSeconds = 0;
+    this.environmentalTrackedSeconds = 0;
     this.invalidMeasurementAttempts = 0;
     this.calibrationAttempts = 0;
     this.migratedPartialStats = false;

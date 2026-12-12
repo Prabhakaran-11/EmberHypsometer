@@ -19,6 +19,7 @@ import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { LEVEL_2_ID } from '../progression/LevelProgressionManager';
 import { LevelCompletionSnapshot } from '../progression/LevelResult';
 import { ComparativeScientificPanel } from './ComparativeScientificPanel';
+import { SummitTrialPanel } from './SummitTrialPanel';
 
 interface ElevationCalculationPanelProps {
   elevation: ElevationCalculationSnapshot;
@@ -42,6 +43,15 @@ interface ElevationCalculationPanelProps {
   onSubmitForgeMastersTrial: () => void;
   onOpenCompletionReport: () => void;
   onReviewComparativeAnalysis: () => void;
+  onReviewSummitTrialRequirements: () => void;
+  onVerifySummitMechanicalMastery: () => void;
+  onVerifySummitEnvironmentalMastery: () => void;
+  onVerifySummitScientificPrecision: () => void;
+  onVerifySummitElevationResults: () => void;
+  onReviewSummitEfficiency: () => void;
+  onPrepareFinalScientificReport: () => void;
+  onSubmitSummitMastersTrial: () => void;
+  onOpenFinalScientificReport: () => void;
   onClose: () => void;
   onButtonHover: () => void;
 }
@@ -169,6 +179,15 @@ export function ElevationCalculationPanel({
   onSubmitForgeMastersTrial,
   onOpenCompletionReport,
   onReviewComparativeAnalysis,
+  onReviewSummitTrialRequirements,
+  onVerifySummitMechanicalMastery,
+  onVerifySummitEnvironmentalMastery,
+  onVerifySummitScientificPrecision,
+  onVerifySummitElevationResults,
+  onReviewSummitEfficiency,
+  onPrepareFinalScientificReport,
+  onSubmitSummitMastersTrial,
+  onOpenFinalScientificReport,
   onClose,
   onButtonHover,
 }: ElevationCalculationPanelProps) {
@@ -305,7 +324,9 @@ export function ElevationCalculationPanel({
             Blacksmith Workbench · Scientific Calculation Station
           </p>
           <h2 className="font-display text-lg sm:text-xl font-bold text-amber-50">
-            The Height of the Forge — Barometric Elevation Ledger
+            {isLevel2
+              ? 'The Height of the Mountain — Alpine Elevation Ledger'
+              : 'The Height of the Forge — Barometric Elevation Ledger'}
           </h2>
         </div>
 
@@ -1048,14 +1069,31 @@ export function ElevationCalculationPanel({
             )}
           </div>
 
-          {/* Section V: Level 2 Comparative Scientific Analysis OR Level 1 Forge Master's Trial */}
+          {/* Section V/VI: Level 2 Comparative Scientific Analysis + Summit Master's Trial OR Level 1 Forge Master's Trial */}
           {isLevel2 ? (
-            <ComparativeScientificPanel
-              highAltitudeExperiment={highAltitudeExperiment}
-              isInRange={isInRange}
-              onReviewComparativeAnalysis={onReviewComparativeAnalysis}
-              onButtonHover={onButtonHover}
-            />
+            <div className="space-y-3">
+              <ComparativeScientificPanel
+                highAltitudeExperiment={highAltitudeExperiment}
+                isInRange={isInRange}
+                onReviewComparativeAnalysis={onReviewComparativeAnalysis}
+                onButtonHover={onButtonHover}
+              />
+              <SummitTrialPanel
+                levelCompletion={levelCompletion}
+                isInRange={isInRange}
+                onReviewRequirements={onReviewSummitTrialRequirements}
+                onVerifyMechanical={onVerifySummitMechanicalMastery}
+                onVerifyEnvironmental={onVerifySummitEnvironmentalMastery}
+                onVerifyScientific={onVerifySummitScientificPrecision}
+                onVerifyElevation={onVerifySummitElevationResults}
+                onReviewEfficiency={onReviewSummitEfficiency}
+                onPrepareFinalReport={onPrepareFinalScientificReport}
+                onSubmitSummitTrial={onSubmitSummitMastersTrial}
+                onOpenLevel2CompletionScreen={onOpenCompletionReport}
+                onOpenFinalScientificReport={onOpenFinalScientificReport}
+                onButtonHover={onButtonHover}
+              />
+            </div>
           ) : (
             <div className="bg-gradient-to-b from-[#1D150E] to-[#130E0A] border-2 border-[#C88A4B]/80 p-3.5 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#8C6239]/55 pb-2">

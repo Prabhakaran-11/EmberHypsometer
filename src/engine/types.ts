@@ -6,6 +6,10 @@ import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
 import { InteractionState } from '../interaction/InteractionTypes';
 import { MechanicalSimulationSnapshot } from '../mechanics/MechanicalSimulation';
 import {
+  EndingSequenceSnapshot,
+} from '../progression/EndingSequenceController';
+import { FinalScientificReportData } from '../progression/FinalScientificReportGenerator';
+import {
   LevelCompletionSnapshot,
   UnlockedAchievementEvent,
 } from '../progression/LevelResult';
@@ -21,7 +25,11 @@ export type GameState =
   | 'CONFIRM_EXIT'
   | 'EXITED'
   | 'FORGE_PREVIEW'
-  | 'PAUSED';
+  | 'PAUSED'
+  | 'GAME_ENDING'
+  | 'FINAL_GAME_RESULTS'
+  | 'FINAL_SCIENTIFIC_REPORT'
+  | 'CREDITS';
 
 export type SceneId = 'menu-preview' | 'forge-preview' | 'high-ridge-hearth';
 
@@ -46,6 +54,8 @@ export interface EngineSnapshot {
   elevation: ElevationCalculationSnapshot;
   highAltitudeExperiment: HighAltitudeExperimentSnapshot;
   levelCompletion: LevelCompletionSnapshot;
+  finalScientificReport: FinalScientificReportData;
+  endingSequence: EndingSequenceSnapshot;
   completionScreenOpen: boolean;
   activeAchievementToast: UnlockedAchievementEvent | null;
   furnacePanelOpen: boolean;

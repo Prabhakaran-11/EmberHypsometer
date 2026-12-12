@@ -1,5 +1,6 @@
 import { KeyboardEvent, useRef } from 'react';
 import { getLevelById } from '../levels/levelRegistry';
+import { GameCompletionSnapshot } from '../progression/LevelResult';
 import { GAME_PHASE, GAME_VERSION } from '../utils/constants';
 import { SaveData } from '../utils/storage';
 
@@ -7,11 +8,16 @@ interface MainMenuProps {
   hasSaveData: boolean;
   corruptedSaveDetected: boolean;
   saveData: SaveData | null;
+  gameCompletion: GameCompletionSnapshot;
   onNewGame: () => void;
   onContinue: () => void;
   onLevelSelect: () => void;
+  onFinalGameResults: () => void;
+  onFinalScientificReport: () => void;
+  onWatchEnding: () => void;
   onHowToPlay: () => void;
   onSettings: () => void;
+  onCredits: () => void;
   onExit: () => void;
   onDismissCorruptedSave: () => void;
   onButtonHover: () => void;
@@ -21,11 +27,16 @@ export function MainMenu({
   hasSaveData,
   corruptedSaveDetected,
   saveData,
+  gameCompletion,
   onNewGame,
   onContinue,
   onLevelSelect,
+  onFinalGameResults,
+  onFinalScientificReport,
+  onWatchEnding,
   onHowToPlay,
   onSettings,
+  onCredits,
   onExit,
   onDismissCorruptedSave,
   onButtonHover,
@@ -95,6 +106,21 @@ export function MainMenu({
           <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1 w-3 h-3 border-b-2 border-l-2 border-[#D48349]/85" />
           <span aria-hidden="true" className="pointer-events-none absolute bottom-1 right-1 w-3 h-3 border-b-2 border-r-2 border-[#D48349]/85" />
 
+          {gameCompletion.gameCompleted && (
+            <div className="border border-[#E3A857]/85 bg-gradient-to-r from-[#281C11] to-[#1A1512] px-3 py-2.5 space-y-1">
+              <div className="flex items-center justify-between gap-2 font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
+                <span>Journey Complete</span>
+                <span>
+                  {gameCompletion.totalStarsEarned}/{gameCompletion.maxTotalStars}★ ·{' '}
+                  {gameCompletion.combinedScore ?? 0}/{gameCompletion.maxCombinedScore}
+                </span>
+              </div>
+              <div className="font-display text-sm font-bold text-amber-100">
+                {gameCompletion.masteryTitle ?? 'Forge Explorer'}
+              </div>
+            </div>
+          )}
+
           {corruptedSaveDetected && (
             <div
               role="status"
@@ -150,6 +176,41 @@ export function MainMenu({
               Level Selection
             </button>
 
+            {gameCompletion.gameCompleted && (
+              <>
+                <button
+                  type="button"
+                  onClick={onFinalGameResults}
+                  onMouseEnter={onButtonHover}
+                  className="w-full min-h-[40px] px-4 py-2 bg-[#231910] hover:bg-[#322316] active:translate-y-px border border-[#E3A857]/80 text-amber-200 text-xs sm:text-sm font-semibold tracking-[0.12em] uppercase transition-all duration-150 hover:translate-x-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap text-left flex items-center justify-between"
+                >
+                  <span>Final Game Results</span>
+                  <span className="font-mono-tabular text-[11px] text-amber-300">
+                    {gameCompletion.totalStarsEarned}/{gameCompletion.maxTotalStars}★
+                  </span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={onFinalScientificReport}
+                    onMouseEnter={onButtonHover}
+                    className="min-h-[38px] px-3 py-1.5 bg-[#1D1813] hover:bg-[#2B221A] border border-[#8C6239]/75 text-amber-200 text-[11px] font-semibold tracking-[0.08em] uppercase cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                  >
+                    Scientific Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onWatchEnding}
+                    onMouseEnter={onButtonHover}
+                    className="min-h-[38px] px-3 py-1.5 bg-[#161F29] hover:bg-[#212E3D] border border-sky-600/70 text-sky-200 text-[11px] font-semibold tracking-[0.08em] uppercase cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                  >
+                    Watch Ending
+                  </button>
+                </div>
+              </>
+            )}
+
             <button
               type="button"
               onClick={onHowToPlay}
@@ -159,14 +220,25 @@ export function MainMenu({
               How to Play
             </button>
 
-            <button
-              type="button"
-              onClick={onSettings}
-              onMouseEnter={onButtonHover}
-              className="w-full min-h-[40px] px-4 py-2 bg-[#1A1613] hover:bg-[#26201B] active:translate-y-px border border-stone-700/90 hover:border-[#B86B35]/80 text-stone-200 text-xs sm:text-sm font-semibold tracking-[0.12em] uppercase transition-all duration-150 hover:translate-x-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap text-left"
-            >
-              Settings
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onSettings}
+                onMouseEnter={onButtonHover}
+                className="min-h-[40px] px-4 py-2 bg-[#1A1613] hover:bg-[#26201B] active:translate-y-px border border-stone-700/90 hover:border-[#B86B35]/80 text-stone-200 text-xs sm:text-sm font-semibold tracking-[0.12em] uppercase transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap text-left"
+              >
+                Settings
+              </button>
+
+              <button
+                type="button"
+                onClick={onCredits}
+                onMouseEnter={onButtonHover}
+                className="min-h-[40px] px-4 py-2 bg-[#1A1613] hover:bg-[#26201B] active:translate-y-px border border-stone-700/90 hover:border-[#B86B35]/80 text-stone-200 text-xs sm:text-sm font-semibold tracking-[0.12em] uppercase transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap text-left"
+              >
+                Credits
+              </button>
+            </div>
 
             <button
               type="button"

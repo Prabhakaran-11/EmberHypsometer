@@ -8,6 +8,8 @@ import {
 import { InputManager } from '../input/InputManager';
 import { InteractionAttemptResult } from '../interaction/InteractionTypes';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
+import { ScientificJournalEntry } from '../elevation/ElevationState';
+import { EndingSequenceController } from '../progression/EndingSequenceController';
 import { LEVEL_1_ID, LEVEL_2_ID } from '../progression/LevelProgressionManager';
 import { DEFAULT_FORGE_SPAWN, HIGH_RIDGE_SPAWN } from '../physics/CollisionSystem';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -48,6 +50,7 @@ export class GameEngine {
   private readonly highRidgeHearthScene: HighRidgeHearthScene;
   private readonly audio: AudioManager;
   private readonly heatSystem: HeatSystem;
+  private readonly endingSequence: EndingSequenceController;
   private readonly loop: GameLoop;
 
   private readonly listeners: Set<EngineListener> = new Set();
@@ -102,10 +105,18 @@ export class GameEngine {
     this.sceneManager = new SceneManager();
     this.audio = new AudioManager();
     this.heatSystem = new HeatSystem();
+    this.endingSequence = new EndingSequenceController();
 
     this.settings = loadSettings();
     this.audio.applySettings(this.settings);
     this.refreshSaveInspection();
+    if (this.saveData?.progressionState) {
+      this.heatSystem.progression.restore({
+        progression: this.saveData.progressionState,
+        completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+      });
+      this.syncCrossLevelComparisonFromSave();
+    }
 
     this.forgePreviewScene = new ForgePreviewScene();
     this.highRidgeHearthScene = new HighRidgeHearthScene();
@@ -290,19 +301,39 @@ export class GameEngine {
       comparisonState: this.heatSystem.comparison.serialize(),
       performanceState: this.heatSystem.progression.tracker.serialize(),
       trialState: this.heatSystem.progression.serializeTrial(),
+      summitTrialState: this.heatSystem.progression.serializeSummitTrial(),
     };
   }
 
-  private syncCrossLevelComparisonFromSave(): void {
+  private getSavedLevel1JournalEntries(): readonly ScientificJournalEntry[] | undefined {
     const level1Entry = this.saveData?.levelStates?.[LEVEL_1_ID]?.heatState;
-    const level1Journal =
+    const saved =
       level1Entry?.elevationState?.journalEntries ??
       (this.saveData?.currentLevelId === LEVEL_1_ID
         ? this.saveData.heatState?.elevationState?.journalEntries
         : undefined);
+    return saved && saved.length > 0 ? saved : undefined;
+  }
+
+  private syncCrossLevelComparisonFromSave(): void {
+    const level1Journal = this.getSavedLevel1JournalEntries();
     if (level1Journal && level1Journal.length > 0) {
       this.heatSystem.syncFoothillSummaryFromJournal(level1Journal, LEVEL_1_ID);
     }
+  }
+
+  private persistProgressionOnly(): void {
+    if (!this.saveData) {
+      return;
+    }
+    const progressionState = this.heatSystem.progression.serializeProgression();
+    this.saveData = {
+      ...this.saveData,
+      completedLevelIds: [...progressionState.completedLevelIds],
+      progressionState,
+      updatedAt: new Date().toISOString(),
+    };
+    writeSaveData(this.saveData);
   }
 
   private persistActivePlayerState(): void {
@@ -354,6 +385,10 @@ export class GameEngine {
     const elevation = this.heatSystem.getElevationSnapshot();
     const highAltitudeExperiment = this.heatSystem.getHighAltitudeExperimentSnapshot();
     const levelCompletion = this.heatSystem.getLevelCompletionSnapshot();
+    const finalScientificReport = this.heatSystem.getFinalScientificReportData(
+      this.getSavedLevel1JournalEntries(),
+    );
+    const endingSequence = this.endingSequence.getSnapshot();
     const activeAchievementToast = this.heatSystem.progression.achievements.peekNotification();
 
     return {
@@ -379,6 +414,8 @@ export class GameEngine {
       elevation,
       highAltitudeExperiment,
       levelCompletion,
+      finalScientificReport,
+      endingSequence,
       completionScreenOpen: this.completionScreenOpen,
       activeAchievementToast,
       furnacePanelOpen: this.furnacePanelOpen,
@@ -418,6 +455,9 @@ export class GameEngine {
                   completedLevelIds: [...this.saveData.progressionState.completedLevelIds],
                   unlockedLevelIds: [...this.saveData.progressionState.unlockedLevelIds],
                   bestLevelResults: { ...this.saveData.progressionState.bestLevelResults },
+                  gameCompletionState: this.saveData.progressionState.gameCompletionState
+                    ? { ...this.saveData.progressionState.gameCompletionState }
+                    : undefined,
                   unlockedAchievements:
                     this.saveData.progressionState.unlockedAchievements.map((a) => ({ ...a })),
                 }
@@ -828,6 +868,13 @@ export class GameEngine {
     this.interactionMessage = null;
     this.interactionMessageTimer = 0;
     this.refreshSaveInspection();
+    if (this.saveData?.progressionState) {
+      this.heatSystem.progression.restore({
+        progression: this.saveData.progressionState,
+        completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+      });
+      this.syncCrossLevelComparisonFromSave();
+    }
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
     this.audio.setSimulationState(false, false);
@@ -1460,9 +1507,181 @@ export class GameEngine {
     this.notify();
   }
 
+  public reviewSummitTrialRequirements(): void {
+    if (!this.ensureWorkbenchStationInRange("review The Summit Master's Trial requirements")) return;
+    const res = this.heatSystem.reviewSummitTrialRequirements();
+    if (res.ok) {
+      this.audio.playParchmentRustle();
+      this.persistActivePlayerState();
+      this.setTransientMessage("The Summit Master's Trial requirements opened for verification.", 3.4);
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public verifySummitMechanicalMastery(): void {
+    if (!this.ensureWorkbenchStationInRange('verify Stage 1 mechanical mastery')) return;
+    const res = this.heatSystem.verifySummitMechanicalMastery();
+    if (res.ok) {
+      this.audio.playCalibrationStandardVerify();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Stage 1 Verified — Compound Gear Transmission, maintenance, and automatic bellows confirmed.',
+        3.8,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public verifySummitEnvironmentalMastery(): void {
+    if (!this.ensureWorkbenchStationInRange('verify Stage 2 environmental mastery')) return;
+    const res = this.heatSystem.verifySummitEnvironmentalMastery();
+    if (res.ok) {
+      this.audio.playCalibrationStandardVerify();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Stage 2 Verified — Mountain hearth stabilization under alpine wind confirmed.',
+        3.8,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public verifySummitScientificPrecision(): void {
+    if (!this.ensureWorkbenchStationInRange('verify Stage 3 scientific precision')) return;
+    const res = this.heatSystem.verifySummitScientificPrecision();
+    if (res.ok) {
+      this.audio.playCalibrationStandardVerify();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Stage 3 Verified — Two-point calibration and three boiling measurements confirmed.',
+        3.8,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public verifySummitElevationResults(): void {
+    if (!this.ensureWorkbenchStationInRange('verify Stage 4 mountain elevation results')) return;
+    const res = this.heatSystem.verifySummitElevationResults();
+    if (res.ok) {
+      this.audio.playCalibrationStandardVerify();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Stage 4 Verified — Mountain elevation, atmospheric pressure, and uncertainty confirmed.',
+        3.8,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public reviewSummitEfficiency(): void {
+    if (!this.ensureWorkbenchStationInRange('review alpine resource and operational efficiency')) return;
+    const res = this.heatSystem.reviewSummitEfficiency();
+    if (res.ok) {
+      this.audio.playCalculationStepClick();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Alpine efficiency audit confirmed — charcoal, water, and mechanical stress reviewed.',
+        3.6,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public prepareFinalScientificReport(): void {
+    if (!this.ensureWorkbenchStationInRange('prepare the Final Scientific Report')) return;
+    const res = this.heatSystem.prepareFinalScientificReport();
+    if (res.ok) {
+      this.audio.playFinalReportConfirm();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        "Final Scientific Report prepared — ready to submit The Summit Master's Trial.",
+        4.0,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.0);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
+  public submitSummitMastersTrial(): void {
+    if (!this.ensureWorkbenchStationInRange("submit The Summit Master's Trial")) return;
+    const res = this.heatSystem.submitSummitMastersTrial();
+    if (res.ok && res.result) {
+      this.elevationPanelOpen = false;
+      this.audio.playGameVictoryFinale();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        `High Ridge Hearth Complete — ${res.result.scoreBreakdown.normalizedScore}/100 (${res.result.stars}★ ${res.result.rankTitle})! Ember Hypsometer Journey Complete!`,
+        6.5,
+      );
+      if (res.shouldAutoPlayEnding) {
+        this.completionScreenOpen = false;
+        this.endingSequence.reset();
+        this.stateManager.setState('GAME_ENDING');
+        this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+        this.audio.playEndingSceneChord(0);
+      } else {
+        this.completionScreenOpen = true;
+      }
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 4.2);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
   public openLevelCompletionScreen(): void {
-    if (this.activeLevelId !== LEVEL_1_ID) return;
-    if (!this.heatSystem.progression.getLatestLevel1Result()) return;
+    if (this.activeLevelId === LEVEL_1_ID) {
+      if (!this.heatSystem.progression.getLatestLevel1Result()) return;
+    } else if (this.activeLevelId === LEVEL_2_ID) {
+      if (!this.heatSystem.progression.getLatestLevel2Result()) return;
+    } else {
+      return;
+    }
     this.closeAllStationPanels();
     this.completionScreenOpen = true;
     this.audio.playPanelOpen();
@@ -1476,8 +1695,152 @@ export class GameEngine {
     this.notify();
   }
 
+  public openFinalGameResults(): void {
+    this.audio.playUiClick();
+    if (this.isGameplaySceneActive()) {
+      this.persistActivePlayerState();
+    } else {
+      this.refreshSaveInspection();
+      if (this.saveData?.progressionState) {
+        this.heatSystem.progression.restore({
+          progression: this.saveData.progressionState,
+          completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+        });
+        this.syncCrossLevelComparisonFromSave();
+      }
+    }
+    this.completionScreenOpen = false;
+    this.closeAllStationPanels();
+    this.stateManager.setState('FINAL_GAME_RESULTS');
+    this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    this.notify();
+  }
+
+  public openFinalScientificReport(): void {
+    this.audio.playParchmentRustle();
+    if (this.isGameplaySceneActive()) {
+      this.persistActivePlayerState();
+    } else {
+      this.refreshSaveInspection();
+      if (this.saveData?.progressionState) {
+        this.heatSystem.progression.restore({
+          progression: this.saveData.progressionState,
+          completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+        });
+        this.syncCrossLevelComparisonFromSave();
+      }
+    }
+    this.completionScreenOpen = false;
+    this.closeAllStationPanels();
+    this.stateManager.setState('FINAL_SCIENTIFIC_REPORT');
+    this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    this.notify();
+  }
+
+  public openGameEnding(): void {
+    this.audio.playUiClick();
+    if (this.isGameplaySceneActive()) {
+      this.persistActivePlayerState();
+    }
+    this.completionScreenOpen = false;
+    this.closeAllStationPanels();
+    this.endingSequence.reset();
+    this.stateManager.setState('GAME_ENDING');
+    this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    this.audio.playEndingSceneChord(0);
+    this.notify();
+  }
+
+  public nextEndingScene(): void {
+    const snap = this.endingSequence.nextScene();
+    if (snap.completed) {
+      this.finishEndingToResults();
+      return;
+    }
+    this.audio.playEndingSceneChord(snap.currentSceneIndex);
+    this.notify();
+  }
+
+  public prevEndingScene(): void {
+    const snap = this.endingSequence.prevScene();
+    this.audio.playEndingSceneChord(snap.currentSceneIndex);
+    this.notify();
+  }
+
+  public goToEndingScene(index: number): void {
+    const snap = this.endingSequence.goToScene(index);
+    this.audio.playEndingSceneChord(snap.currentSceneIndex);
+    this.notify();
+  }
+
+  public skipEnding(): void {
+    this.endingSequence.skipToFinish();
+    this.finishEndingToResults();
+  }
+
+  public finishEndingToResults(): void {
+    this.audio.playFinalReportConfirm();
+    this.heatSystem.markEndingWatched();
+    if (this.isGameplaySceneActive()) {
+      this.persistActivePlayerState();
+    } else {
+      this.persistProgressionOnly();
+    }
+    if (this.heatSystem.progression.isGameCompleted()) {
+      this.stateManager.setState('FINAL_GAME_RESULTS');
+      this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    } else {
+      this.stateManager.closeOverlay();
+      this.audio.setSimulationState(
+        this.isGameplaySceneActive(),
+        this.stateManager.isSimulationPaused(),
+      );
+    }
+    this.notify();
+  }
+
+  public openCredits(): void {
+    this.audio.playUiClick();
+    this.stateManager.setState('CREDITS');
+    this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    this.notify();
+  }
+
+  public replayLevel(levelId: string): void {
+    const level = PLAYABLE_LEVELS.find((lvl) => lvl.id === levelId);
+    if (!level) return;
+
+    if (this.isGameplaySceneActive()) {
+      this.persistActivePlayerState();
+    }
+
+    const completed = this.saveData?.completedLevelIds ?? [];
+    if (this.saveData?.progressionState) {
+      this.heatSystem.progression.restore({
+        progression: this.saveData.progressionState,
+        completedLevelIdsFromRoot: completed,
+      });
+    }
+    if (!this.heatSystem.progression.isLevelUnlocked(level.id)) {
+      this.audio.playMechanismBlocked();
+      this.setTransientMessage(
+        'Complete Level 1: Foothill Forge to unlock High Ridge Hearth.',
+        4.2,
+      );
+      this.notify();
+      return;
+    }
+
+    this.audio.playUiClick();
+    this.startLevelSession(level.id, true, completed, true);
+  }
+
   public replayLevel1(): void {
-    this.restartLevel();
+    this.replayLevel(LEVEL_1_ID);
+  }
+
+  public replayLevel2(): void {
+    this.replayLevel(LEVEL_2_ID);
   }
 
   public continueToLevelSelectFromCompletion(): void {
@@ -1490,6 +1853,13 @@ export class GameEngine {
     this.hoveredStationId = null;
     this.selectedStationId = null;
     this.refreshSaveInspection();
+    if (this.saveData?.progressionState) {
+      this.heatSystem.progression.restore({
+        progression: this.saveData.progressionState,
+        completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+      });
+      this.syncCrossLevelComparisonFromSave();
+    }
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
     this.stateManager.setState('LEVEL_SELECT');
@@ -2316,7 +2686,7 @@ export class GameEngine {
         const envSync = `${this.activeLevelId}|${Math.round(envSnap.windIntensityPct)}|${envSnap.windDirection}|${envSnap.gustActive}|${envSnap.windShieldPositionPct}|${envSnap.environmentalHeatLossMultiplier.toFixed(2)}|${envSnap.warningLevel}|${heatSnap.frozenHearthHoldSeconds.toFixed(1)}|${heatSnap.essentialResourcesExhausted}`;
         const l2MechSync = `${Math.round(mechSnap.stress.stressPct)}|${mechSnap.condition.condition}|${mechSnap.maintenance.lubricantRemaining}|${Math.round(mechSnap.maintenance.lubricationQualityPct)}|${mechSnap.mountainStability.holdSeconds.toFixed(1)}|${mechSnap.mountainStability.challengeCompleted}|${mechSnap.mountainStability.blockingReason ?? ''}`;
         const l2SciSync = `${hypsoSnap.coldDrift.isStabilized}|${hypsoSnap.coldDrift.stabilizationProgress.toFixed(2)}|${highAltSnap.boilingSummary.allPreconditionsMet}|${highAltSnap.comparisonSummary.comparisonReviewed}`;
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${elevSnap.stage}|${elevSnap.sourceValidated}|${elevSnap.puzzleSolved}|${elevSnap.journalCount}|${compSnap.unlockedAchievementCount}|${compSnap.checklist.readyForTrialSubmission}|${toastId}|${tubeSync}|${envSync}|${l2MechSync}|${l2SciSync}|${heatSnap.activeWarning?.code ?? ''}`;
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${elevSnap.stage}|${elevSnap.sourceValidated}|${elevSnap.puzzleSolved}|${elevSnap.journalCount}|${compSnap.unlockedAchievementCount}|${compSnap.checklist.readyForTrialSubmission}|${compSnap.summitChecklist.readyForSubmission}|${compSnap.gameCompletion.gameCompleted}|${toastId}|${tubeSync}|${envSync}|${l2MechSync}|${l2SciSync}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
@@ -2350,6 +2720,8 @@ export class GameEngine {
             heatEvents.gustEndedNow ||
             heatEvents.environmentWarningLevelChanged ||
             heatEvents.level1JustCompleted ||
+            heatEvents.level2JustCompleted ||
+            heatEvents.gameJustCompleted ||
             heatEvents.objectiveCompleted !== null)
         ) {
           this.lastHudSyncKey = syncKey;
@@ -2558,12 +2930,17 @@ export class GameEngine {
 
     if (this.input.wasKeyJustPressed('Escape')) {
       const state = this.stateManager.getState();
-      if (
+      if (state === 'GAME_ENDING') {
+        this.skipEnding();
+      } else if (
         state === 'HOW_TO_PLAY' ||
         state === 'SETTINGS' ||
         state === 'LEVEL_SELECT' ||
         state === 'CONFIRM_NEW_GAME' ||
-        state === 'CONFIRM_EXIT'
+        state === 'CONFIRM_EXIT' ||
+        state === 'FINAL_GAME_RESULTS' ||
+        state === 'FINAL_SCIENTIFIC_REPORT' ||
+        state === 'CREDITS'
       ) {
         this.closeOverlay();
       } else if (state === 'FORGE_PREVIEW') {

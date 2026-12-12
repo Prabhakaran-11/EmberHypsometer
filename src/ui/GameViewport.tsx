@@ -7,11 +7,16 @@ import { HypsometerInstrument } from '../hypsometer/HypsometerInstrument';
 import { PLAYABLE_LEVELS, VALID_PLAYABLE_LEVEL_IDS } from '../levels/levelRegistry';
 import { MechanicalSimulation } from '../mechanics/MechanicalSimulation';
 import { DEFAULT_FORGE_SPAWN } from '../physics/CollisionSystem';
+import { EndingSequenceController } from '../progression/EndingSequenceController';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../utils/constants';
 import { createDefaultSettings, inspectSaveData } from '../utils/storage';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CreditsModal } from './CreditsModal';
 import { ExitScreen } from './ExitScreen';
+import { FinalGameResultsScreen } from './FinalGameResultsScreen';
+import { FinalScientificReport } from './FinalScientificReport';
 import { ForgeOverlay } from './ForgeOverlay';
+import { GameEndingScreen } from './GameEndingScreen';
 import { HowToPlayModal } from './HowToPlayModal';
 import { LevelSelectModal } from './LevelSelectModal';
 import { MainMenu } from './MainMenu';
@@ -40,6 +45,8 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   elevation: defaultHeatSystem.getElevationSnapshot(),
   levelCompletion: defaultHeatSystem.getLevelCompletionSnapshot(),
   highAltitudeExperiment: defaultHeatSystem.getHighAltitudeExperimentSnapshot(),
+  finalScientificReport: defaultHeatSystem.getFinalScientificReportData(),
+  endingSequence: new EndingSequenceController().getSnapshot(),
   completionScreenOpen: false,
   activeAchievementToast: null,
   furnacePanelOpen: false,
@@ -156,11 +163,16 @@ export function GameViewport() {
               hasSaveData={snapshot.hasSaveData}
               corruptedSaveDetected={snapshot.corruptedSaveDetected}
               saveData={snapshot.saveData}
+              gameCompletion={snapshot.levelCompletion.gameCompletion}
               onNewGame={() => engine?.requestNewGame()}
               onContinue={() => engine?.continueGame()}
               onLevelSelect={() => engine?.openLevelSelect()}
+              onFinalGameResults={() => engine?.openFinalGameResults()}
+              onFinalScientificReport={() => engine?.openFinalScientificReport()}
+              onWatchEnding={() => engine?.openGameEnding()}
               onHowToPlay={() => engine?.openHowToPlay()}
               onSettings={() => engine?.openSettings()}
+              onCredits={() => engine?.openCredits()}
               onExit={() => engine?.requestExit()}
               onDismissCorruptedSave={() => engine?.dismissCorruptedSave()}
               onButtonHover={handleHover}
@@ -226,9 +238,21 @@ export function GameViewport() {
               onReviewTrialEfficiency={() => engine?.reviewTrialEfficiency()}
               onSubmitForgeMastersTrial={() => engine?.submitForgeMastersTrial()}
               onReviewComparativeAnalysis={() => engine?.reviewComparativeAnalysis()}
+              onReviewSummitTrialRequirements={() => engine?.reviewSummitTrialRequirements()}
+              onVerifySummitMechanicalMastery={() => engine?.verifySummitMechanicalMastery()}
+              onVerifySummitEnvironmentalMastery={() => engine?.verifySummitEnvironmentalMastery()}
+              onVerifySummitScientificPrecision={() => engine?.verifySummitScientificPrecision()}
+              onVerifySummitElevationResults={() => engine?.verifySummitElevationResults()}
+              onReviewSummitEfficiency={() => engine?.reviewSummitEfficiency()}
+              onPrepareFinalScientificReport={() => engine?.prepareFinalScientificReport()}
+              onSubmitSummitMastersTrial={() => engine?.submitSummitMastersTrial()}
+              onOpenFinalGameResults={() => engine?.openFinalGameResults()}
+              onOpenFinalScientificReport={() => engine?.openFinalScientificReport()}
+              onWatchEnding={() => engine?.openGameEnding()}
               onOpenCompletionScreen={() => engine?.openLevelCompletionScreen()}
               onCloseCompletionScreen={() => engine?.closeLevelCompletionScreen()}
               onReplayLevel1={() => engine?.replayLevel1()}
+              onReplayLevel2={() => engine?.replayLevel2()}
               onContinueToLevelSelectFromCompletion={() =>
                 engine?.continueToLevelSelectFromCompletion()
               }
@@ -285,7 +309,10 @@ export function GameViewport() {
           {snapshot.gameState === 'LEVEL_SELECT' && (
             <LevelSelectModal
               saveData={snapshot.saveData}
+              gameCompletion={snapshot.levelCompletion.gameCompletion}
               onSelectLevel={(levelId) => engine?.selectLevel(levelId)}
+              onOpenFinalGameResults={() => engine?.openFinalGameResults()}
+              onOpenFinalScientificReport={() => engine?.openFinalScientificReport()}
               onClose={() => engine?.closeOverlay()}
               onButtonHover={handleHover}
             />
@@ -314,11 +341,54 @@ export function GameViewport() {
             <ConfirmDialog
               kicker="Saved Progress Detected"
               title="Start a New Game?"
-              message="Starting a new game will overwrite your existing saved progress and begin at Level 1: Foothill Forge."
+              message="Starting a new game will overwrite your existing saved progress, completed levels, mastery records, and achievements, and begin fresh at Level 1: Foothill Forge."
               confirmLabel="Overwrite & Start"
               cancelLabel="Keep Save"
               onConfirm={() => engine?.confirmNewGame()}
               onCancel={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'GAME_ENDING' && (
+            <GameEndingScreen
+              ending={snapshot.endingSequence}
+              reducedMotion={snapshot.settings.reducedMotion}
+              onNext={() => engine?.nextEndingScene()}
+              onPrev={() => engine?.prevEndingScene()}
+              onGoToScene={(idx) => engine?.goToEndingScene(idx)}
+              onSkip={() => engine?.skipEnding()}
+              onFinishToResults={() => engine?.finishEndingToResults()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'FINAL_GAME_RESULTS' && (
+            <FinalGameResultsScreen
+              levelCompletion={snapshot.levelCompletion}
+              reducedMotion={snapshot.settings.reducedMotion}
+              onOpenFinalScientificReport={() => engine?.openFinalScientificReport()}
+              onWatchEnding={() => engine?.openGameEnding()}
+              onReplayLevel1={() => engine?.replayLevel1()}
+              onReplayLevel2={() => engine?.replayLevel2()}
+              onOpenCredits={() => engine?.openCredits()}
+              onReturnToMenu={() => engine?.returnToMainMenu()}
+              onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'FINAL_SCIENTIFIC_REPORT' && (
+            <FinalScientificReport
+              report={snapshot.finalScientificReport}
+              onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'CREDITS' && (
+            <CreditsModal
+              onClose={() => engine?.closeOverlay()}
               onButtonHover={handleHover}
             />
           )}

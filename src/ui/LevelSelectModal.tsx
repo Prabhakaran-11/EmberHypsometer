@@ -2,18 +2,25 @@ import { useState } from 'react';
 import { PLAYABLE_LEVELS } from '../levels/levelRegistry';
 import { ACHIEVEMENT_REGISTRY } from '../progression/AchievementRegistry';
 import { LEVEL_1_ID, LEVEL_2_ID } from '../progression/LevelProgressionManager';
+import { GameCompletionSnapshot } from '../progression/LevelResult';
 import { SaveData } from '../utils/storage';
 
 interface LevelSelectModalProps {
   saveData: SaveData | null;
+  gameCompletion: GameCompletionSnapshot;
   onSelectLevel: (levelId: string) => void;
+  onOpenFinalGameResults: () => void;
+  onOpenFinalScientificReport: () => void;
   onClose: () => void;
   onButtonHover: () => void;
 }
 
 export function LevelSelectModal({
   saveData,
+  gameCompletion,
   onSelectLevel,
+  onOpenFinalGameResults,
+  onOpenFinalScientificReport,
   onClose,
   onButtonHover,
 }: LevelSelectModalProps) {
@@ -63,6 +70,40 @@ export function LevelSelectModal({
             </button>
           </div>
         </header>
+
+        {gameCompletion.gameCompleted && (
+          <div className="border border-[#E3A857]/80 bg-gradient-to-r from-[#241A10] via-[#19130E] to-[#131820] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
+                Ember Hypsometer · Journey Complete
+              </div>
+              <div className="font-display text-sm sm:text-base font-bold text-amber-100">
+                {gameCompletion.masteryTitle ?? 'Forge Explorer'} ·{' '}
+                <span className="font-mono-tabular text-amber-300">
+                  {gameCompletion.totalStarsEarned}/{gameCompletion.maxTotalStars}★ ({gameCompletion.combinedScore ?? 0}/{gameCompletion.maxCombinedScore})
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenFinalScientificReport}
+                onMouseEnter={onButtonHover}
+                className="min-h-[36px] px-3 py-1.5 bg-[#1D1813] hover:bg-[#2B221A] border border-[#8C6239]/80 text-amber-200 text-xs font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                Scientific Report
+              </button>
+              <button
+                type="button"
+                onClick={onOpenFinalGameResults}
+                onMouseEnter={onButtonHover}
+                className="min-h-[36px] px-3.5 py-1.5 bg-[#D95B16] hover:bg-[#EA6A22] text-stone-950 text-xs font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                Final Results
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {PLAYABLE_LEVELS.map((level) => {
@@ -225,7 +266,9 @@ export function LevelSelectModal({
 
         <footer className="flex items-center justify-between gap-4 border-t border-stone-800 pt-3 text-xs text-stone-400">
           <span>
-            Complete The Forge Master&apos;s Trial in Level 1 (Foothill Forge) to unlock High Ridge Hearth, where sub-zero winds and hearth shielding test your thermal discipline.
+            {gameCompletion.gameCompleted
+              ? 'Both expeditions are complete. Replay either Foothill Forge or High Ridge Hearth independently to improve your star rating and score without overwriting the other station.'
+              : "Complete The Forge Master's Trial in Level 1 (Foothill Forge) to unlock High Ridge Hearth, where sub-zero winds, compound gearwork, and high-altitude hypsometry await."}
           </span>
         </footer>
       </div>

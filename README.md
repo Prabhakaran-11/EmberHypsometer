@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 15 of 20 — Advanced Scientific Experiments and High-Altitude Measurements (Completed & Validated)
-- **Version**: `0.15.0`
+- **Current Milestone**: Phase 16 of 20 — Level 2 Final Challenge and Game Completion (Completed & Validated)
+- **Version**: `0.16.0`
 
 ## Core Architecture
 
@@ -16,7 +16,7 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 ```text
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
-├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct & alpine wind ambience, wind-shield, bellows, gear/maintenance/stress, barometric, hypsometer, victory & achievement SFX
+├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct & alpine wind ambience, wind-shield, bellows, gear/maintenance/stress, barometric, hypsometer, Summit Master's Trial, grand game victory, ending scene & achievement SFX
 ├── barometric/   # Barometric Tube simulation: BarometricConfiguration, AtmosphericPressureModel, BoilingPointModel, WaterInventory, HeatTransferSystem, SteamSystem, BarometricTube, MeasurementRecorder, TubeController, MountainExperimentValidator, BarometricSimulation
 ├── elevation/    # Elevation Calculation & Comparative Analysis: LevelScientificConfiguration, ElevationConfiguration, ElevationState, AtmosphericPressureCalculator, ElevationCalculator, UncertaintyCalculator, ElevationAccuracyEvaluator, ScientificObservationJournal, ComparativeExperimentAnalyzer, ScientificComparisonController, HighAltitudeExperimentController, ElevationController
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
@@ -29,30 +29,31 @@ src/
 ├── mechanics/    # Coupled & Compound Gear simulation: MechanicalConfiguration, Gear, GearInventory, GearSlot, GearMesh, GearTrain, MechanicalDrive, TransmissionSystem, CompoundGearTransmission, GearNetworkValidator, MechanicalLoadCalculator, MechanicalStressModel, EquipmentConditionController, MaintenanceController, GearPuzzleController, AdvancedGearPuzzleController, MountainStabilityValidator, BellowsDriveAdapter, MechanicalSimulation
 ├── objects/      # PlayerEntity, PlayerAnimationController, Furnace, BellowsRig, GearPlaceholder, PipeAssembly, CharcoalStorage, Workbench & pooled snow/wind/ember/smoke particles
 ├── physics/      # BoundingBox, Collider, CollisionResolver, CollisionManager, TriggerZone, CollisionSystem, PhysicsWorld
-├── progression/  # Progression engine: LevelResult, AchievementRegistry, AchievementManager, PerformanceTracker, PerformanceScoreCalculator, StarRatingSystem, LevelCompletionValidator, LevelProgressionManager
+├── progression/  # Progression engine: LevelResult, AchievementRegistry (20), AchievementManager, PerformanceTracker, PerformanceScoreCalculator, Level2PerformanceScoreCalculator, StarRatingSystem, MasteryTitleRegistry, LevelCompletionValidator, SummitTrialValidator, Level2CompletionController, GameCompletionValidator, OverallPerformanceAnalyzer, GameCompletionController, FinalScientificReportGenerator, EndingSequenceController, LevelProgressionManager
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, HighRidgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
 ├── scenes/       # MenuPreviewScene, ForgePreviewScene, and HighRidgeHearthScene
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, EnvironmentStatusHUD, MechanicalStatusHUD, FurnaceControlPanel, BellowsControlPanel, WindShieldControlPanel, MountainWeatherPanel, GearControlPanel, AdvancedGearControlPanel, EquipmentMaintenancePanel, BarometricTubeControlPanel, HypsometerControlPanel, ElevationCalculationPanel, ComparativeScientificPanel, LevelCompletionScreen, PerformanceSummary, StarRatingDisplay, AchievementNotification
-└── utils/        # Constants, math, color interpolation, and schema v3 multi-level localStorage persistence (`levelStates`, `environmentState`, `mechanicalState`, `coldDrift`, `comparisonState`, settings & shared progression)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, CreditsModal, ForgeOverlay, EnvironmentStatusHUD, MechanicalStatusHUD, FurnaceControlPanel, BellowsControlPanel, WindShieldControlPanel, MountainWeatherPanel, GearControlPanel, AdvancedGearControlPanel, EquipmentMaintenancePanel, BarometricTubeControlPanel, HypsometerControlPanel, ElevationCalculationPanel, ComparativeScientificPanel, SummitTrialPanel, LevelCompletionScreen, Level2CompletionScreen, GameEndingScreen, FinalGameResultsScreen, FinalScientificReport, OverallMasteryDisplay, PerformanceSummary, StarRatingDisplay, AchievementNotification
+└── utils/        # Constants, math, color interpolation, and schema v4 multi-level localStorage persistence (`levelStates`, `summitTrialState`, `gameCompletionState`, `latestLevel2Result`, `environmentState`, `mechanicalState`, `coldDrift`, `comparisonState`, settings & shared progression)
 ```
 
-See `docs/ARCHITECTURE.md` for thermal, airflow, alpine environmental simulation, simplified & compound mechanical transmission, mechanical stress/lubrication, Antoine barometric boiling, two-point linear hypsometer calibration, Standard Atmosphere elevation calculation formulas, and progression rules.
+See `docs/ARCHITECTURE.md` for thermal, airflow, alpine environmental simulation, simplified & compound mechanical transmission, mechanical stress/lubrication, Antoine barometric boiling, two-point linear hypsometer calibration, Standard Atmosphere elevation calculation formulas, Level 2 Summit Trial scoring, and game completion rules.
 
-## Phase 15 Controls & Features
+## Phase 16 Controls & Features
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
 - **Jump**: `W` or `Up Arrow` (jump onto Charcoal Storage, the central deck / Scientific Workbench, or the Mountain Weather deck)
-- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, opens **Furnace Controls**, **Furnace Wind Shield**, **Bellows & Draft Controls**, **Gear Control Panel** (Level 1) / **Advanced Compound Transmission Panel** (Level 2), **Barometric Tube Controls**, **Hypsometer Controls**, **Scientific Workbench**, and **Mountain Weather Station**
+- **Operate / Inspect Equipment**: `E` — collects charcoal (`+5`) at **Charcoal Storage**, opens **Furnace Controls**, **Furnace Wind Shield**, **Bellows & Draft Controls**, **Gear Control Panel** (Level 1) / **Advanced Compound Transmission Panel** (Level 2), **Barometric Tube Controls**, **Hypsometer Controls**, **Scientific Workbench** (including **The Forge Master's Trial** on Level 1 and **The Summit Master's Trial** on Level 2), and **Mountain Weather Station**
 - **Pump Bellows / Activate Mechanism**: `Space` — pumps the **Bellows Assembly** manually (`0.6s` cycle cooldown when not gear-automated)
 - **Switch Nearby Equipment**: `Q` (or click `Switch (Q)` in the HUD when multiple equipment zones overlap)
-- **Close Panel / Pause**: `Escape` (closes active completion screen or station modal first, then pauses simulation and freezes wind/gusts)
+- **Close Panel / Pause**: `Escape` (closes active ending/results/report/completion screen or station modal first, then pauses simulation and freezes wind/gusts)
 - **Toggle Collision Debug Mode**: `F3`
 
-### High Ridge Hearth (Level 2) Phase 15 Highlights
+### Phase 16 Highlights — *The Summit Master's Trial* & Complete Campaign
 
-- **High-Altitude Boiling & *The Mountain Boiling Experiment* (`Objectives 27–33`)**: Extends the single shared thermal/barometric engine to High Ridge Hearth (`70.1 kPa`, `-10°C` alpine ambient, `~90.0°C` local boiling equilibrium, `1.25×–1.40×` alpine heat loss, `0%` initial tube valves to protect water during Phases 13–14, and balanced `0.24 u/s` insulated alpine stove burn rate). Requires `20s` consecutive stable boiling across all three columns while maintaining furnace stability, optimal airflow, compound transmission operation, and wind-shield protection (`≥ 75%`), plus 3 valid observations.
-- **Cold-Start Hypsometry & *Precision in the Cold* (`Objectives 34–43`)**: Introduces deterministic cold-start sensor drift (`-4.2°C` cleared via `6.0s` spirit-lamp stabilization), `+3.5°C` zero offset, `1.025` scale error, `±0.20°C` deterministic noise, `4.0s` response lag, `±0.30°C` calibration tolerance across certified `0°C` and `100°C` standards, `7.0s` consecutive tube stability holds, duplicate-tube prevention, and automatic invalidation when calibration drifts.
-- **High-Altitude Elevation & *The Height of the Mountain* (`Objectives 44–50`)**: Reuses exact double-precision Antoine vapor-pressure and ISA standard-atmosphere equations with stricter Level 2 accuracy tiers (`≤ 75 m` Excellent, `≤ 150 m` Good, `≤ 250 m` Acceptable, `> 250 m` Recalibration Required), strict secrecy of hidden `70.1 kPa` / `~3000.9 m` reference values before valid submission, level-scoped journal persistence, and a **Comparative Scientific Analysis** dashboard (`ComparativeScientificPanel.tsx`) comparing actual Foothill Forge and High Ridge Hearth survey records without fabricating missing data (keeping Level 2 completion reserved for Phase 16+).
+- **5-Stage Final Challenge (`Objectives 51–60`, 110 Objectives Total)**: Completes High Ridge Hearth via **The Summit Master's Trial** at the Scientific Workbench across 5 authoritative verification stages (Mechanical Mastery, Environmental Mastery, Scientific Precision, Mountain Elevation Verification, and Final Scientific Report) backed by 14 underlying record gates—reusing validated scientific and mechanical records without requiring the furnace to stay lit after a valid experiment is submitted.
+- **Level 2 100-Point Scoring & Star Titles**: Evaluates Level 2 runs across 6 weighted categories (`40` Scientific Accuracy, `20` Resource Efficiency, `15` Mechanical Management, `10` Environmental Adaptation, `10` Objective Completion, `5` Time Efficiency) awarding `3★ Summit Master` (`90–100`), `2★ Mountain Artificer` (`70–89`), or `1★ Alpine Scientist` (`< 70`), while keeping Level 1 scoring untouched.
+- **Complete Campaign Progression, 5 Overall Mastery Titles & 20 Achievements**: Aggregates validated Foothill Forge and High Ridge Hearth best runs into a `/200` combined score, `/6★` rating, `/110` objectives, and 5 Overall Mastery Titles (`Grand Master of Ember`, `Master Hypsometrist`, `Distinguished Artificer`, `Mountain Scholar`, `Forge Explorer`), plus 12 new achievements (20 total, including `grand-master-of-ember` for 6/6 stars).
+- **Ceremonial Ending, Final Results, Printable Scientific Report & Independent Replay**: Adds a 5-scene SVG **Ending Sequence** (`GameEndingScreen.tsx` with skip/replay & closing quote), **Level 2 Completion** & **Final Game Results** dashboards (`Level2CompletionScreen.tsx`, `FinalGameResultsScreen.tsx`, `OverallMasteryDisplay.tsx`), a printable **Final Scientific Report** (`FinalScientificReport.tsx` + `@media print`), **CreditsModal**, updated **Main Menu** & **Level Select** badges, independent replay of Level 1 and Level 2 preserving permanent achievements and best scores, and `SAVE_SCHEMA_VERSION = 4` persistence with Phase 15→16 migration and client-side consistency validation.
 
 ## Development & Verification
 

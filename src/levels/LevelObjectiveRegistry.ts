@@ -100,7 +100,17 @@ export type HighRidgeObjectiveId =
   | 'l2-calculate-mountain-elevation'
   | 'l2-submit-mountain-results'
   | 'l2-review-comparative-analysis'
-  | 'l2-complete-height-of-mountain';
+  | 'l2-complete-height-of-mountain'
+  | 'l2-approach-workbench-summit'
+  | 'l2-review-summit-trial-reqs'
+  | 'l2-verify-mechanical-mastery'
+  | 'l2-verify-environmental-mastery'
+  | 'l2-verify-scientific-precision'
+  | 'l2-verify-mountain-elevation'
+  | 'l2-review-l2-resource-efficiency'
+  | 'l2-prepare-final-scientific-report'
+  | 'l2-submit-summit-masters-trial'
+  | 'l2-complete-ember-hypsometer';
 
 export type TutorialObjectiveId = FoothillObjectiveId | HighRidgeObjectiveId;
 
@@ -765,6 +775,76 @@ export const HIGH_RIDGE_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     title: 'The Height of the Mountain Complete',
     hint: 'High-altitude barometric boiling, cold hypsometry, and elevation determination verified!',
     stationHint: 'High Ridge Hearth',
+  },
+  {
+    id: 'l2-approach-workbench-summit',
+    order: 51,
+    title: 'Approach the Scientific Workbench',
+    hint: 'Walk to the stone Blacksmith Workbench to convene The Summit Master’s Trial.',
+    stationHint: 'Scientific Workbench',
+  },
+  {
+    id: 'l2-review-summit-trial-reqs',
+    order: 52,
+    title: 'Review Summit Master’s Trial Requirements',
+    hint: 'Open the Scientific Workbench and review all five stages of The Summit Master’s Trial.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-verify-mechanical-mastery',
+    order: 53,
+    title: 'Verify Mechanical Mastery (Stage 1)',
+    hint: 'Verify your compound gear transmission, safe equipment condition, and automatic bellows record.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-verify-environmental-mastery',
+    order: 54,
+    title: 'Verify Environmental Mastery (Stage 2)',
+    hint: 'Verify alpine furnace stabilization under sub-zero cold and mountain wind protection.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-verify-scientific-precision',
+    order: 55,
+    title: 'Verify Scientific Precision (Stage 3)',
+    hint: 'Verify certified two-point cold calibration, three boiling observations, and dataset validation.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-verify-mountain-elevation',
+    order: 56,
+    title: 'Verify Mountain Elevation Results (Stage 4)',
+    hint: 'Verify your Antoine pressure, mountain elevation estimate, and uncertainty bounds within ±250 m.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-review-l2-resource-efficiency',
+    order: 57,
+    title: 'Review Resource & Equipment Efficiency',
+    hint: 'Inspect your High Ridge charcoal, water, lubricant maintenance, and environmental stability ledger.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-prepare-final-scientific-report',
+    order: 58,
+    title: 'Prepare Final Comparative Scientific Report',
+    hint: 'Confirm your comparative Foothill Forge vs. High Ridge Hearth survey findings for final submission.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-submit-summit-masters-trial',
+    order: 59,
+    title: 'Submit The Summit Master’s Trial',
+    hint: 'Submit The Summit Master’s Trial at the Scientific Workbench to conclude High Ridge Hearth.',
+    stationHint: 'Summit Master’s Trial',
+  },
+  {
+    id: 'l2-complete-ember-hypsometer',
+    order: 60,
+    title: 'Complete High Ridge Hearth & Ember Hypsometer',
+    hint: 'All sixty alpine objectives conquered — the complete Ember Hypsometer journey is mastered!',
+    stationHint: 'Summit Complete',
   },
 ];
 

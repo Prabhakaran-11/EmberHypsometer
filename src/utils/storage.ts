@@ -46,6 +46,8 @@ import { PersistedEnvironmentState, isValidWindDirection } from '../environment/
 import { HIGH_RIDGE_ENVIRONMENT_PROFILE } from '../environment/EnvironmentConfiguration';
 import { getObjectivesForLevel } from '../levels/LevelObjectiveRegistry';
 import { getLevelResourceProfile } from '../levels/LevelResourceConfiguration';
+import { PersistedGameCompletionState } from '../progression/GameCompletionController';
+import { PersistedSummitTrialState } from '../progression/Level2CompletionController';
 import {
   LEVEL_1_ID,
   LEVEL_2_ID,
@@ -55,9 +57,10 @@ import {
 import {
   LevelBestResult,
   LevelCompletionResult,
+  OverallMasteryTitle,
 } from '../progression/LevelResult';
 import { PersistedPerformanceStats } from '../progression/PerformanceTracker';
-import { evaluateStarRating } from '../progression/StarRatingSystem';
+import { evaluateStarRatingForLevel } from '../progression/StarRatingSystem';
 import {
   GAME_VERSION,
   SAVE_SCHEMA_VERSION,
@@ -183,6 +186,7 @@ export interface SavedHeatState {
   comparisonState?: PersistedComparisonState;
   performanceState?: PersistedPerformanceStats;
   trialState?: PersistedTrialState;
+  summitTrialState?: PersistedSummitTrialState;
 }
 
 export interface SavedLevelStateEntry {
@@ -1169,6 +1173,22 @@ function parseSavedPerformanceState(
   const gearFail = parseOptionalNonNegNumOrNull(c.gearFailureEvents, 1000);
   const invalidMeas = parseOptionalNonNegNumOrNull(c.invalidMeasurementAttempts, 1000);
   const calAttempts = parseOptionalNonNegNumOrNull(c.calibrationAttempts, 1000);
+  const stressEvents =
+    c.equipmentStressEvents === undefined
+      ? { valid: true, value: null as number | null }
+      : parseOptionalNonNegNumOrNull(c.equipmentStressEvents, 1000);
+  const maintApps =
+    c.maintenanceApplications === undefined
+      ? { valid: true, value: null as number | null }
+      : parseOptionalNonNegNumOrNull(c.maintenanceApplications, 1000);
+  const envStable =
+    c.environmentalStableSeconds === undefined
+      ? { valid: true, value: null as number | null }
+      : parseOptionalNonNegNumOrNull(c.environmentalStableSeconds, 365 * 24 * 3600);
+  const envTracked =
+    c.environmentalTrackedSeconds === undefined
+      ? { valid: true, value: null as number | null }
+      : parseOptionalNonNegNumOrNull(c.environmentalTrackedSeconds, 365 * 24 * 3600);
 
   if (
     !activeTime.valid ||
@@ -1178,7 +1198,11 @@ function parseSavedPerformanceState(
     !overheat.valid ||
     !gearFail.valid ||
     !invalidMeas.valid ||
-    !calAttempts.valid
+    !calAttempts.valid ||
+    !stressEvents.valid ||
+    !maintApps.valid ||
+    !envStable.valid ||
+    !envTracked.valid
   ) {
     return { valid: false };
   }
@@ -1195,6 +1219,22 @@ function parseSavedPerformanceState(
       invalidMeasurementAttempts:
         invalidMeas.value !== null ? Math.floor(invalidMeas.value) : null,
       calibrationAttempts: calAttempts.value !== null ? Math.floor(calAttempts.value) : null,
+      equipmentStressEvents:
+        c.equipmentStressEvents !== undefined
+          ? stressEvents.value !== null
+            ? Math.floor(stressEvents.value)
+            : null
+          : undefined,
+      maintenanceApplications:
+        c.maintenanceApplications !== undefined
+          ? maintApps.value !== null
+            ? Math.floor(maintApps.value)
+            : null
+          : undefined,
+      environmentalStableSeconds:
+        c.environmentalStableSeconds !== undefined ? envStable.value : undefined,
+      environmentalTrackedSeconds:
+        c.environmentalTrackedSeconds !== undefined ? envTracked.value : undefined,
       migratedPartialStats: Boolean(c.migratedPartialStats),
     },
   };
@@ -1227,6 +1267,133 @@ function parseSavedTrialState(
       efficiencyReviewed: c.efficiencyReviewed,
       trialSubmitted: c.trialSubmitted,
       evaluationAcknowledged: c.evaluationAcknowledged,
+    },
+  };
+}
+
+function parseSavedSummitTrialState(
+  raw: unknown,
+): { valid: boolean; value?: PersistedSummitTrialState } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<PersistedSummitTrialState>;
+  if (
+    typeof c.requirementsReviewed !== 'boolean' ||
+    typeof c.mechanicalVerified !== 'boolean' ||
+    typeof c.environmentalVerified !== 'boolean' ||
+    typeof c.scientificVerified !== 'boolean' ||
+    typeof c.elevationVerified !== 'boolean' ||
+    typeof c.efficiencyReviewed !== 'boolean' ||
+    typeof c.reportPrepared !== 'boolean' ||
+    typeof c.trialSubmitted !== 'boolean' ||
+    typeof c.evaluationAcknowledged !== 'boolean'
+  ) {
+    return { valid: false };
+  }
+  return {
+    valid: true,
+    value: {
+      requirementsReviewed: c.requirementsReviewed,
+      mechanicalVerified: c.mechanicalVerified,
+      environmentalVerified: c.environmentalVerified,
+      scientificVerified: c.scientificVerified,
+      elevationVerified: c.elevationVerified,
+      efficiencyReviewed: c.efficiencyReviewed,
+      reportPrepared: c.reportPrepared,
+      trialSubmitted: c.trialSubmitted,
+      evaluationAcknowledged: c.evaluationAcknowledged,
+    },
+  };
+}
+
+const VALID_MASTERY_TITLES = new Set<OverallMasteryTitle>([
+  'Grand Master of Ember',
+  'Master Hypsometrist',
+  'Distinguished Artificer',
+  'Mountain Scholar',
+  'Forge Explorer',
+]);
+
+function parseOptionalFiniteNum(raw: unknown, min: number, max: number): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
+  return clamp(raw, min, max);
+}
+
+function parseSavedCompletionResult(
+  raw: unknown,
+  validLevelIds: readonly string[],
+): { valid: boolean; value: LevelCompletionResult | null } {
+  if (raw === null || raw === undefined) {
+    return { valid: true, value: null };
+  }
+  if (typeof raw !== 'object') {
+    return { valid: false, value: null };
+  }
+  const lr = raw as Partial<LevelCompletionResult>;
+  if (
+    typeof lr.levelId !== 'string' ||
+    !validLevelIds.includes(lr.levelId) ||
+    typeof lr.estimatedElevationM !== 'number' ||
+    !Number.isFinite(lr.estimatedElevationM) ||
+    typeof lr.referenceElevationM !== 'number' ||
+    !Number.isFinite(lr.referenceElevationM) ||
+    typeof lr.elevationErrorM !== 'number' ||
+    !Number.isFinite(lr.elevationErrorM) ||
+    !lr.metrics ||
+    !lr.scoreBreakdown
+  ) {
+    return { valid: false, value: null };
+  }
+  return { valid: true, value: raw as LevelCompletionResult };
+}
+
+function parseSavedGameCompletionState(
+  raw: unknown,
+): { valid: boolean; value?: PersistedGameCompletionState } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const g = raw as Partial<PersistedGameCompletionState>;
+  if (
+    typeof g.gameCompleted !== 'boolean' ||
+    typeof g.endingWatched !== 'boolean'
+  ) {
+    return { valid: false };
+  }
+  const cleanTitle =
+    typeof g.bestMasteryTitle === 'string' &&
+    VALID_MASTERY_TITLES.has(g.bestMasteryTitle as OverallMasteryTitle)
+      ? (g.bestMasteryTitle as OverallMasteryTitle)
+      : null;
+
+  return {
+    valid: true,
+    value: {
+      gameCompleted: g.gameCompleted,
+      firstCompletedAt: typeof g.firstCompletedAt === 'string' ? g.firstCompletedAt : null,
+      endingWatched: g.endingWatched,
+      endingViewCount:
+        typeof g.endingViewCount === 'number' && Number.isFinite(g.endingViewCount)
+          ? Math.max(0, Math.floor(g.endingViewCount))
+          : 0,
+      bestOverallScore:
+        typeof g.bestOverallScore === 'number' && Number.isFinite(g.bestOverallScore)
+          ? clamp(Math.round(g.bestOverallScore), 0, 200)
+          : null,
+      bestOverallPercentage:
+        typeof g.bestOverallPercentage === 'number' && Number.isFinite(g.bestOverallPercentage)
+          ? clamp(g.bestOverallPercentage, 0, 100)
+          : null,
+      bestMasteryTitle: cleanTitle,
     },
   };
 }
@@ -1282,7 +1449,7 @@ function parseSavedProgressionState(
       return { valid: false };
     }
     const cleanScore = clamp(Math.round(b.bestScore), 0, 100);
-    const rating = evaluateStarRating(cleanScore);
+    const rating = evaluateStarRatingForLevel(lvlId, cleanScore);
     cleanBest[lvlId] = {
       levelId: lvlId,
       completed: b.completed,
@@ -1294,6 +1461,20 @@ function parseSavedProgressionState(
         typeof b.bestElevationErrorM === 'number' && Number.isFinite(b.bestElevationErrorM)
           ? Math.max(0, b.bestElevationErrorM)
           : null,
+      bestEstimatedElevationM: parseOptionalFiniteNum(b.bestEstimatedElevationM, -500, 10000),
+      bestReferenceElevationM: parseOptionalFiniteNum(b.bestReferenceElevationM, -500, 10000),
+      bestMeanBoilingTempC: parseOptionalFiniteNum(b.bestMeanBoilingTempC, 50, 120),
+      bestCalculatedPressureKpa: parseOptionalFiniteNum(b.bestCalculatedPressureKpa, 10, 130),
+      bestTempUncertaintyC: parseOptionalFiniteNum(b.bestTempUncertaintyC, 0, 20),
+      bestMinElevationM: parseOptionalFiniteNum(b.bestMinElevationM, -500, 10000),
+      bestMaxElevationM: parseOptionalFiniteNum(b.bestMaxElevationM, -500, 10000),
+      bestElevationUncertaintyM: parseOptionalFiniteNum(b.bestElevationUncertaintyM, 0, 5000),
+      bestActiveDurationSeconds: parseOptionalFiniteNum(b.bestActiveDurationSeconds, 0, 365 * 24 * 3600),
+      bestCharcoalConsumed: parseOptionalFiniteNum(b.bestCharcoalConsumed, 0, 10000),
+      bestWaterConsumedMl: parseOptionalFiniteNum(b.bestWaterConsumedMl, 0, 100000),
+      bestMaintenanceUsed: parseOptionalFiniteNum(b.bestMaintenanceUsed, 0, 1000),
+      bestCompletedObjectives: parseOptionalFiniteNum(b.bestCompletedObjectives, 0, 200) ?? undefined,
+      bestTotalObjectives: parseOptionalFiniteNum(b.bestTotalObjectives, 1, 200) ?? undefined,
       completionCount:
         typeof b.completionCount === 'number' && Number.isFinite(b.completionCount)
           ? Math.max(1, Math.floor(b.completionCount))
@@ -1328,27 +1509,17 @@ function parseSavedProgressionState(
     });
   }
 
-  let cleanLatest: LevelCompletionResult | null = null;
-  if (c.latestLevel1Result !== null && c.latestLevel1Result !== undefined) {
-    if (typeof c.latestLevel1Result !== 'object') {
-      return { valid: false };
-    }
-    const lr = c.latestLevel1Result as Partial<LevelCompletionResult>;
-    if (
-      typeof lr.levelId !== 'string' ||
-      !validLevelIds.includes(lr.levelId) ||
-      typeof lr.estimatedElevationM !== 'number' ||
-      !Number.isFinite(lr.estimatedElevationM) ||
-      typeof lr.referenceElevationM !== 'number' ||
-      !Number.isFinite(lr.referenceElevationM) ||
-      typeof lr.elevationErrorM !== 'number' ||
-      !Number.isFinite(lr.elevationErrorM) ||
-      !lr.metrics ||
-      !lr.scoreBreakdown
-    ) {
-      return { valid: false };
-    }
-    cleanLatest = c.latestLevel1Result;
+  const l1Check = parseSavedCompletionResult(c.latestLevel1Result, validLevelIds);
+  if (!l1Check.valid) {
+    return { valid: false };
+  }
+  const l2Check = parseSavedCompletionResult(c.latestLevel2Result, validLevelIds);
+  if (!l2Check.valid) {
+    return { valid: false };
+  }
+  const gameCompCheck = parseSavedGameCompletionState(c.gameCompletionState);
+  if (!gameCompCheck.valid) {
+    return { valid: false };
   }
 
   return {
@@ -1357,7 +1528,9 @@ function parseSavedProgressionState(
       completedLevelIds,
       unlockedLevelIds,
       bestLevelResults: cleanBest,
-      latestLevel1Result: cleanLatest,
+      latestLevel1Result: l1Check.value,
+      latestLevel2Result: l2Check.value,
+      gameCompletionState: gameCompCheck.value,
       unlockedAchievements: cleanAchievements,
     },
   };
@@ -1455,6 +1628,11 @@ function parseSavedHeatState(
     return { valid: false };
   }
 
+  const summitTrialCheck = parseSavedSummitTrialState(candidate.summitTrialState);
+  if (!summitTrialCheck.valid) {
+    return { valid: false };
+  }
+
   const clampedFuel = clamp(candidate.furnaceFuel, 0, heatCfg.furnaceFuelCapacity);
 
   return {
@@ -1488,6 +1666,7 @@ function parseSavedHeatState(
       comparisonState: comparisonCheck.value,
       performanceState: perfCheck.value,
       trialState: trialCheck.value,
+      summitTrialState: summitTrialCheck.value,
     },
   };
 }
@@ -1576,6 +1755,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
     if (
       parsed.schemaVersion !== 1 &&
       parsed.schemaVersion !== 2 &&
+      parsed.schemaVersion !== 3 &&
       parsed.schemaVersion !== SAVE_SCHEMA_VERSION
     ) {
       return { status: 'corrupted', saveData: null };
@@ -1636,14 +1816,50 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
     }
 
     // Reject fabricated completedLevelIds lacking backing progression records
-    const verifiedCompletedIds = completedLevelIds.filter((lvlId) => {
+    const verifiedRawIds = completedLevelIds.filter((lvlId) => {
       if (!progCheck.value) {
         return false;
       }
       const hasBest = Boolean(progCheck.value.bestLevelResults[lvlId]?.completed);
-      const hasLatest = progCheck.value.latestLevel1Result?.levelId === lvlId;
+      const hasLatest =
+        progCheck.value.latestLevel1Result?.levelId === lvlId ||
+        progCheck.value.latestLevel2Result?.levelId === lvlId;
       return hasBest || hasLatest;
     });
+    const hasVerifiedL1 = verifiedRawIds.includes(LEVEL_1_ID);
+    const verifiedCompletedIds = verifiedRawIds.filter(
+      (lvlId) => lvlId !== LEVEL_2_ID || hasVerifiedL1,
+    );
+    const hasVerifiedBoth =
+      hasVerifiedL1 && verifiedCompletedIds.includes(LEVEL_2_ID);
+
+    let sanitizedProgression = progCheck.value;
+    if (sanitizedProgression) {
+      const cleanBestResults = { ...sanitizedProgression.bestLevelResults };
+      if (!hasVerifiedL1) {
+        delete cleanBestResults[LEVEL_2_ID];
+      }
+      sanitizedProgression = {
+        ...sanitizedProgression,
+        completedLevelIds: verifiedCompletedIds,
+        unlockedLevelIds: hasVerifiedL1
+          ? Array.from(new Set([...sanitizedProgression.unlockedLevelIds, LEVEL_1_ID, LEVEL_2_ID]))
+          : [LEVEL_1_ID],
+        bestLevelResults: cleanBestResults,
+        latestLevel2Result: hasVerifiedL1 ? sanitizedProgression.latestLevel2Result : null,
+        gameCompletionState: hasVerifiedBoth
+          ? sanitizedProgression.gameCompletionState
+          : {
+              gameCompleted: false,
+              firstCompletedAt: null,
+              endingWatched: false,
+              endingViewCount: 0,
+              bestOverallScore: null,
+              bestOverallPercentage: null,
+              bestMasteryTitle: null,
+            },
+      };
+    }
 
     return {
       status: 'valid',
@@ -1655,7 +1871,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
         playerState: playerCheck.value,
         heatState: heatCheck.value,
         levelStates: cleanLevelStates,
-        progressionState: progCheck.value,
+        progressionState: sanitizedProgression,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       },
     };
@@ -1720,6 +1936,7 @@ export function cloneSavedHeatState(heatState: SavedHeatState): SavedHeatState {
       ? { ...heatState.performanceState }
       : undefined,
     trialState: heatState.trialState ? { ...heatState.trialState } : undefined,
+    summitTrialState: heatState.summitTrialState ? { ...heatState.summitTrialState } : undefined,
   };
 }
 
@@ -1761,6 +1978,10 @@ export function createNewSaveData(
           unlockedLevelIds: [...progressionState.unlockedLevelIds],
           bestLevelResults: { ...progressionState.bestLevelResults },
           latestLevel1Result: progressionState.latestLevel1Result,
+          latestLevel2Result: progressionState.latestLevel2Result ?? null,
+          gameCompletionState: progressionState.gameCompletionState
+            ? { ...progressionState.gameCompletionState }
+            : undefined,
           unlockedAchievements: progressionState.unlockedAchievements.map((a) => ({ ...a })),
         }
       : undefined,

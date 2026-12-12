@@ -49,6 +49,78 @@ export const ACHIEVEMENT_REGISTRY: readonly AchievementDefinition[] = [
     description: 'Earn a three-star rating (90+ points) in Level 1: Foothill Forge.',
     badgeSymbol: 'III',
   },
+  {
+    id: 'mountain-explorer',
+    title: 'Mountain Explorer',
+    description: 'Enter High Ridge Hearth and begin alpine operations.',
+    badgeSymbol: 'MNT',
+  },
+  {
+    id: 'winter-flame',
+    title: 'Winter Flame',
+    description: 'Complete The Frozen Hearth and stabilize the alpine furnace.',
+    badgeSymbol: 'WNT',
+  },
+  {
+    id: 'gear-architect',
+    title: 'Gear Architect',
+    description: 'Complete The Frozen Transmission compound gear puzzle.',
+    badgeSymbol: 'ARC',
+  },
+  {
+    id: 'wind-conqueror',
+    title: 'Wind Conqueror',
+    description: 'Complete Against the Mountain Wind under sustained alpine gusts.',
+    badgeSymbol: 'WND',
+  },
+  {
+    id: 'steam-pioneer',
+    title: 'Steam Pioneer',
+    description: 'Complete The Mountain Boiling Experiment across all three columns.',
+    badgeSymbol: 'PNE',
+  },
+  {
+    id: 'cold-precision',
+    title: 'Cold Precision',
+    description: 'Complete Precision in the Cold after thermally stabilizing and calibrating the hypsometer.',
+    badgeSymbol: 'CLD',
+  },
+  {
+    id: 'summit-scientist',
+    title: 'Summit Scientist',
+    description: 'Complete The Height of the Mountain high-altitude elevation survey.',
+    badgeSymbol: 'SMT',
+  },
+  {
+    id: 'summit-master',
+    title: 'Summit Master',
+    description: 'Complete The Summit Master’s Trial and conquer Level 2: High Ridge Hearth.',
+    badgeSymbol: 'MTR',
+  },
+  {
+    id: 'mountain-excellence',
+    title: 'Mountain Excellence',
+    description: 'Achieve Excellent scientific accuracy (within 75 m) in Level 2.',
+    badgeSymbol: 'MEX',
+  },
+  {
+    id: 'alpine-artificer',
+    title: 'Alpine Artificer',
+    description: 'Earn a three-star rating (90+ points) in Level 2: High Ridge Hearth.',
+    badgeSymbol: 'ALP',
+  },
+  {
+    id: 'journey-complete',
+    title: 'Journey Complete',
+    description: 'Successfully complete both Foothill Forge and High Ridge Hearth.',
+    badgeSymbol: 'JRN',
+  },
+  {
+    id: 'grand-master-of-ember',
+    title: 'Grand Master of Ember',
+    description: 'Earn all six stars across both Foothill Forge and High Ridge Hearth.',
+    badgeSymbol: 'GME',
+  },
 ] as const;
 
 export const VALID_ACHIEVEMENT_IDS: ReadonlySet<AchievementId> = new Set(

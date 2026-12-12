@@ -32,6 +32,7 @@ import { EnvironmentStatusHUD } from './EnvironmentStatusHUD';
 import { FurnaceControlPanel } from './FurnaceControlPanel';
 import { GearControlPanel } from './GearControlPanel';
 import { HypsometerControlPanel } from './HypsometerControlPanel';
+import { Level2CompletionScreen } from './Level2CompletionScreen';
 import { LevelCompletionScreen } from './LevelCompletionScreen';
 import { MechanicalStatusHUD } from './MechanicalStatusHUD';
 import { MountainWeatherPanel } from './MountainWeatherPanel';
@@ -93,9 +94,21 @@ interface ForgeOverlayProps {
   onReviewTrialEfficiency: () => void;
   onSubmitForgeMastersTrial: () => void;
   onReviewComparativeAnalysis: () => void;
+  onReviewSummitTrialRequirements: () => void;
+  onVerifySummitMechanicalMastery: () => void;
+  onVerifySummitEnvironmentalMastery: () => void;
+  onVerifySummitScientificPrecision: () => void;
+  onVerifySummitElevationResults: () => void;
+  onReviewSummitEfficiency: () => void;
+  onPrepareFinalScientificReport: () => void;
+  onSubmitSummitMastersTrial: () => void;
+  onOpenFinalGameResults: () => void;
+  onOpenFinalScientificReport: () => void;
+  onWatchEnding: () => void;
   onOpenCompletionScreen: () => void;
   onCloseCompletionScreen: () => void;
   onReplayLevel1: () => void;
+  onReplayLevel2: () => void;
   onContinueToLevelSelectFromCompletion: () => void;
   onViewJournalFromCompletion: () => void;
   onStarRevealSfx: (starIndex: number) => void;
@@ -198,9 +211,21 @@ export function ForgeOverlay({
   onReviewTrialEfficiency,
   onSubmitForgeMastersTrial,
   onReviewComparativeAnalysis,
+  onReviewSummitTrialRequirements,
+  onVerifySummitMechanicalMastery,
+  onVerifySummitEnvironmentalMastery,
+  onVerifySummitScientificPrecision,
+  onVerifySummitElevationResults,
+  onReviewSummitEfficiency,
+  onPrepareFinalScientificReport,
+  onSubmitSummitMastersTrial,
+  onOpenFinalGameResults,
+  onOpenFinalScientificReport,
+  onWatchEnding,
   onOpenCompletionScreen,
   onCloseCompletionScreen,
   onReplayLevel1,
+  onReplayLevel2,
   onContinueToLevelSelectFromCompletion,
   onViewJournalFromCompletion,
   onStarRevealSfx,
@@ -732,7 +757,7 @@ export function ForgeOverlay({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">
-            {levelCompletion.result && (
+            {((!isLevel2 && levelCompletion.result) || (isLevel2 && levelCompletion.level2Result)) && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -742,7 +767,22 @@ export function ForgeOverlay({
                 onMouseEnter={onButtonHover}
                 className="min-h-[36px] px-2.5 py-1 bg-[#281C11]/95 hover:bg-[#3A2717] border border-[#E3A857] text-amber-200 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
               >
-                Trial Report ({levelCompletion.result.stars}★)
+                {isLevel2 && levelCompletion.level2Result
+                  ? `Summit Report (${levelCompletion.level2Result.stars}★)`
+                  : `Trial Report (${levelCompletion.result?.stars ?? 1}★)`}
+              </button>
+            )}
+            {levelCompletion.gameCompletion.gameCompleted && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenFinalGameResults();
+                }}
+                onMouseEnter={onButtonHover}
+                className="min-h-[36px] px-2.5 py-1 bg-[#18222C]/95 hover:bg-[#233240] border border-sky-500/80 text-sky-200 text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              >
+                Final Results
               </button>
             )}
             <button
@@ -798,7 +838,9 @@ export function ForgeOverlay({
             <span className="font-mono-tabular font-semibold text-[#D48349]">
               {heat.tutorialCompleted
                 ? isLevel2
-                  ? 'The Height of the Mountain Complete'
+                  ? levelCompletion.level2Result
+                    ? 'Ember Hypsometer Complete'
+                    : "The Summit Master's Trial Ready"
                   : levelCompletion.result
                     ? 'Level 1 Complete'
                     : 'Forge Calibration Complete'
@@ -1174,6 +1216,15 @@ export function ForgeOverlay({
           onSubmitForgeMastersTrial={onSubmitForgeMastersTrial}
           onOpenCompletionReport={onOpenCompletionScreen}
           onReviewComparativeAnalysis={onReviewComparativeAnalysis}
+          onReviewSummitTrialRequirements={onReviewSummitTrialRequirements}
+          onVerifySummitMechanicalMastery={onVerifySummitMechanicalMastery}
+          onVerifySummitEnvironmentalMastery={onVerifySummitEnvironmentalMastery}
+          onVerifySummitScientificPrecision={onVerifySummitScientificPrecision}
+          onVerifySummitElevationResults={onVerifySummitElevationResults}
+          onReviewSummitEfficiency={onReviewSummitEfficiency}
+          onPrepareFinalScientificReport={onPrepareFinalScientificReport}
+          onSubmitSummitMastersTrial={onSubmitSummitMastersTrial}
+          onOpenFinalScientificReport={onOpenFinalScientificReport}
           onClose={onCloseElevationPanel}
           onButtonHover={onButtonHover}
         />
@@ -1508,7 +1559,7 @@ export function ForgeOverlay({
       )}
 
       {/* Level 1 Completion Evaluation Screen */}
-      {completionScreenOpen && levelCompletion.result && !isPaused && (
+      {completionScreenOpen && !isLevel2 && levelCompletion.result && !isPaused && (
         <LevelCompletionScreen
           result={levelCompletion.result}
           unlockedAchievementCount={levelCompletion.unlockedAchievementCount}
@@ -1518,6 +1569,26 @@ export function ForgeOverlay({
           onContinueToLevelSelect={onContinueToLevelSelectFromCompletion}
           onReplayLevel={onReplayLevel1}
           onViewJournal={onViewJournalFromCompletion}
+          onReturnToMenu={onReturnToMenu}
+          onClose={onCloseCompletionScreen}
+          onStarReveal={onStarRevealSfx}
+          onButtonHover={onButtonHover}
+        />
+      )}
+
+      {/* Level 2 Completion Evaluation Screen */}
+      {completionScreenOpen && isLevel2 && levelCompletion.level2Result && !isPaused && (
+        <Level2CompletionScreen
+          result={levelCompletion.level2Result}
+          gameCompletion={levelCompletion.gameCompletion}
+          unlockedAchievementCount={levelCompletion.unlockedAchievementCount}
+          totalAchievementCount={levelCompletion.totalAchievementCount}
+          reducedMotion={reducedMotion}
+          onOpenFinalGameResults={onOpenFinalGameResults}
+          onOpenFinalScientificReport={onOpenFinalScientificReport}
+          onWatchEnding={onWatchEnding}
+          onReplayLevel2={onReplayLevel2}
+          onContinueToLevelSelect={onContinueToLevelSelectFromCompletion}
           onReturnToMenu={onReturnToMenu}
           onClose={onCloseCompletionScreen}
           onStarReveal={onStarRevealSfx}

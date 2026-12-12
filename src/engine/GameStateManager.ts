@@ -1,5 +1,17 @@
 import { GameState } from './types';
 
+const OVERLAY_STATES = new Set<GameState>([
+  'HOW_TO_PLAY',
+  'SETTINGS',
+  'LEVEL_SELECT',
+  'CONFIRM_NEW_GAME',
+  'CONFIRM_EXIT',
+  'GAME_ENDING',
+  'FINAL_GAME_RESULTS',
+  'FINAL_SCIENTIFIC_REPORT',
+  'CREDITS',
+]);
+
 export class GameStateManager {
   private currentState: GameState = 'MAIN_MENU';
   private returnState: GameState = 'MAIN_MENU';
@@ -15,13 +27,7 @@ export class GameStateManager {
   public setState(nextState: GameState): void {
     if (nextState === this.currentState) return;
 
-    if (
-      nextState === 'HOW_TO_PLAY' ||
-      nextState === 'SETTINGS' ||
-      nextState === 'LEVEL_SELECT' ||
-      nextState === 'CONFIRM_NEW_GAME' ||
-      nextState === 'CONFIRM_EXIT'
-    ) {
+    if (OVERLAY_STATES.has(nextState)) {
       if (
         this.currentState === 'MAIN_MENU' ||
         this.currentState === 'PAUSED' ||
@@ -35,19 +41,19 @@ export class GameStateManager {
   }
 
   public closeOverlay(): GameState {
-    if (
-      this.currentState === 'HOW_TO_PLAY' ||
-      this.currentState === 'SETTINGS' ||
-      this.currentState === 'LEVEL_SELECT' ||
-      this.currentState === 'CONFIRM_NEW_GAME' ||
-      this.currentState === 'CONFIRM_EXIT'
-    ) {
+    if (OVERLAY_STATES.has(this.currentState)) {
       this.currentState = this.returnState;
     }
     return this.currentState;
   }
 
   public isSimulationPaused(): boolean {
-    return this.currentState === 'PAUSED';
+    return (
+      this.currentState === 'PAUSED' ||
+      this.currentState === 'GAME_ENDING' ||
+      this.currentState === 'FINAL_GAME_RESULTS' ||
+      this.currentState === 'FINAL_SCIENTIFIC_REPORT' ||
+      this.currentState === 'CREDITS'
+    );
   }
 }
