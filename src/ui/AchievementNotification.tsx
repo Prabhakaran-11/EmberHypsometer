@@ -1,4 +1,8 @@
 import { useEffect } from 'react';
+import {
+  ACHIEVEMENT_CATEGORY_LABELS,
+  ACHIEVEMENT_RARITY_LABELS,
+} from '../progression/AchievementRegistry';
 import { UnlockedAchievementEvent } from '../progression/LevelResult';
 
 interface AchievementNotificationProps {
@@ -46,13 +50,21 @@ export function AchievementNotification({
       </div>
 
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
-          Achievement Unlocked
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
+            Achievement Unlocked
+          </p>
+          <span className="font-mono-tabular text-[10px] uppercase tracking-wider px-1.5 py-0.5 border border-[#8C6239]/70 bg-[#1F1711] text-amber-200">
+            {ACHIEVEMENT_RARITY_LABELS[achievement.rarity]}
+          </span>
+        </div>
         <h3 className="font-display text-sm font-bold text-amber-50 truncate">
           {achievement.title}
         </h3>
         <p className="text-xs text-stone-300 leading-snug">{achievement.description}</p>
+        <p className="text-[10px] text-stone-400">
+          {ACHIEVEMENT_CATEGORY_LABELS[achievement.category]}
+        </p>
       </div>
 
       <button

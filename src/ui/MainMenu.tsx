@@ -9,9 +9,14 @@ interface MainMenuProps {
   corruptedSaveDetected: boolean;
   saveData: SaveData | null;
   gameCompletion: GameCompletionSnapshot;
+  unlockedAchievementCount: number;
+  totalAchievementCount: number;
+  playerDisplayName: string;
   onNewGame: () => void;
   onContinue: () => void;
   onLevelSelect: () => void;
+  onAchievementGallery: () => void;
+  onPerformanceAnalytics: () => void;
   onFinalGameResults: () => void;
   onFinalScientificReport: () => void;
   onWatchEnding: () => void;
@@ -28,9 +33,14 @@ export function MainMenu({
   corruptedSaveDetected,
   saveData,
   gameCompletion,
+  unlockedAchievementCount,
+  totalAchievementCount,
+  playerDisplayName,
   onNewGame,
   onContinue,
   onLevelSelect,
+  onAchievementGallery,
+  onPerformanceAnalytics,
   onFinalGameResults,
   onFinalScientificReport,
   onWatchEnding,
@@ -175,6 +185,33 @@ export function MainMenu({
             >
               Level Selection
             </button>
+
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Player Records">
+              <button
+                type="button"
+                onClick={onAchievementGallery}
+                onMouseEnter={onButtonHover}
+                className="min-h-[40px] px-3 py-2 bg-[#1D1610] hover:bg-[#2A1F16] active:translate-y-px border border-[#8C6239]/75 hover:border-[#E3A857] text-amber-200 text-[11px] font-semibold tracking-[0.08em] uppercase transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap flex items-center justify-between gap-1"
+              >
+                <span>Achievements</span>
+                <span className="font-mono-tabular text-[10px] text-amber-300">
+                  {unlockedAchievementCount}/{totalAchievementCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onPerformanceAnalytics}
+                onMouseEnter={onButtonHover}
+                title={`View analytics & profile for ${playerDisplayName}`}
+                className="min-h-[40px] px-3 py-2 bg-[#141B22] hover:bg-[#1D2833] active:translate-y-px border border-sky-700/70 hover:border-sky-400 text-sky-200 text-[11px] font-semibold tracking-[0.08em] uppercase transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap flex items-center justify-between gap-1"
+              >
+                <span>Analytics</span>
+                <span className="font-mono-tabular text-[10px] text-sky-300 truncate max-w-[54px]">
+                  Profile
+                </span>
+              </button>
+            </div>
 
             {gameCompletion.gameCompleted && (
               <>

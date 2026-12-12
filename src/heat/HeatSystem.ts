@@ -367,7 +367,7 @@ export class HeatSystem {
     this.environment.setProfile(profile.environment);
     this.resetForgeSimulation();
     if (resetProgressionRun) {
-      this.progression.resetForReplay();
+      this.progression.resetForReplay(profile.levelId);
       if (profile.levelId === LEVEL_2_ID) {
         this.progression.achievements.unlock(
           'mountain-explorer',
@@ -1986,6 +1986,13 @@ export class HeatSystem {
       );
     } else if (passed) {
       this.comparison.syncFromJournalEntries(snap.journalEntries, this.activeLevelId);
+      if (res.submittedEntry) {
+        this.progression.recordElevationExperiment({
+          levelId: this.activeLevelId,
+          entry: res.submittedEntry,
+          passed: true,
+        });
+      }
       if (this.activeLevelId === LEVEL_1_ID) {
         this.progression.achievements.unlock(
           'height-seeker',
@@ -2011,6 +2018,15 @@ export class HeatSystem {
         );
       }
     } else {
+      if (res.submittedEntry) {
+        this.progression.recordElevationExperiment({
+          levelId: this.activeLevelId,
+          entry: res.submittedEntry,
+          passed: false,
+        });
+      } else {
+        this.progression.recordRejectedElevationAttempt(this.activeLevelId);
+      }
       const maxErr = this.elevationConfig.accuracyThresholds.acceptableMaxErrorM;
       warning = this.emitWarning(
         'elevation_recalibration_needed',
@@ -3883,6 +3899,7 @@ export class HeatSystem {
       summitTrial: saved.summitTrialState,
       progression: saved.progressionState,
       completedLevelIdsFromRoot: saved.completedLevelIdsFromRoot,
+      journalEntries: restoredElev.journalEntries,
     });
 
     if (this.activeLevelId === LEVEL_1_ID) {

@@ -1,3 +1,9 @@
+import {
+  PersistedPlayerAnalyticsState,
+  PlayerAnalyticsCoordinator,
+  PlayerAnalyticsSnapshot,
+} from '../analytics/PlayerAnalyticsCoordinator';
+import { ScientificJournalEntry } from '../elevation/ElevationState';
 import { PLAYABLE_LEVELS } from '../levels/levelRegistry';
 import { clamp } from '../utils/math';
 import { AchievementManager, PersistedAchievementEntry } from './AchievementManager';
@@ -42,6 +48,7 @@ export interface PersistedProgressionState {
   readonly latestLevel2Result?: LevelCompletionResult | null;
   readonly gameCompletionState?: PersistedGameCompletionState;
   readonly unlockedAchievements: readonly PersistedAchievementEntry[];
+  readonly analyticsState?: PersistedPlayerAnalyticsState;
 }
 
 export interface PersistedTrialState {
@@ -68,6 +75,7 @@ export class LevelProgressionManager {
   public readonly level2Controller: Level2CompletionController;
   public readonly gameCompletion: GameCompletionController;
   public readonly achievements: AchievementManager;
+  public readonly analytics: PlayerAnalyticsCoordinator;
 
   private completedLevelIds: Set<string> = new Set();
   private unlockedLevelIds: Set<string> = new Set([LEVEL_1_ID]);
@@ -90,6 +98,7 @@ export class LevelProgressionManager {
     this.level2Controller = new Level2CompletionController();
     this.gameCompletion = new GameCompletionController();
     this.achievements = new AchievementManager();
+    this.analytics = new PlayerAnalyticsCoordinator();
   }
 
   public getTrialState(): TrialState {
@@ -388,14 +397,37 @@ export class LevelProgressionManager {
       tryUnlock('grand-master-of-ember');
     }
 
-    return {
-      ok: true,
-      reason: null,
+    const analyticsOutcome = this.analytics.recordCompletedPlaythrough({
       result: {
         ...result,
         unlockedAchievements: this.achievements.getRecords().filter((r) => r.unlocked),
         newlyUnlockedAchievementIds: newlyUnlocked,
       },
+      meanBoilingTempC: elev.meanBoilingTempC,
+      calculatedPressureKpa: elev.calculatedPressureKpa,
+      tempUncertaintyC: elev.uncertaintyC,
+      gameCompletion: completionOutcome.snapshot,
+      campaignJustCompleted: completionOutcome.newlyCompleted,
+      achievements: this.achievements,
+      activeTimeSeconds: activeTime,
+    });
+    for (const achId of analyticsOutcome.newlyUnlocked) {
+      if (!newlyUnlocked.includes(achId)) {
+        newlyUnlocked.push(achId);
+      }
+    }
+
+    const finalResult: LevelCompletionResult = {
+      ...result,
+      unlockedAchievements: this.achievements.getRecords().filter((r) => r.unlocked),
+      newlyUnlockedAchievementIds: newlyUnlocked,
+    };
+    this.latestLevel1Result = finalResult;
+
+    return {
+      ok: true,
+      reason: null,
+      result: finalResult,
       newlyUnlockedAchievements: newlyUnlocked,
       gameJustCompleted: completionOutcome.newlyCompleted,
       shouldAutoPlayEnding: false,
@@ -491,6 +523,26 @@ export class LevelProgressionManager {
       }
     }
 
+    const analyticsOutcome = this.analytics.recordCompletedPlaythrough({
+      result: {
+        ...baseResult,
+        unlockedAchievements: this.achievements.getRecords().filter((r) => r.unlocked),
+        newlyUnlockedAchievementIds: newlyUnlocked,
+      },
+      meanBoilingTempC: elev.meanBoilingTempC,
+      calculatedPressureKpa: elev.calculatedPressureKpa,
+      tempUncertaintyC: elev.uncertaintyC,
+      gameCompletion: completionOutcome.snapshot,
+      campaignJustCompleted: completionOutcome.newlyCompleted,
+      achievements: this.achievements,
+      activeTimeSeconds: activeTime,
+    });
+    for (const achId of analyticsOutcome.newlyUnlocked) {
+      if (!newlyUnlocked.includes(achId)) {
+        newlyUnlocked.push(achId);
+      }
+    }
+
     const finalResult: LevelCompletionResult = {
       ...baseResult,
       unlockedAchievements: this.achievements.getRecords().filter((r) => r.unlocked),
@@ -523,6 +575,12 @@ export class LevelProgressionManager {
     const level2Completed = this.completedLevelIds.has(LEVEL_2_ID);
     const level2Unlocked = this.isLevelUnlocked(LEVEL_2_ID);
 
+    const gameCompletion = this.getGameCompletionSnapshot();
+    const analytics = this.analytics.getSnapshot({
+      achievements: this.achievements,
+      gameCompletion,
+    });
+
     return {
       trial: this.getTrialState(),
       checklist,
@@ -533,7 +591,8 @@ export class LevelProgressionManager {
       level2LiveScorePreview,
       result: this.latestLevel1Result,
       level2Result: this.latestLevel2Result,
-      gameCompletion: this.getGameCompletionSnapshot(),
+      gameCompletion,
+      analytics,
       achievements: allAchievements,
       unlockedAchievementCount: allAchievements.filter((a) => a.unlocked).length,
       totalAchievementCount: allAchievements.length,
@@ -547,11 +606,44 @@ export class LevelProgressionManager {
     };
   }
 
+  public recordElevationExperiment(params: {
+    levelId: string;
+    entry: ScientificJournalEntry;
+    passed: boolean;
+  }): { recorded: boolean; newlyUnlocked: AchievementId[] } {
+    return this.analytics.recordElevationSubmission({
+      levelId: params.levelId,
+      entry: params.entry,
+      passed: params.passed,
+      achievements: this.achievements,
+      activeTimeSeconds: this.tracker.getActiveDurationSeconds(),
+      gameCompletion: this.getGameCompletionSnapshot(),
+    });
+  }
+
+  public recordRejectedElevationAttempt(levelId: string): void {
+    const key = `rejected-${this.analytics.getActiveRunKey()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    this.analytics.lifetimeTracker.recordElevationSubmission(
+      key,
+      'recalibration_required',
+      false,
+    );
+    void levelId;
+  }
+
+  public getAnalyticsSnapshot(): PlayerAnalyticsSnapshot {
+    return this.analytics.getSnapshot({
+      achievements: this.achievements,
+      gameCompletion: this.getGameCompletionSnapshot(),
+    });
+  }
+
   /**
    * Resets per-run trial and tracker state when replaying a level,
-   * while preserving permanent unlocks, best scores, game completion, and achievements.
+   * while preserving permanent unlocks, best scores, game completion,
+   * achievements, profile, lifetime stats, history, and personal records.
    */
-  public resetForReplay(): void {
+  public resetForReplay(levelId: string = LEVEL_1_ID): void {
     this.tracker.reset();
     this.trialState = {
       journalReviewed: false,
@@ -562,10 +654,12 @@ export class LevelProgressionManager {
     };
     this.level2Controller.reset();
     this.achievements.clearPendingNotifications();
+    this.analytics.startNewActiveRun(levelId);
   }
 
   /**
-   * Complete reset used ONLY when starting a brand-new game from Confirm New Game.
+   * Complete reset used ONLY when starting a brand-new game from Confirm New Game
+   * or explicit Reset All Player Data confirmation.
    */
   public resetAll(): void {
     this.tracker.reset();
@@ -584,6 +678,7 @@ export class LevelProgressionManager {
     };
     this.level2Controller.reset();
     this.gameCompletion.resetAll();
+    this.analytics.resetAll();
   }
 
   public serializeTrial(): PersistedTrialState {
@@ -609,6 +704,7 @@ export class LevelProgressionManager {
       latestLevel2Result: this.latestLevel2Result,
       gameCompletionState: this.gameCompletion.serialize(),
       unlockedAchievements: this.achievements.serialize(),
+      analyticsState: this.analytics.serialize(),
     };
   }
 
@@ -662,6 +758,7 @@ export class LevelProgressionManager {
     summitTrial?: PersistedSummitTrialState;
     progression?: PersistedProgressionState;
     completedLevelIdsFromRoot?: readonly string[];
+    journalEntries?: readonly ScientificJournalEntry[];
   }): void {
     this.trialState = params.trial
       ? {
@@ -805,6 +902,23 @@ export class LevelProgressionManager {
         latestLevel1Result: this.latestLevel1Result,
         latestLevel2Result: this.latestLevel2Result,
       });
+
+      if (params.progression.analyticsState) {
+        this.analytics.restore(params.progression.analyticsState);
+      } else {
+        this.analytics.resetAll();
+        this.analytics.migrateFromLegacyRecords({
+          level1Best: this.bestLevelResults[LEVEL_1_ID] ?? null,
+          level2Best: this.bestLevelResults[LEVEL_2_ID] ?? null,
+          latestLevel1Result: this.latestLevel1Result,
+          latestLevel2Result: this.latestLevel2Result,
+          journalEntries: params.journalEntries ?? [],
+          gameCompletion: this.getGameCompletionSnapshot(),
+          achievements: this.achievements,
+        });
+      }
+    } else {
+      this.analytics.resetAll();
     }
   }
 }

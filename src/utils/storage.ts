@@ -1,3 +1,7 @@
+import {
+  PersistedPlayerAnalyticsState,
+  PlayerAnalyticsCoordinator,
+} from '../analytics/PlayerAnalyticsCoordinator';
 import { DEFAULT_AIRFLOW_CONFIG } from '../heat/AirflowConfiguration';
 import { BellowsCyclePhase, isValidBellowsCyclePhase } from '../heat/AirflowState';
 import { FurnaceOperatingState, isValidFurnaceOperatingState } from '../heat/FurnaceState';
@@ -39,6 +43,7 @@ import { LevelScientificSummaryRecord } from '../elevation/ComparativeExperiment
 import { getScientificProfileForLevel } from '../elevation/LevelScientificConfiguration';
 import { PersistedComparisonState } from '../elevation/ScientificComparisonController';
 import {
+  AchievementManager,
   PersistedAchievementEntry,
 } from '../progression/AchievementManager';
 import { isValidAchievementId } from '../progression/AchievementRegistry';
@@ -1506,6 +1511,10 @@ function parseSavedProgressionState(
       id: a.id,
       unlockedAtSeconds:
         typeof a.unlockedAtSeconds === 'number' ? Math.max(0, a.unlockedAtSeconds) : null,
+      unlockedAtIso:
+        typeof a.unlockedAtIso === 'string' && a.unlockedAtIso.trim().length > 0
+          ? a.unlockedAtIso
+          : null,
     });
   }
 
@@ -1522,6 +1531,16 @@ function parseSavedProgressionState(
     return { valid: false };
   }
 
+  let cleanAnalytics: PersistedPlayerAnalyticsState | undefined;
+  if (c.analyticsState !== undefined) {
+    if (!c.analyticsState || typeof c.analyticsState !== 'object') {
+      return { valid: false };
+    }
+    const coord = new PlayerAnalyticsCoordinator();
+    coord.restore(c.analyticsState as Partial<PersistedPlayerAnalyticsState>);
+    cleanAnalytics = coord.serialize();
+  }
+
   return {
     valid: true,
     value: {
@@ -1532,6 +1551,7 @@ function parseSavedProgressionState(
       latestLevel2Result: l2Check.value,
       gameCompletionState: gameCompCheck.value,
       unlockedAchievements: cleanAchievements,
+      analyticsState: cleanAnalytics,
     },
   };
 }
@@ -1756,6 +1776,7 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
       parsed.schemaVersion !== 1 &&
       parsed.schemaVersion !== 2 &&
       parsed.schemaVersion !== 3 &&
+      parsed.schemaVersion !== 4 &&
       parsed.schemaVersion !== SAVE_SCHEMA_VERSION
     ) {
       return { status: 'corrupted', saveData: null };
@@ -1859,6 +1880,76 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
               bestMasteryTitle: null,
             },
       };
+
+      if (!sanitizedProgression.analyticsState) {
+        const journalEntries: ScientificJournalEntry[] = [];
+        const seenJournalIds = new Set<string>();
+        const pushEntries = (entries?: readonly ScientificJournalEntry[]) => {
+          if (!entries) return;
+          for (const e of entries) {
+            const key = `${e.levelId ?? ''}:${e.id}:${e.entryNumber}`;
+            if (!seenJournalIds.has(key)) {
+              seenJournalIds.add(key);
+              journalEntries.push(e);
+            }
+          }
+        };
+        pushEntries(heatCheck.value?.elevationState?.journalEntries);
+        if (cleanLevelStates) {
+          for (const entry of Object.values(cleanLevelStates)) {
+            pushEntries(entry.heatState?.elevationState?.journalEntries);
+          }
+        }
+
+        const coord = new PlayerAnalyticsCoordinator();
+        const achMgr = new AchievementManager();
+        achMgr.restore(sanitizedProgression.unlockedAchievements);
+        const bestL1 = cleanBestResults[LEVEL_1_ID] ?? null;
+        const bestL2 = cleanBestResults[LEVEL_2_ID] ?? null;
+        const l1Score = bestL1?.bestScore ?? null;
+        const l2Score = bestL2?.bestScore ?? null;
+        const combined =
+          hasVerifiedBoth && l1Score !== null && l2Score !== null ? l1Score + l2Score : null;
+        coord.migrateFromLegacyRecords({
+          level1Best: bestL1,
+          level2Best: bestL2,
+          latestLevel1Result: sanitizedProgression.latestLevel1Result,
+          latestLevel2Result: hasVerifiedL1 ? sanitizedProgression.latestLevel2Result ?? null : null,
+          journalEntries,
+          gameCompletion: {
+            gameCompleted: hasVerifiedBoth,
+            firstCompletedAt: sanitizedProgression.gameCompletionState?.firstCompletedAt ?? null,
+            endingWatched: Boolean(sanitizedProgression.gameCompletionState?.endingWatched),
+            endingViewCount: sanitizedProgression.gameCompletionState?.endingViewCount ?? 0,
+            combinedScore: combined,
+            maxCombinedScore: 200,
+            overallPercentage: combined !== null ? Math.round((combined / 200) * 1000) / 10 : null,
+            totalStarsEarned: (bestL1?.bestStars ?? 0) + (bestL2?.bestStars ?? 0),
+            maxTotalStars: 6,
+            totalCompletedObjectives: (hasVerifiedL1 ? 50 : 0) + (hasVerifiedBoth ? 60 : 0),
+            maxTotalObjectives: 110,
+            totalActiveDurationSeconds: null,
+            combinedCharcoalConsumed: null,
+            combinedWaterConsumedMl: null,
+            masteryTitle: sanitizedProgression.gameCompletionState?.bestMasteryTitle ?? null,
+            masterySummary: null,
+            bestOverallScore: sanitizedProgression.gameCompletionState?.bestOverallScore ?? combined,
+            bestOverallPercentage:
+              sanitizedProgression.gameCompletionState?.bestOverallPercentage ?? null,
+            bestMasteryTitle: sanitizedProgression.gameCompletionState?.bestMasteryTitle ?? null,
+            level1Best: bestL1,
+            level2Best: bestL2,
+            latestLevel1Result: sanitizedProgression.latestLevel1Result,
+            latestLevel2Result: hasVerifiedL1 ? sanitizedProgression.latestLevel2Result ?? null : null,
+          },
+          achievements: achMgr,
+        });
+        sanitizedProgression = {
+          ...sanitizedProgression,
+          unlockedAchievements: achMgr.serialize(),
+          analyticsState: coord.serialize(),
+        };
+      }
     }
 
     return {
@@ -1983,6 +2074,7 @@ export function createNewSaveData(
             ? { ...progressionState.gameCompletionState }
             : undefined,
           unlockedAchievements: progressionState.unlockedAchievements.map((a) => ({ ...a })),
+          analyticsState: progressionState.analyticsState,
         }
       : undefined,
     updatedAt: new Date().toISOString(),

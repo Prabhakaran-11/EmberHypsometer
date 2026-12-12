@@ -21,6 +21,8 @@ import { HowToPlayModal } from './HowToPlayModal';
 import { LevelSelectModal } from './LevelSelectModal';
 import { MainMenu } from './MainMenu';
 import { SettingsModal } from './SettingsModal';
+import { AchievementGallery } from './analytics/AchievementGallery';
+import { PerformanceAnalyticsDashboard } from './analytics/PerformanceAnalyticsDashboard';
 
 const defaultHeatSystem = new HeatSystem();
 
@@ -164,9 +166,14 @@ export function GameViewport() {
               corruptedSaveDetected={snapshot.corruptedSaveDetected}
               saveData={snapshot.saveData}
               gameCompletion={snapshot.levelCompletion.gameCompletion}
+              unlockedAchievementCount={snapshot.levelCompletion.unlockedAchievementCount}
+              totalAchievementCount={snapshot.levelCompletion.totalAchievementCount}
+              playerDisplayName={snapshot.levelCompletion.analytics.profile.displayName}
               onNewGame={() => engine?.requestNewGame()}
               onContinue={() => engine?.continueGame()}
               onLevelSelect={() => engine?.openLevelSelect()}
+              onAchievementGallery={() => engine?.openAchievementGallery()}
+              onPerformanceAnalytics={() => engine?.openPerformanceAnalytics()}
               onFinalGameResults={() => engine?.openFinalGameResults()}
               onFinalScientificReport={() => engine?.openFinalScientificReport()}
               onWatchEnding={() => engine?.openGameEnding()}
@@ -382,6 +389,49 @@ export function GameViewport() {
             <FinalScientificReport
               report={snapshot.finalScientificReport}
               onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'ACHIEVEMENT_GALLERY' && (
+            <AchievementGallery
+              achievements={snapshot.levelCompletion.achievements}
+              analytics={snapshot.levelCompletion.analytics}
+              gameCompletion={snapshot.levelCompletion.gameCompletion}
+              onOpenAnalytics={() => engine?.openPerformanceAnalytics()}
+              onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'PERFORMANCE_ANALYTICS' && (
+            <PerformanceAnalyticsDashboard
+              analytics={snapshot.levelCompletion.analytics}
+              achievements={snapshot.levelCompletion.achievements}
+              currentRunMetrics={snapshot.levelCompletion.metrics}
+              currentLevelName={
+                PLAYABLE_LEVELS.find((l) => l.id === snapshot.activeLevelId)?.shortTitle ??
+                'Foothill Forge'
+              }
+              gameCompletion={snapshot.levelCompletion.gameCompletion}
+              reducedMotion={snapshot.settings.reducedMotion}
+              onSaveDisplayName={(name) => engine?.updatePlayerDisplayName(name)}
+              onRequestResetAll={() => engine?.requestResetAllPlayerData()}
+              onOpenAchievementGallery={() => engine?.openAchievementGallery()}
+              onClose={() => engine?.closeOverlay()}
+              onButtonHover={handleHover}
+            />
+          )}
+
+          {snapshot.gameState === 'CONFIRM_RESET_PROFILE' && (
+            <ConfirmDialog
+              kicker="Irreversible Profile Action"
+              title="Reset All Player Data?"
+              message="This will permanently erase your custom player profile, lifetime statistics, gameplay history, personal records, validated experiments, saved level progress, and all 30 achievements."
+              confirmLabel="Erase All Player Data"
+              cancelLabel="Cancel"
+              onConfirm={() => engine?.confirmResetAllPlayerData()}
+              onCancel={() => engine?.closeOverlay()}
               onButtonHover={handleHover}
             />
           )}

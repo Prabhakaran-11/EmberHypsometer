@@ -116,6 +116,11 @@ export class GameEngine {
         completedLevelIdsFromRoot: this.saveData.completedLevelIds,
       });
       this.syncCrossLevelComparisonFromSave();
+    } else {
+      const draftName = this.loadDraftProfileName();
+      if (draftName) {
+        this.heatSystem.progression.analytics.setDisplayName(draftName);
+      }
     }
 
     this.forgePreviewScene = new ForgePreviewScene();
@@ -460,6 +465,7 @@ export class GameEngine {
                     : undefined,
                   unlockedAchievements:
                     this.saveData.progressionState.unlockedAchievements.map((a) => ({ ...a })),
+                  analyticsState: this.saveData.progressionState.analyticsState,
                 }
               : undefined,
           }
@@ -670,7 +676,11 @@ export class GameEngine {
     this.physics.reset();
     this.heatSystem.setActiveLevel(levelId, true);
     if (!preserveProgression) {
+      const prevName = this.saveData === null ? this.loadDraftProfileName() : null;
       this.heatSystem.progression.resetAll();
+      if (prevName) {
+        this.heatSystem.progression.analytics.setDisplayName(prevName);
+      }
       this.heatSystem.comparison.resetAll();
       this.lastNotifiedAchievementId = null;
     } else {
@@ -874,6 +884,11 @@ export class GameEngine {
         completedLevelIdsFromRoot: this.saveData.completedLevelIds,
       });
       this.syncCrossLevelComparisonFromSave();
+    } else {
+      const draftName = this.loadDraftProfileName();
+      if (draftName) {
+        this.heatSystem.progression.analytics.setDisplayName(draftName);
+      }
     }
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
@@ -1806,6 +1821,85 @@ export class GameEngine {
     this.notify();
   }
 
+  public openAchievementGallery(): void {
+    this.audio.playUiClick();
+    this.refreshSaveInspection();
+    if (this.saveData?.progressionState) {
+      this.heatSystem.progression.restore({
+        progression: this.saveData.progressionState,
+        completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+      });
+    }
+    this.stateManager.setState('ACHIEVEMENT_GALLERY');
+    this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    this.notify();
+  }
+
+  public openPerformanceAnalytics(): void {
+    this.audio.playUiClick();
+    this.refreshSaveInspection();
+    if (this.saveData?.progressionState) {
+      this.heatSystem.progression.restore({
+        progression: this.saveData.progressionState,
+        completedLevelIdsFromRoot: this.saveData.completedLevelIds,
+      });
+    }
+    this.stateManager.setState('PERFORMANCE_ANALYTICS');
+    this.audio.setSimulationState(this.isGameplaySceneActive(), true);
+    this.notify();
+  }
+
+  public updatePlayerDisplayName(nextName: string): void {
+    const updated = this.heatSystem.progression.analytics.setDisplayName(nextName);
+    if (this.saveData) {
+      this.persistProgressionOnly();
+    } else {
+      this.saveDraftProfileName(updated.displayName);
+    }
+    this.audio.playUiClick();
+    this.notify();
+  }
+
+  public requestResetAllPlayerData(): void {
+    this.audio.playUiClick();
+    this.stateManager.setState('CONFIRM_RESET_PROFILE');
+    this.notify();
+  }
+
+  public confirmResetAllPlayerData(): void {
+    this.audio.playUiClick();
+    clearSaveData();
+    this.saveDraftProfileName('');
+    this.saveData = null;
+    this.corruptedSaveDetected = false;
+    this.lastNotifiedAchievementId = null;
+    this.heatSystem.reset();
+    this.stateManager.setState('MAIN_MENU');
+    this.audio.setSimulationState(false, false);
+    this.notify();
+  }
+
+  private loadDraftProfileName(): string | null {
+    try {
+      const val = window.localStorage.getItem('ember_hypsometer_profile_name_v1');
+      return val && val.trim().length > 0 ? val : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveDraftProfileName(name: string): void {
+    try {
+      if (!name) {
+        window.localStorage.removeItem('ember_hypsometer_profile_name_v1');
+      } else {
+        window.localStorage.setItem('ember_hypsometer_profile_name_v1', name);
+      }
+    } catch {
+      // Ignore storage errors cleanly
+    }
+  }
+
   public replayLevel(levelId: string): void {
     const level = PLAYABLE_LEVELS.find((lvl) => lvl.id === levelId);
     if (!level) return;
@@ -1859,6 +1953,11 @@ export class GameEngine {
         completedLevelIdsFromRoot: this.saveData.completedLevelIds,
       });
       this.syncCrossLevelComparisonFromSave();
+    } else {
+      const draftName = this.loadDraftProfileName();
+      if (draftName) {
+        this.heatSystem.progression.analytics.setDisplayName(draftName);
+      }
     }
     this.sceneManager.switchTo('menu-preview');
     this.stateManager.setState('MAIN_MENU');
@@ -2940,7 +3039,10 @@ export class GameEngine {
         state === 'CONFIRM_EXIT' ||
         state === 'FINAL_GAME_RESULTS' ||
         state === 'FINAL_SCIENTIFIC_REPORT' ||
-        state === 'CREDITS'
+        state === 'CREDITS' ||
+        state === 'ACHIEVEMENT_GALLERY' ||
+        state === 'PERFORMANCE_ANALYTICS' ||
+        state === 'CONFIRM_RESET_PROFILE'
       ) {
         this.closeOverlay();
       } else if (state === 'FORGE_PREVIEW') {

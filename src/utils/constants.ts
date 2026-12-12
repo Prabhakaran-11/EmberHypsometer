@@ -3,10 +3,10 @@ export const LOGICAL_HEIGHT = 720;
 export const LOGICAL_ASPECT_RATIO = LOGICAL_WIDTH / LOGICAL_HEIGHT;
 
 export const GAME_TITLE = 'Ember Hypsometer';
-export const GAME_VERSION = '0.16.0';
-export const GAME_PHASE = 'Phase 16';
+export const GAME_VERSION = '0.17.0';
+export const GAME_PHASE = 'Phase 17';
 
-export const SAVE_SCHEMA_VERSION = 4;
+export const SAVE_SCHEMA_VERSION = 5;
 export const SETTINGS_SCHEMA_VERSION = 2;
 
 export const MAX_DELTA_TIME = 0.05;

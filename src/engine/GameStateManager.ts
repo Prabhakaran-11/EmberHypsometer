@@ -6,10 +6,13 @@ const OVERLAY_STATES = new Set<GameState>([
   'LEVEL_SELECT',
   'CONFIRM_NEW_GAME',
   'CONFIRM_EXIT',
+  'CONFIRM_RESET_PROFILE',
   'GAME_ENDING',
   'FINAL_GAME_RESULTS',
   'FINAL_SCIENTIFIC_REPORT',
   'CREDITS',
+  'ACHIEVEMENT_GALLERY',
+  'PERFORMANCE_ANALYTICS',
 ]);
 
 export class GameStateManager {
@@ -31,9 +34,11 @@ export class GameStateManager {
       if (
         this.currentState === 'MAIN_MENU' ||
         this.currentState === 'PAUSED' ||
-        this.currentState === 'FORGE_PREVIEW'
+        this.currentState === 'FORGE_PREVIEW' ||
+        this.currentState === 'PERFORMANCE_ANALYTICS'
       ) {
-        this.returnState = this.currentState === 'FORGE_PREVIEW' ? 'PAUSED' : this.currentState;
+        this.returnState =
+          this.currentState === 'FORGE_PREVIEW' ? 'PAUSED' : this.currentState;
       }
     }
 
@@ -53,7 +58,10 @@ export class GameStateManager {
       this.currentState === 'GAME_ENDING' ||
       this.currentState === 'FINAL_GAME_RESULTS' ||
       this.currentState === 'FINAL_SCIENTIFIC_REPORT' ||
-      this.currentState === 'CREDITS'
+      this.currentState === 'CREDITS' ||
+      this.currentState === 'ACHIEVEMENT_GALLERY' ||
+      this.currentState === 'PERFORMANCE_ANALYTICS' ||
+      this.currentState === 'CONFIRM_RESET_PROFILE'
     );
   }
 }

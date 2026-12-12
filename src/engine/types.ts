@@ -23,13 +23,16 @@ export type GameState =
   | 'SETTINGS'
   | 'CONFIRM_NEW_GAME'
   | 'CONFIRM_EXIT'
+  | 'CONFIRM_RESET_PROFILE'
   | 'EXITED'
   | 'FORGE_PREVIEW'
   | 'PAUSED'
   | 'GAME_ENDING'
   | 'FINAL_GAME_RESULTS'
   | 'FINAL_SCIENTIFIC_REPORT'
-  | 'CREDITS';
+  | 'CREDITS'
+  | 'ACHIEVEMENT_GALLERY'
+  | 'PERFORMANCE_ANALYTICS';
 
 export type SceneId = 'menu-preview' | 'forge-preview' | 'high-ridge-hearth';
 

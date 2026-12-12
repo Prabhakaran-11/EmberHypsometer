@@ -1,3 +1,4 @@
+import type { PlayerAnalyticsSnapshot } from '../analytics/PlayerAnalyticsCoordinator';
 import { ElevationAccuracyCategory } from '../elevation/ElevationState';
 
 export type StarRating = 1 | 2 | 3;
@@ -16,6 +17,17 @@ export type OverallMasteryTitle =
   | 'Distinguished Artificer'
   | 'Mountain Scholar'
   | 'Forge Explorer';
+
+export type AchievementCategory =
+  | 'exploration'
+  | 'thermal_mastery'
+  | 'mechanical_mastery'
+  | 'scientific_mastery'
+  | 'resource_management'
+  | 'progression'
+  | 'exceptional_performance';
+
+export type AchievementRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export type AchievementId =
   | 'first-flame'
@@ -37,29 +49,51 @@ export type AchievementId =
   | 'mountain-excellence'
   | 'alpine-artificer'
   | 'journey-complete'
-  | 'grand-master-of-ember';
+  | 'grand-master-of-ember'
+  | 'charcoal-strategist'
+  | 'water-guardian'
+  | 'mechanical-perfection'
+  | 'thermal-guardian'
+  | 'silent-scholar'
+  | 'precision-master'
+  | 'scientific-veteran'
+  | 'forge-veteran'
+  | 'double-excellence'
+  | 'legendary-artificer';
 
 export interface AchievementDefinition {
   readonly id: AchievementId;
   readonly title: string;
   readonly description: string;
+  readonly requirement: string;
   readonly badgeSymbol: string;
+  readonly category: AchievementCategory;
+  readonly rarity: AchievementRarity;
+  readonly targetCount?: number;
 }
 
 export interface AchievementRecord {
   readonly id: AchievementId;
   readonly title: string;
   readonly description: string;
+  readonly requirement: string;
   readonly badgeSymbol: string;
+  readonly category: AchievementCategory;
+  readonly rarity: AchievementRarity;
+  readonly targetCount?: number;
   readonly unlocked: boolean;
   readonly unlockedAtSeconds: number | null;
+  readonly unlockedAtIso: string | null;
 }
 
 export interface UnlockedAchievementEvent {
   readonly id: AchievementId;
   readonly title: string;
   readonly description: string;
+  readonly requirement: string;
   readonly badgeSymbol: string;
+  readonly category: AchievementCategory;
+  readonly rarity: AchievementRarity;
 }
 
 export interface PerformanceMetrics {
@@ -294,6 +328,7 @@ export interface LevelCompletionSnapshot {
   readonly result: LevelCompletionResult | null;
   readonly level2Result: LevelCompletionResult | null;
   readonly gameCompletion: GameCompletionSnapshot;
+  readonly analytics: PlayerAnalyticsSnapshot;
   readonly achievements: readonly AchievementRecord[];
   readonly unlockedAchievementCount: number;
   readonly totalAchievementCount: number;
