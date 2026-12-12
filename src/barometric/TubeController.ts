@@ -80,6 +80,7 @@ export class TubeController {
     tubeId: TubeId,
     boilingPointC: number,
     simTimeSeconds: number,
+    hideReferenceValues = false,
   ) {
     this.selectedTubeId = tubeId;
     this.panelInspected = true;
@@ -91,6 +92,7 @@ export class TubeController {
       waterMl: inventory.getTubeWaterMl(tubeId),
       isBoiling: tube.getIsBoiling(),
       simTimeSeconds,
+      hideReferenceValues,
     });
     if (
       outcome.ok &&
@@ -107,12 +109,13 @@ export class TubeController {
     dt: number,
     tubes: Record<TubeId, BarometricTube>,
     recorder: MeasurementRecorder,
+    externalHoldGateMet = true,
   ): { allThreeBoiling: boolean; justCompletedExperiment: boolean } {
     const allThreeBoiling = BAROMETRIC_TUBE_DESCRIPTORS.every(
       (desc) => tubes[desc.id].getIsStableBoiling(),
     );
 
-    if (allThreeBoiling) {
+    if (allThreeBoiling && externalHoldGateMet) {
       this.stableBoilingHoldSeconds = Math.min(
         this.config.stableBoilingHoldSeconds,
         this.stableBoilingHoldSeconds + Math.max(0, dt),

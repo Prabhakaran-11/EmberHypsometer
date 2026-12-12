@@ -1,4 +1,5 @@
 import { TubeId } from '../barometric/BarometricConfiguration';
+import { ColdSensorDriftSnapshot } from './ColdSensorDriftModel';
 import {
   HypsometerProbeSource,
   ReferenceStandardId,
@@ -49,6 +50,8 @@ export interface RecordedHypsometerMeasurement {
   readonly waterMlAtRecord: number;
 }
 
+export type MeasurementConsistencyRating = 'excellent' | 'good' | 'fair' | 'inconsistent' | 'incomplete';
+
 export interface MeasurementAnalysisResult {
   readonly count: number;
   readonly meanTempC: number | null;
@@ -58,8 +61,12 @@ export interface MeasurementAnalysisResult {
   readonly stdDevC: number | null;
   readonly uncertaintyC: number | null;
   readonly consistent: boolean;
+  readonly consistencyRating: MeasurementConsistencyRating;
+  readonly consistencyLabel: string;
   readonly uncertaintyLabel: string;
   readonly summaryText: string;
+  readonly uncertaintyVsConfidenceNote: string;
+  readonly repeatedObservationsNote: string;
 }
 
 export interface ReadOnlyElevationInputData {
@@ -116,6 +123,10 @@ export interface HypsometerSnapshot {
   readonly hintLevel: number;
   readonly maxHints: number;
   readonly currentHintText: string | null;
+  readonly coldDrift: ColdSensorDriftSnapshot;
+  readonly hideReferenceValues: boolean;
+  readonly acceptableCalibrationErrorC: number;
+  readonly measurementNoiseAmplitudeC: number;
   readonly activeStatusNotice: string | null;
   readonly elevationInputReady: ReadOnlyElevationInputData;
 }

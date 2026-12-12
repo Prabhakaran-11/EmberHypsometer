@@ -249,11 +249,12 @@ export class GameEngine {
         mountainWindChallengeCompleted: mechSnap.mountainStability.challengeCompleted,
       },
       barometricState: (() => {
-        const baro = this.heatSystem.barometric.getSnapshot();
+        const baro = this.heatSystem.barometric.getSnapshot(false);
         return {
           atmosphericPressureKpa: baro.atmosphericPressureKpa,
           reservoirMl: baro.reservoirMl,
           totalEvaporatedMl: baro.totalEvaporatedMl,
+          totalRefillsPerformed: baro.totalRefillsPerformed,
           selectedTubeId: baro.selectedTubeId,
           stableBoilingHoldSeconds: baro.stableBoilingHoldSeconds,
           panelInspected: baro.panelInspected,
@@ -282,12 +283,26 @@ export class GameEngine {
           analysisCompleted: hypso.analysisCompleted,
           hintLevel: hypso.hintLevel,
           recordedMeasurements: hypso.recordedMeasurements.map((m) => ({ ...m })),
+          coldDrift: this.heatSystem.hypsometer.serializeColdDrift(),
         };
       })(),
       elevationState: this.heatSystem.elevation.getPersistedState(),
+      comparisonState: this.heatSystem.comparison.serialize(),
       performanceState: this.heatSystem.progression.tracker.serialize(),
       trialState: this.heatSystem.progression.serializeTrial(),
     };
+  }
+
+  private syncCrossLevelComparisonFromSave(): void {
+    const level1Entry = this.saveData?.levelStates?.[LEVEL_1_ID]?.heatState;
+    const level1Journal =
+      level1Entry?.elevationState?.journalEntries ??
+      (this.saveData?.currentLevelId === LEVEL_1_ID
+        ? this.saveData.heatState?.elevationState?.journalEntries
+        : undefined);
+    if (level1Journal && level1Journal.length > 0) {
+      this.heatSystem.syncFoothillSummaryFromJournal(level1Journal, LEVEL_1_ID);
+    }
   }
 
   private persistActivePlayerState(): void {
@@ -334,9 +349,10 @@ export class GameEngine {
       : { ...defaultSpawn };
     const heat = this.heatSystem.getSnapshot();
     const mechanics = this.heatSystem.mechanics.getSnapshot();
-    const barometric = this.heatSystem.barometric.getSnapshot();
-    const hypsometer = this.heatSystem.hypsometer.getSnapshot();
+    const barometric = this.heatSystem.getBarometricSnapshot();
+    const hypsometer = this.heatSystem.getHypsometerSnapshot();
     const elevation = this.heatSystem.getElevationSnapshot();
+    const highAltitudeExperiment = this.heatSystem.getHighAltitudeExperimentSnapshot();
     const levelCompletion = this.heatSystem.getLevelCompletionSnapshot();
     const activeAchievementToast = this.heatSystem.progression.achievements.peekNotification();
 
@@ -361,6 +377,7 @@ export class GameEngine {
       barometric,
       hypsometer,
       elevation,
+      highAltitudeExperiment,
       levelCompletion,
       completionScreenOpen: this.completionScreenOpen,
       activeAchievementToast,
@@ -539,6 +556,7 @@ export class GameEngine {
         });
       }
     }
+    this.syncCrossLevelComparisonFromSave();
     this.heatSystem.evaluateObjectives(this.nearbyStationIds);
     this.closeAllStationPanels();
     this.completionScreenOpen = false;
@@ -613,7 +631,10 @@ export class GameEngine {
     this.heatSystem.setActiveLevel(levelId, true);
     if (!preserveProgression) {
       this.heatSystem.progression.resetAll();
+      this.heatSystem.comparison.resetAll();
       this.lastNotifiedAchievementId = null;
+    } else {
+      this.syncCrossLevelComparisonFromSave();
     }
     this.closeAllStationPanels();
     this.completionScreenOpen = false;
@@ -735,6 +756,7 @@ export class GameEngine {
     this.audio.playUiClick();
     this.physics.reset();
     this.heatSystem.setActiveLevel(this.activeLevelId, true);
+    this.syncCrossLevelComparisonFromSave();
     this.closeAllStationPanels();
     this.completionScreenOpen = false;
     this.hoveredStationId = null;
@@ -1014,6 +1036,22 @@ export class GameEngine {
     this.notify();
   }
 
+  public stabilizeHypsometer(): void {
+    if (!this.ensureHypsometerStationInRange('stabilize cold-start sensor drift')) return;
+    const res = this.heatSystem.stabilizeHypsometer();
+    if (res.started) {
+      this.audio.playCalibrationScrewClick();
+      this.persistActivePlayerState();
+    } else {
+      this.audio.playEquipmentSelect();
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.setTransientMessage(res.reason, 3.8);
+    this.notify();
+  }
+
   public adjustHypsometerOffset(offsetC: number): void {
     if (!this.ensureHypsometerStationInRange('turn the zero-point screw')) return;
     const res = this.heatSystem.adjustHypsometerOffset(offsetC);
@@ -1121,7 +1159,9 @@ export class GameEngine {
       this.audio.playHypsometerPuzzleSuccess();
       this.persistActivePlayerState();
       this.setTransientMessage(
-        'The Miscalibrated Instrument complete — all 3 boiling temperatures verified!',
+        this.activeLevelId === LEVEL_2_ID
+          ? 'Precision in the Cold complete — high-altitude boiling dataset validated!'
+          : 'The Miscalibrated Instrument complete — all 3 boiling temperatures verified!',
         5.5,
       );
     } else {
@@ -1307,6 +1347,27 @@ export class GameEngine {
     this.notify();
   }
 
+  public reviewComparativeAnalysis(): void {
+    if (!this.ensureWorkbenchStationInRange('review comparative scientific analysis')) return;
+    const res = this.heatSystem.reviewComparativeAnalysis();
+    if (res.ok) {
+      this.audio.playParchmentRustle();
+      this.audio.playElevationPuzzleSuccess();
+      this.persistActivePlayerState();
+      this.setTransientMessage(
+        'Comparative Scientific Analysis confirmed — The Height of the Mountain complete!',
+        5.2,
+      );
+    } else {
+      this.audio.playMechanismBlocked();
+      if (res.reason) this.setTransientMessage(res.reason, 3.8);
+    }
+    if (res.objectiveCompleted) {
+      this.audio.playObjectiveComplete();
+    }
+    this.notify();
+  }
+
   public resetElevationCalculation(): void {
     if (!this.ensureWorkbenchStationInRange('reset calculation worksheet')) return;
     this.heatSystem.resetElevationCalculation();
@@ -1400,6 +1461,7 @@ export class GameEngine {
   }
 
   public openLevelCompletionScreen(): void {
+    if (this.activeLevelId !== LEVEL_1_ID) return;
     if (!this.heatSystem.progression.getLatestLevel1Result()) return;
     this.closeAllStationPanels();
     this.completionScreenOpen = true;
@@ -2167,9 +2229,10 @@ export class GameEngine {
         const heatEvents = this.heatSystem.step(dt, this.nearbyStationIds);
         const heatSnap = this.heatSystem.getSnapshot();
         const mechSnap = this.heatSystem.mechanics.getSnapshot();
-        const baroSnap = this.heatSystem.barometric.getSnapshot();
-        const hypsoSnap = this.heatSystem.hypsometer.getSnapshot();
+        const baroSnap = this.heatSystem.getBarometricSnapshot();
+        const hypsoSnap = this.heatSystem.getHypsometerSnapshot();
         const elevSnap = this.heatSystem.getElevationSnapshot();
+        const highAltSnap = this.heatSystem.getHighAltitudeExperimentSnapshot();
         this.syncAllLoopingAudio();
 
         if (heatEvents.fuelDepletedNow) {
@@ -2211,6 +2274,9 @@ export class GameEngine {
         } else if (heatEvents.barometricAllBoilingNow) {
           this.audio.playSteamHiss();
         }
+        if (heatEvents.hypsometerColdStabilizedNow) {
+          this.audio.playCalibrationStandardVerify();
+        }
         if (heatEvents.hypsometerPuzzleCompleted) {
           this.audio.playHypsometerPuzzleSuccess();
         }
@@ -2234,7 +2300,7 @@ export class GameEngine {
           if (heatEvents.tutorialJustCompleted) {
             this.setTransientMessage(
               this.activeLevelId === LEVEL_2_ID
-                ? 'Against the Mountain Wind Complete! High Ridge compound gear drive and furnace stabilized.'
+                ? 'The Height of the Mountain Complete! High-altitude boiling, cold hypsometry, and elevation determination verified.'
                 : 'The Height of the Forge Complete! Survey logged in the Scientific Observation Journal.',
               6.0,
             );
@@ -2249,7 +2315,8 @@ export class GameEngine {
         const envSnap = heatSnap.environment;
         const envSync = `${this.activeLevelId}|${Math.round(envSnap.windIntensityPct)}|${envSnap.windDirection}|${envSnap.gustActive}|${envSnap.windShieldPositionPct}|${envSnap.environmentalHeatLossMultiplier.toFixed(2)}|${envSnap.warningLevel}|${heatSnap.frozenHearthHoldSeconds.toFixed(1)}|${heatSnap.essentialResourcesExhausted}`;
         const l2MechSync = `${Math.round(mechSnap.stress.stressPct)}|${mechSnap.condition.condition}|${mechSnap.maintenance.lubricantRemaining}|${Math.round(mechSnap.maintenance.lubricationQualityPct)}|${mechSnap.mountainStability.holdSeconds.toFixed(1)}|${mechSnap.mountainStability.challengeCompleted}|${mechSnap.mountainStability.blockingReason ?? ''}`;
-        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${elevSnap.stage}|${elevSnap.sourceValidated}|${elevSnap.puzzleSolved}|${elevSnap.journalCount}|${compSnap.unlockedAchievementCount}|${compSnap.checklist.readyForTrialSubmission}|${toastId}|${tubeSync}|${envSync}|${l2MechSync}|${heatSnap.activeWarning?.code ?? ''}`;
+        const l2SciSync = `${hypsoSnap.coldDrift.isStabilized}|${hypsoSnap.coldDrift.stabilizationProgress.toFixed(2)}|${highAltSnap.boilingSummary.allPreconditionsMet}|${highAltSnap.comparisonSummary.comparisonReviewed}`;
+        const syncKey = `${Math.round(heatSnap.temperatureC)}|${heatSnap.operatingState}|${heatSnap.furnaceFuel.toFixed(1)}|${heatSnap.playerCharcoal}|${heatSnap.storageCharcoal}|${Math.round(heatSnap.effectiveAirflowPct)}|${heatSnap.draftOpeningPct}|${heatSnap.bellowsPhase}|${heatSnap.pumpCooldownRemaining.toFixed(1)}|${heatSnap.objectiveIndex}|${heatSnap.targetHoldSeconds.toFixed(1)}|${heatSnap.optimalAirflowHoldSeconds.toFixed(1)}|${heatSnap.equilibriumHoldSeconds.toFixed(1)}|${heatSnap.automatedAirflowHoldSeconds.toFixed(1)}|${heatSnap.automatedEquilibriumHoldSeconds.toFixed(1)}|${mechSnap.operatingStatus}|${mechSnap.signedOutputRpm}|${mechSnap.outputTorqueUnits}|${mechSnap.puzzleRequirements.holdSeconds.toFixed(1)}|${baroSnap.reservoirMl}|${baroSnap.boilingTubeCount}|${baroSnap.stableBoilingHoldSeconds.toFixed(1)}|${baroSnap.validMeasurementsCount}|${hypsoSnap.activeSource}|${hypsoSnap.rawReadingC.toFixed(1)}|${hypsoSnap.correctedReadingC.toFixed(1)}|${hypsoSnap.responseElapsedSeconds.toFixed(1)}|${hypsoSnap.stabilityHoldSeconds.toFixed(1)}|${hypsoSnap.calibrationStatus}|${hypsoSnap.recordedCount}|${hypsoSnap.analysisCompleted}|${elevSnap.stage}|${elevSnap.sourceValidated}|${elevSnap.puzzleSolved}|${elevSnap.journalCount}|${compSnap.unlockedAchievementCount}|${compSnap.checklist.readyForTrialSubmission}|${toastId}|${tubeSync}|${envSync}|${l2MechSync}|${l2SciSync}|${heatSnap.activeWarning?.code ?? ''}`;
         this.hudSyncElapsed += dt;
         if (
           syncKey !== this.lastHudSyncKey &&
@@ -2274,6 +2341,7 @@ export class GameEngine {
             heatEvents.barometricLowWaterTriggered ||
             heatEvents.barometricEmptyTriggered ||
             heatEvents.barometricExperimentCompleted ||
+            heatEvents.hypsometerColdStabilizedNow ||
             heatEvents.hypsometerStabilityReached ||
             heatEvents.hypsometerPuzzleCompleted ||
             heatEvents.elevationInvalidated ||
@@ -2298,8 +2366,8 @@ export class GameEngine {
 
       const currentHeatSnapshot = this.heatSystem.getSnapshot();
       const currentMechSnapshot = this.heatSystem.mechanics.getSnapshot();
-      const currentBarometricSnapshot = this.heatSystem.barometric.getSnapshot();
-      const currentHypsometerSnapshot = this.heatSystem.hypsometer.getSnapshot();
+      const currentBarometricSnapshot = this.heatSystem.getBarometricSnapshot();
+      const currentHypsometerSnapshot = this.heatSystem.getHypsometerSnapshot();
       const currentElevationSnapshot = this.heatSystem.getElevationSnapshot();
 
       this.sceneManager.update({

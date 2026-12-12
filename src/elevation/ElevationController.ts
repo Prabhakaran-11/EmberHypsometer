@@ -7,7 +7,9 @@ import {
   DEFAULT_ELEVATION_CONFIG,
   ELEVATION_PUZZLE_HINTS,
   ElevationConfig,
+  HIGH_RIDGE_ELEVATION_HINTS,
 } from './ElevationConfiguration';
+import { LEVEL_1_ID, LEVEL_2_ID } from '../progression/LevelProgressionManager';
 import {
   ElevationAccuracyAssessment,
   ElevationCalculationSnapshot,
@@ -40,6 +42,17 @@ export interface PersistedElevationState {
   readonly journalEntries: readonly ScientificJournalEntry[];
 }
 
+export interface ElevationControllerOptions {
+  readonly levelId?: string;
+  readonly chartMaxElevationM?: number;
+  readonly rejectInvalidJournalSubmissions?: boolean;
+}
+
+export interface SubmitElevationContext {
+  readonly charcoalConsumed?: number | null;
+  readonly waterConsumedMl?: number | null;
+}
+
 const VALID_TUBE_ORDER: readonly TubeId[] = ['tube-left', 'tube-center', 'tube-right'];
 
 /**
@@ -53,6 +66,11 @@ export class ElevationController {
   public readonly uncertaintyCalculator: UncertaintyCalculator;
   public readonly accuracyEvaluator: ElevationAccuracyEvaluator;
   public readonly journal: ScientificObservationJournal;
+
+  private readonly levelId: string;
+  private readonly chartMaxElevationM: number;
+  private readonly rejectInvalidJournalSubmissions: boolean;
+  private readonly hints: readonly string[];
 
   private stage: ElevationCalculationStage = 'idle';
   private panelInspected = false;
@@ -77,8 +95,17 @@ export class ElevationController {
   private uncertainty: ElevationUncertaintyResult | null = null;
   private accuracyAssessment: ElevationAccuracyAssessment | null = null;
 
-  constructor(config: ElevationConfig = DEFAULT_ELEVATION_CONFIG) {
+  constructor(
+    config: ElevationConfig = DEFAULT_ELEVATION_CONFIG,
+    options: ElevationControllerOptions = {},
+  ) {
     this.config = config;
+    this.levelId = options.levelId ?? LEVEL_1_ID;
+    this.chartMaxElevationM =
+      options.chartMaxElevationM ?? (this.levelId === LEVEL_2_ID ? 4000 : 2000);
+    this.rejectInvalidJournalSubmissions = Boolean(options.rejectInvalidJournalSubmissions);
+    this.hints =
+      this.levelId === LEVEL_2_ID ? HIGH_RIDGE_ELEVATION_HINTS : ELEVATION_PUZZLE_HINTS;
     this.pressureCalculator = new AtmosphericPressureCalculator(config);
     this.elevationCalculator = new ElevationCalculator(config);
     this.uncertaintyCalculator = new UncertaintyCalculator(config);
@@ -459,6 +486,7 @@ export class ElevationController {
   public submitResults(
     inputData: ReadOnlyElevationInputData,
     experimentName?: string,
+    context?: SubmitElevationContext,
   ): ElevationStageActionOutcome {
     if (this.stage !== 'uncertainty_reviewed') {
       const reason =
@@ -506,31 +534,47 @@ export class ElevationController {
         ? experimentName.trim().slice(0, 64)
         : this.config.defaultExperimentName;
 
-    const entry = this.journal.addEntry({
-      experimentName: cleanName,
-      tubeReadings: this.importedMeasurements,
-      calibrationStatusLabel: 'Two-Point Verified',
-      meanBoilingTempC: this.meanBoilingTempC,
-      stdDevC: this.stdDevC,
-      uncertaintyC: this.uncertaintyC,
-      estimatedPressureKpa: this.calculatedPressureKpa,
-      estimatedPressureMmHg: this.calculatedPressureMmHg,
-      estimatedElevationM: this.estimatedElevationM,
-      minElevationM: this.uncertainty.minElevationM,
-      maxElevationM: this.uncertainty.maxElevationM,
-      approximateUncertaintyM: this.uncertainty.approximateUncertaintyM,
-      accuracyCategory: assessment.category,
-      accuracyLabel: assessment.label,
-      completed: assessment.passed,
-      recordedAtSeconds: Math.round(this.simTimeSeconds * 10) / 10,
-    });
+    let entry: ScientificJournalEntry | undefined;
+    const shouldCommitToJournal =
+      assessment.passed || !this.rejectInvalidJournalSubmissions;
+
+    if (shouldCommitToJournal) {
+      entry = this.journal.addEntry({
+        levelId: this.levelId,
+        experimentName: cleanName,
+        tubeReadings: this.importedMeasurements,
+        calibrationStatusLabel: 'Two-Point Verified',
+        meanBoilingTempC: this.meanBoilingTempC,
+        stdDevC: this.stdDevC,
+        uncertaintyC: this.uncertaintyC,
+        estimatedPressureKpa: this.calculatedPressureKpa,
+        estimatedPressureMmHg: this.calculatedPressureMmHg,
+        estimatedElevationM: this.estimatedElevationM,
+        minElevationM: this.uncertainty.minElevationM,
+        maxElevationM: this.uncertainty.maxElevationM,
+        approximateUncertaintyM: this.uncertainty.approximateUncertaintyM,
+        referenceElevationM: assessment.referenceElevationM,
+        absoluteErrorM: assessment.absoluteErrorM,
+        accuracyCategory: assessment.category,
+        accuracyLabel: assessment.label,
+        charcoalConsumed:
+          context?.charcoalConsumed !== undefined ? context.charcoalConsumed : null,
+        waterConsumedMl:
+          context?.waterConsumedMl !== undefined ? context.waterConsumedMl : null,
+        completed: assessment.passed,
+        recordedAtSeconds: Math.round(this.simTimeSeconds * 10) / 10,
+        recordedAtIso: new Date().toISOString(),
+      });
+    }
 
     if (assessment.passed) {
       this.puzzleSolved = true;
       this.activeStatusNotice = `${assessment.label}! Logged ${Math.round(this.estimatedElevationM)} m (${Math.round(assessment.absoluteErrorM)} m error vs ${Math.round(assessment.referenceElevationM)} m reference).`;
     } else {
       this.puzzleSolved = false;
-      this.activeStatusNotice = `${assessment.label}: ${Math.round(assessment.absoluteErrorM)} m error exceeds ${this.config.accuracyThresholds.acceptableMaxErrorM} m. Recalibrate the Hypsometer and try again.`;
+      this.activeStatusNotice = this.rejectInvalidJournalSubmissions
+        ? `${assessment.label}: ${Math.round(assessment.absoluteErrorM)} m error exceeds ${this.config.accuracyThresholds.acceptableMaxErrorM} m. Invalid result was not recorded in the permanent ledger — recalibrate the Hypsometer and re-measure.`
+        : `${assessment.label}: ${Math.round(assessment.absoluteErrorM)} m error exceeds ${this.config.accuracyThresholds.acceptableMaxErrorM} m. Recalibrate the Hypsometer and try again.`;
     }
 
     return {
@@ -577,8 +621,8 @@ export class ElevationController {
   }
 
   public requestHint(): { hintLevel: number; hintText: string } {
-    this.hintLevel = Math.min(ELEVATION_PUZZLE_HINTS.length, this.hintLevel + 1);
-    const hintText = ELEVATION_PUZZLE_HINTS[Math.max(0, this.hintLevel - 1)];
+    this.hintLevel = Math.min(this.hints.length, this.hintLevel + 1);
+    const hintText = this.hints[Math.max(0, this.hintLevel - 1)];
     return { hintLevel: this.hintLevel, hintText };
   }
 
@@ -643,16 +687,21 @@ export class ElevationController {
     const nextDesc = this.getNextActionDescriptor(inputEligible);
     const currentHintText =
       this.hintLevel > 0
-        ? ELEVATION_PUZZLE_HINTS[Math.min(this.hintLevel - 1, ELEVATION_PUZZLE_HINTS.length - 1)]
+        ? this.hints[Math.min(this.hintLevel - 1, this.hints.length - 1)]
         : null;
 
     return {
+      levelId: this.levelId,
+      chartMaxElevationM: this.chartMaxElevationM,
+      defaultExperimentName: this.config.defaultExperimentName,
+      accuracyThresholds: { ...this.config.accuracyThresholds },
       stage: this.stage,
       stageIndex: getElevationStageIndex(this.stage),
       stageLabel: getElevationStageLabel(this.stage),
       panelInspected: this.panelInspected,
       sourceValidated: Boolean(inputData?.validated),
-      sourceCalibrationConfirmed: inputData?.calibrationConfirmed !== false && Boolean(inputData?.validated),
+      sourceCalibrationConfirmed:
+        inputData?.calibrationConfirmed !== false && Boolean(inputData?.validated),
       sourceMeasurementsCount: inputData?.measurementCount ?? 0,
       sourceInvalidated: this.sourceInvalidated,
       importedMeasurements: this.importedMeasurements.map((r) => ({ ...r })),
@@ -680,7 +729,7 @@ export class ElevationController {
       blockerReason: nextDesc.blockerReason,
       puzzleSolved: this.puzzleSolved,
       hintLevel: this.hintLevel,
-      maxHints: ELEVATION_PUZZLE_HINTS.length,
+      maxHints: this.hints.length,
       currentHintText,
       activeStatusNotice: this.activeStatusNotice,
       journalEntries: this.journal.getEntries(),
@@ -722,11 +771,14 @@ export class ElevationController {
     this.panelInspected = Boolean(saved.panelInspected);
     this.hintLevel = Math.max(
       0,
-      Math.min(ELEVATION_PUZZLE_HINTS.length, Math.round(saved.hintLevel || 0)),
+      Math.min(this.hints.length, Math.round(saved.hintLevel || 0)),
     );
 
     if (Array.isArray(saved.journalEntries)) {
-      this.journal.restore(saved.journalEntries);
+      this.journal.restore(saved.journalEntries, {
+        rejectInvalidEntries: this.rejectInvalidJournalSubmissions,
+        fallbackLevelId: this.levelId,
+      });
     }
 
     const currentSignature = this.computeSourceSignature(currentInputData);

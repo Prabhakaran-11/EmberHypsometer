@@ -26,7 +26,7 @@ export const CERTIFIED_REFERENCE_STANDARDS: readonly ReferenceStandardSpec[] = [
     name: 'Certified Reference B · 100°C Reference Bath',
     certifiedTempC: 100.0,
     description:
-      'Hermetic sea-level-pressurized steam calibration standard held at 100.0°C (separate from local 93.65 kPa tubes).',
+      'Hermetic sea-level-pressurized steam calibration standard held at 100.0°C (independent of local forge atmospheric pressure).',
   },
 ] as const;
 
@@ -84,6 +84,13 @@ export const HYPSOMETER_PUZZLE_HINTS: readonly string[] = [
   'Because Corrected = (Raw − Offset) / Scale, at 0°C true temperature only the Zero-Point Offset screw shifts the reading back toward 0.0°C.',
   'First settle on Ref A (0.0°C) and set Zero Offset near +2.5°C, verify Ref A, then switch to Ref B (100.0°C) and adjust Scale Factor until 100.0°C reads cleanly (near 1.015).',
   'Verify both Ref A and Ref B within ±0.3°C, confirm Two-Point Calibration, then connect sequentially to boiling Tubes A, B, and C for 5.0 consecutive seconds each to record and finalize your analysis.',
+] as const;
+
+export const HIGH_RIDGE_HYPSOMETER_HINTS: readonly string[] = [
+  'In the -10°C mountain forge, first activate Thermal Stabilization to warm the hypsometer housing and eliminate cold-start sensor drift before adjusting calibration screws.',
+  'Never treat local mountain boiling water as 100°C. Use Certified Reference A (0.0°C ice bath) first: settle for 4.0s and adjust Zero-Point Offset toward +3.5°C until within ±0.3°C, then verify Ref A.',
+  'Switch to Certified Reference B (100.0°C pressurized steam bath), wait 4.0s to settle, adjust Scale Factor near 1.025 until 100.0°C reads within ±0.3°C, verify Ref B, and confirm Two-Point Calibration.',
+  'Connect sequentially to boiling Tubes A, B, and C. Each tube requires 7.0 consecutive seconds of steady boiling and probe equilibrium before recording. Finally click Complete Scientific Analysis.',
 ] as const;
 
 export function isValidReferenceStandardId(value: unknown): value is ReferenceStandardId {

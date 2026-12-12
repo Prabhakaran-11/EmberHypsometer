@@ -6,16 +6,23 @@ import {
 } from '../barometric/BarometricConfiguration';
 import {
   BarometricSimulation,
+  BarometricSimulationSnapshot,
   ReadOnlyHypsometerCalibrationData,
 } from '../barometric/BarometricSimulation';
+import {
+  MountainBoilingExperimentSnapshot,
+  MountainExperimentValidator,
+} from '../barometric/MountainExperimentValidator';
 import {
   DEFAULT_HYPSOMETER_CONFIG,
   HypsometerConfig,
   HypsometerProbeSource,
   ReferenceStandardId,
 } from '../hypsometer/HypsometerConfiguration';
+import { PersistedColdSensorDriftState } from '../hypsometer/ColdSensorDriftModel';
 import { HypsometerInstrument } from '../hypsometer/HypsometerInstrument';
 import {
+  HypsometerSnapshot,
   ReadOnlyElevationInputData,
   RecordedHypsometerMeasurement,
 } from '../hypsometer/HypsometerState';
@@ -27,7 +34,26 @@ import {
   ElevationController,
   PersistedElevationState,
 } from '../elevation/ElevationController';
-import { ElevationCalculationSnapshot } from '../elevation/ElevationState';
+import {
+  ElevationCalculationSnapshot,
+  ScientificJournalEntry,
+} from '../elevation/ElevationState';
+import {
+  ComparativeAnalysisSnapshot,
+} from '../elevation/ComparativeExperimentAnalyzer';
+import {
+  HighAltitudeExperimentController,
+  HighAltitudeExperimentSnapshot,
+} from '../elevation/HighAltitudeExperimentController';
+import {
+  FOOTHILL_SCIENTIFIC_PROFILE,
+  getScientificProfileForLevel,
+  LevelScientificProfile,
+} from '../elevation/LevelScientificConfiguration';
+import {
+  PersistedComparisonState,
+  ScientificComparisonController,
+} from '../elevation/ScientificComparisonController';
 import {
   MechanicalFailureCode,
   MechanicalSimulation,
@@ -202,6 +228,7 @@ export interface HeatStepEvents {
   barometricLowWaterTriggered: boolean;
   barometricEmptyTriggered: boolean;
   barometricExperimentCompleted: boolean;
+  hypsometerColdStabilizedNow: boolean;
   hypsometerStabilityReached: boolean;
   hypsometerPuzzleCompleted: boolean;
   elevationInvalidated: boolean;
@@ -218,12 +245,13 @@ export interface HeatStepEvents {
 
 export class HeatSystem {
   public activeLevelId: string = LEVEL_1_ID;
+  public scientificProfile: LevelScientificProfile = FOOTHILL_SCIENTIFIC_PROFILE;
   public config: HeatSystemConfig;
   public readonly airflowConfig: AirflowSystemConfig;
   public readonly mechanicalConfig: MechanicalSystemConfig;
   public barometricConfig: BarometricSystemConfig;
-  public readonly hypsometerConfig: HypsometerConfig;
-  public readonly elevationConfig: ElevationConfig;
+  public hypsometerConfig: HypsometerConfig;
+  public elevationConfig: ElevationConfig;
   public resources: ResourceManager;
   public mechanics: MechanicalSimulation;
   public barometric: BarometricSimulation;
@@ -231,6 +259,9 @@ export class HeatSystem {
   public elevation: ElevationController;
   public readonly environment: EnvironmentController;
   public readonly progression: LevelProgressionManager;
+  public readonly mountainValidator: MountainExperimentValidator;
+  public readonly comparison: ScientificComparisonController;
+  public readonly highAltitudeController: HighAltitudeExperimentController;
 
   private currentObjectiveIndex = 0;
   private completedObjectiveIds: Set<string> = new Set();
@@ -278,26 +309,49 @@ export class HeatSystem {
     this.resources = new ResourceManager(config, airflowConfig);
     this.mechanics = new MechanicalSimulation(mechanicalConfig);
     this.barometric = new BarometricSimulation(barometricConfig);
-    this.hypsometer = new HypsometerInstrument(hypsometerConfig);
-    this.elevation = new ElevationController(elevationConfig);
+    this.hypsometer = new HypsometerInstrument(hypsometerConfig, {
+      coldDriftConfig: FOOTHILL_SCIENTIFIC_PROFILE.coldSensorDrift,
+      hideReferenceValues: false,
+      isHighAltitude: false,
+    });
+    this.elevation = new ElevationController(elevationConfig, {
+      levelId: LEVEL_1_ID,
+      chartMaxElevationM: FOOTHILL_SCIENTIFIC_PROFILE.chartMaxElevationM,
+      rejectInvalidJournalSubmissions: false,
+    });
     this.environment = new EnvironmentController(getLevelResourceProfile(LEVEL_1_ID).environment);
     this.progression = new LevelProgressionManager();
+    this.mountainValidator = new MountainExperimentValidator();
+    this.comparison = new ScientificComparisonController();
+    this.highAltitudeController = new HighAltitudeExperimentController();
   }
 
   public setActiveLevel(levelId: string, resetProgressionRun = true): void {
     const profile = getLevelResourceProfile(levelId);
+    const sciProfile = getScientificProfileForLevel(profile.levelId);
     this.activeLevelId = profile.levelId;
+    this.scientificProfile = sciProfile;
     this.config = profile.heat;
-    this.barometricConfig = profile.barometric;
+    this.barometricConfig = sciProfile.barometricConfig;
+    this.hypsometerConfig = sciProfile.hypsometerConfig;
+    this.elevationConfig = sciProfile.elevationConfig;
     this.resources = new ResourceManager(profile.heat, this.airflowConfig);
     this.mechanics = new MechanicalSimulation(
       profile.levelId === LEVEL_2_ID
         ? FROZEN_TRANSMISSION_CONFIG
         : this.mechanicalConfig,
     );
-    this.barometric = new BarometricSimulation(profile.barometric);
-    this.hypsometer = new HypsometerInstrument(this.hypsometerConfig);
-    this.elevation = new ElevationController(this.elevationConfig);
+    this.barometric = new BarometricSimulation(sciProfile.barometricConfig);
+    this.hypsometer = new HypsometerInstrument(sciProfile.hypsometerConfig, {
+      coldDriftConfig: sciProfile.coldSensorDrift,
+      hideReferenceValues: sciProfile.hideReferenceValuesUntilSubmission,
+      isHighAltitude: sciProfile.isHighAltitude,
+    });
+    this.elevation = new ElevationController(sciProfile.elevationConfig, {
+      levelId: sciProfile.levelId,
+      chartMaxElevationM: sciProfile.chartMaxElevationM,
+      rejectInvalidJournalSubmissions: sciProfile.rejectInvalidJournalSubmissions,
+    });
     this.environment.setProfile(profile.environment);
     this.resetForgeSimulation();
     if (resetProgressionRun) {
@@ -396,12 +450,12 @@ export class HeatSystem {
       currentObjectiveId: currentSpec.id,
       currentObjectiveTitle: this.tutorialCompleted
         ? isLevel2
-          ? 'Against the Mountain Wind Complete'
+          ? 'The Height of the Mountain Complete'
           : 'Foothill Forge Complete'
         : currentSpec.title,
       currentObjectiveHint: this.tutorialCompleted
         ? isLevel2
-          ? 'High Ridge automatic bellows and compound gear drive mastered — ready for upcoming scientific assays.'
+          ? 'High-altitude barometric boiling, cold hypsometry, and mountain elevation determination verified!'
           : 'The Forge Master’s Trial completed! High Ridge Hearth is unlocked in Level Selection.'
         : currentSpec.hint,
       targetHoldSeconds: Math.round(this.targetHoldSeconds * 10) / 10,
@@ -461,6 +515,68 @@ export class HeatSystem {
 
   public getElevationSnapshot(): ElevationCalculationSnapshot {
     return this.elevation.getSnapshot(this.getReadOnlyElevationInputData());
+  }
+
+  public shouldHideReferenceValues(): boolean {
+    return (
+      this.scientificProfile.hideReferenceValuesUntilSubmission &&
+      !this.getElevationSnapshot().puzzleSolved
+    );
+  }
+
+  public getBarometricSnapshot(): BarometricSimulationSnapshot {
+    return this.barometric.getSnapshot(this.shouldHideReferenceValues());
+  }
+
+  public getHypsometerSnapshot(): HypsometerSnapshot {
+    this.hypsometer.setHideReferenceValues(this.shouldHideReferenceValues());
+    return this.hypsometer.getSnapshot();
+  }
+
+  public getMountainExperimentSnapshot(): MountainBoilingExperimentSnapshot {
+    const isLevel2 = this.activeLevelId === LEVEL_2_ID;
+    const airEval = this.resources.airflow.getEvaluation();
+    const automation = this.mechanics.bellowsAdapter.evaluate(this.mechanics.transmission);
+    const envSnap = this.environment.getSnapshot();
+    return this.mountainValidator.evaluate({
+      applicable: isLevel2,
+      furnaceTempC: this.resources.thermal.getTemperatureC(),
+      furnaceIsLit: this.resources.furnace.isActive(),
+      furnaceOverheating: this.resources.furnace.isOverheating(),
+      effectiveAirflowPct: airEval.effectiveAirflowPct,
+      airflowBand: airEval.band,
+      gearCoupled: automation.gearCoupled,
+      driveRunning: this.mechanics.transmission.drive.isDriveRunning(),
+      gearJammed: this.mechanics.conditionController.isRecoverableJamActive(),
+      windShieldPositionPct: envSnap.windShieldPositionPct,
+      barometric: this.getBarometricSnapshot(),
+    });
+  }
+
+  public getComparisonSnapshot(): ComparativeAnalysisSnapshot {
+    return this.comparison.getSnapshot();
+  }
+
+  public getHighAltitudeExperimentSnapshot(): HighAltitudeExperimentSnapshot {
+    const isLevel2 = this.activeLevelId === LEVEL_2_ID;
+    const boiling = this.getMountainExperimentSnapshot();
+    const hypsometer = this.getHypsometerSnapshot();
+    const elevation = this.getElevationSnapshot();
+    const comparison = this.getComparisonSnapshot();
+    return this.highAltitudeController.evaluate({
+      applicable: isLevel2,
+      boiling,
+      hypsometer,
+      elevation,
+      comparison,
+    });
+  }
+
+  public syncFoothillSummaryFromJournal(
+    entries: readonly ScientificJournalEntry[],
+    fallbackLevelId: string = LEVEL_1_ID,
+  ): void {
+    this.comparison.syncFromJournalEntries(entries, fallbackLevelId);
   }
 
   private buildProgressionInputs() {
@@ -1131,13 +1247,19 @@ export class HeatSystem {
     warning: HeatNotification | null;
     objectiveCompleted: TutorialObjectiveSpec | null;
   } {
-    const res = this.barometric.recordMeasurement(tubeId);
+    const res = this.barometric.recordMeasurement(
+      tubeId,
+      this.shouldHideReferenceValues(),
+    );
     let warning: HeatNotification | null = null;
     if (!res.ok) {
       this.progression.tracker.recordInvalidMeasurementAttempt();
       warning = this.emitWarning('barometric_unstable_reading', 'warning', res.reason, 3.8);
     } else {
-      if (this.barometric.controller.isExperimentCompleted()) {
+      if (
+        this.activeLevelId === LEVEL_1_ID &&
+        this.barometric.controller.isExperimentCompleted()
+      ) {
         this.progression.achievements.unlock(
           'steam-scholar',
           this.progression.tracker.getActiveDurationSeconds(),
@@ -1147,7 +1269,9 @@ export class HeatSystem {
         warning = this.emitWarning(
           'barometric_all_recorded',
           'success',
-          'All 3 barometric tube boiling measurements recorded cleanly!',
+          this.activeLevelId === LEVEL_2_ID
+            ? 'All 3 high-altitude barometric boiling observations recorded!'
+            : 'All 3 barometric tube boiling measurements recorded cleanly!',
           4.4,
         );
       }
@@ -1161,6 +1285,26 @@ export class HeatSystem {
   }
 
   private clearElevationProgressObjectives(): void {
+    if (this.activeLevelId === LEVEL_2_ID) {
+      const l2ElevationIds: TutorialObjectiveId[] = [
+        'l2-import-mountain-dataset',
+        'l2-calculate-mountain-pressure',
+        'l2-calculate-mountain-elevation',
+        'l2-submit-mountain-results',
+        'l2-review-comparative-analysis',
+        'l2-complete-height-of-mountain',
+      ];
+      for (const id of l2ElevationIds) {
+        this.completedObjectiveIds.delete(id);
+      }
+      this.comparison.invalidateHighRidgeComparison();
+      if (this.currentObjectiveIndex >= 44) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 44;
+      }
+      return;
+    }
+
     const elevationIds: TutorialObjectiveId[] = [
       'import-hypsometer-measurements',
       'calculate-mean-boiling-temp',
@@ -1187,6 +1331,39 @@ export class HeatSystem {
 
   private handleCalibrationInvalidated(invalidatedIds: ReferenceStandardId[]): void {
     const snap = this.hypsometer.getSnapshot();
+    if (this.activeLevelId === LEVEL_2_ID) {
+      if (!snap.refAVerified) {
+        this.completedObjectiveIds.delete('l2-calibrate-lower-reference');
+      }
+      if (!snap.refBVerified) {
+        this.completedObjectiveIds.delete('l2-calibrate-upper-reference');
+      }
+      const dependentL2Ids: TutorialObjectiveId[] = [
+        'l2-verify-cold-calibration',
+        'l2-measure-mountain-tube-a',
+        'l2-measure-mountain-tube-b',
+        'l2-measure-mountain-tube-c',
+        'l2-validate-cold-dataset',
+      ];
+      for (const id of dependentL2Ids) {
+        this.completedObjectiveIds.delete(id);
+      }
+      if (this.elevation.invalidateIfSourceChanged(this.getReadOnlyElevationInputData())) {
+        this.clearElevationProgressObjectives();
+      }
+      if (this.currentObjectiveIndex >= 36) {
+        this.tutorialCompleted = false;
+        if (!snap.refAVerified && invalidatedIds.includes('ref-a')) {
+          this.currentObjectiveIndex = Math.min(this.currentObjectiveIndex, 36);
+        } else if (!snap.refBVerified && invalidatedIds.includes('ref-b')) {
+          this.currentObjectiveIndex = Math.min(this.currentObjectiveIndex, 37);
+        } else {
+          this.currentObjectiveIndex = Math.min(this.currentObjectiveIndex, 38);
+        }
+      }
+      return;
+    }
+
     if (!snap.refAVerified) {
       this.completedObjectiveIds.delete('calibrate-zero-reference');
     }
@@ -1212,6 +1389,33 @@ export class HeatSystem {
   public markHypsometerPanelInspected(): TutorialObjectiveSpec | null {
     this.hypsometer.markPanelInspected();
     return this.evaluateObjectives([]).objectiveCompleted;
+  }
+
+  public stabilizeHypsometer(): {
+    ok: boolean;
+    started: boolean;
+    alreadyStabilized: boolean;
+    reason: string;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+  } {
+    this.hypsometer.markPanelInspected();
+    const res = this.hypsometer.startStabilization();
+    const started = res.ok && !res.alreadyStabilized;
+    const warning = started
+      ? this.emitWarning('hypsometer_warmup_started', 'info', res.message, 3.8)
+      : res.alreadyStabilized
+        ? this.emitWarning('hypsometer_already_warm', 'success', res.message, 3.0)
+        : this.emitWarning('hypsometer_warmup_info', 'info', res.message, 3.0);
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: res.ok,
+      started,
+      alreadyStabilized: res.alreadyStabilized,
+      reason: res.message,
+      warning,
+      objectiveCompleted: obj.objectiveCompleted,
+    };
   }
 
   public selectHypsometerSource(source: HypsometerProbeSource): boolean {
@@ -1315,7 +1519,7 @@ export class HeatSystem {
     const res = this.hypsometer.confirmCalibration();
     if (!res.ok) {
       this.progression.tracker.recordCalibrationAttempt();
-    } else {
+    } else if (this.activeLevelId === LEVEL_1_ID) {
       this.progression.achievements.unlock(
         'precision-scientist',
         this.progression.tracker.getActiveDurationSeconds(),
@@ -1387,7 +1591,9 @@ export class HeatSystem {
       ? this.emitWarning(
           'hypsometer_analysis_complete',
           'success',
-          'The Miscalibrated Instrument solved — boiling temperature scientifically verified!',
+          this.activeLevelId === LEVEL_2_ID
+            ? 'Precision in the Cold solved — high-altitude boiling dataset validated!'
+            : 'The Miscalibrated Instrument solved — boiling temperature scientifically verified!',
           5.0,
         )
       : this.emitWarning(
@@ -1412,34 +1618,60 @@ export class HeatSystem {
   } {
     this.hypsometer.resetCalibration();
     this.elevation.invalidateIfSourceChanged(this.getReadOnlyElevationInputData());
-    const resetIds: TutorialObjectiveId[] = [
-      'calibrate-zero-reference',
-      'calibrate-upper-reference',
-      'verify-calibration-standards',
-      'measure-barometric-tube-a',
-      'measure-barometric-tube-b',
-      'measure-barometric-tube-c',
-      'complete-hypsometer-analysis',
-      'import-hypsometer-measurements',
-      'calculate-mean-boiling-temp',
-      'convert-temp-to-pressure',
-      'convert-pressure-to-elevation',
-      'review-elevation-uncertainty',
-      'submit-elevation-results',
-      'review-observation-journal',
-      'verify-trial-readiness',
-      'review-resource-efficiency',
-      'submit-forge-masters-trial',
-      'receive-performance-evaluation',
-      'complete-foothill-forge',
-    ];
-    for (const id of resetIds) {
-      this.completedObjectiveIds.delete(id);
-    }
-    this.progression.invalidateTrialReviewsIfIncomplete();
-    if (this.currentObjectiveIndex >= 29) {
-      this.tutorialCompleted = false;
-      this.currentObjectiveIndex = 29;
+    if (this.activeLevelId === LEVEL_2_ID) {
+      const resetL2Ids: TutorialObjectiveId[] = [
+        'l2-calibrate-lower-reference',
+        'l2-calibrate-upper-reference',
+        'l2-verify-cold-calibration',
+        'l2-measure-mountain-tube-a',
+        'l2-measure-mountain-tube-b',
+        'l2-measure-mountain-tube-c',
+        'l2-validate-cold-dataset',
+        'l2-import-mountain-dataset',
+        'l2-calculate-mountain-pressure',
+        'l2-calculate-mountain-elevation',
+        'l2-submit-mountain-results',
+        'l2-review-comparative-analysis',
+        'l2-complete-height-of-mountain',
+      ];
+      for (const id of resetL2Ids) {
+        this.completedObjectiveIds.delete(id);
+      }
+      this.comparison.invalidateHighRidgeComparison();
+      if (this.currentObjectiveIndex >= 36) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 36;
+      }
+    } else {
+      const resetIds: TutorialObjectiveId[] = [
+        'calibrate-zero-reference',
+        'calibrate-upper-reference',
+        'verify-calibration-standards',
+        'measure-barometric-tube-a',
+        'measure-barometric-tube-b',
+        'measure-barometric-tube-c',
+        'complete-hypsometer-analysis',
+        'import-hypsometer-measurements',
+        'calculate-mean-boiling-temp',
+        'convert-temp-to-pressure',
+        'convert-pressure-to-elevation',
+        'review-elevation-uncertainty',
+        'submit-elevation-results',
+        'review-observation-journal',
+        'verify-trial-readiness',
+        'review-resource-efficiency',
+        'submit-forge-masters-trial',
+        'receive-performance-evaluation',
+        'complete-foothill-forge',
+      ];
+      for (const id of resetIds) {
+        this.completedObjectiveIds.delete(id);
+      }
+      this.progression.invalidateTrialReviewsIfIncomplete();
+      if (this.currentObjectiveIndex >= 29) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 29;
+      }
     }
     const warning = this.emitWarning(
       'hypsometer_reset',
@@ -1602,9 +1834,18 @@ export class HeatSystem {
     objectiveCompleted: TutorialObjectiveSpec | null;
     tutorialJustCompleted: boolean;
   } {
+    const trackerStats = this.progression.tracker.serialize();
+    const charcoalConsumed = trackerStats.totalCharcoalConsumed;
+    const waterConsumedMl =
+      trackerStats.totalWaterConsumedMl ?? this.barometric.inventory.getTotalEvaporatedMl();
+
     const res = this.elevation.submitResults(
       this.getReadOnlyElevationInputData(),
       experimentName,
+      {
+        charcoalConsumed,
+        waterConsumedMl,
+      },
     );
     const snap = this.getElevationSnapshot();
     const passed = Boolean(res.ok && snap.puzzleSolved);
@@ -1617,22 +1858,34 @@ export class HeatSystem {
         3.8,
       );
     } else if (passed) {
-      this.progression.achievements.unlock(
-        'height-seeker',
-        this.progression.tracker.getActiveDurationSeconds(),
-      );
-      warning = this.emitWarning(
-        'elevation_puzzle_complete',
-        'success',
-        `The Height of the Forge solved — ${Math.round(snap.estimatedElevationM ?? 0)} m logged (${snap.accuracyAssessment?.label ?? 'Verified'})! Proceed to The Forge Master’s Trial.`,
-        5.2,
-      );
+      this.comparison.syncFromJournalEntries(snap.journalEntries, this.activeLevelId);
+      if (this.activeLevelId === LEVEL_1_ID) {
+        this.progression.achievements.unlock(
+          'height-seeker',
+          this.progression.tracker.getActiveDurationSeconds(),
+        );
+        warning = this.emitWarning(
+          'elevation_puzzle_complete',
+          'success',
+          `The Height of the Forge solved — ${Math.round(snap.estimatedElevationM ?? 0)} m logged (${snap.accuracyAssessment?.label ?? 'Verified'})! Proceed to The Forge Master’s Trial.`,
+          5.2,
+        );
+      } else {
+        this.hypsometer.setHideReferenceValues(false);
+        warning = this.emitWarning(
+          'elevation_mountain_complete',
+          'success',
+          `High Ridge Hearth survey verified — ${Math.round(snap.estimatedElevationM ?? 0)} m (${snap.accuracyAssessment?.label ?? 'Verified'})! Review Comparative Scientific Analysis.`,
+          5.2,
+        );
+      }
     } else {
+      const maxErr = this.elevationConfig.accuracyThresholds.acceptableMaxErrorM;
       warning = this.emitWarning(
         'elevation_recalibration_needed',
         'critical',
         snap.accuracyAssessment?.feedbackText ??
-          'Error exceeds 300 m — recalibrate the Hypsometer and repeat.',
+          `Error exceeds ${maxErr} m — recalibrate the Hypsometer and repeat.`,
         5.0,
       );
     }
@@ -1642,6 +1895,45 @@ export class HeatSystem {
       passed,
       reason: res.reason,
       warning,
+      objectiveCompleted: obj.objectiveCompleted,
+      tutorialJustCompleted: obj.tutorialJustCompleted,
+    };
+  }
+
+  public reviewComparativeAnalysis(): {
+    ok: boolean;
+    reason: string | null;
+    warning: HeatNotification | null;
+    objectiveCompleted: TutorialObjectiveSpec | null;
+    tutorialJustCompleted: boolean;
+  } {
+    const elev = this.getElevationSnapshot();
+    if (this.activeLevelId === LEVEL_2_ID && elev.puzzleSolved) {
+      this.comparison.syncFromJournalEntries(elev.journalEntries, LEVEL_2_ID);
+    }
+    const res = this.comparison.markComparisonReviewed();
+    if (!res.ok) {
+      const reason =
+        res.reason ??
+        'Submit a valid High Ridge Hearth elevation survey before reviewing comparative analysis.';
+      return {
+        ok: false,
+        reason,
+        warning: this.emitWarning('comparison_review_blocked', 'warning', reason, 3.8),
+        objectiveCompleted: null,
+        tutorialJustCompleted: false,
+      };
+    }
+    const obj = this.evaluateObjectives([]);
+    return {
+      ok: true,
+      reason: null,
+      warning: this.emitWarning(
+        'comparison_reviewed',
+        'success',
+        'Comparative Scientific Analysis verified — The Height of the Mountain complete!',
+        5.0,
+      ),
       objectiveCompleted: obj.objectiveCompleted,
       tutorialJustCompleted: obj.tutorialJustCompleted,
     };
@@ -2184,12 +2476,34 @@ export class HeatSystem {
       }
     }
 
-    const barometricEvents = this.barometric.step(safeDt, {
-      furnaceTempC: temp,
-      furnaceAmbientC: this.config.ambientTemperatureC,
-      isLit,
-      thermalEfficiency: this.resources.thermal.getThermalEfficiency(),
-    });
+    const isLevel2 = this.activeLevelId === LEVEL_2_ID;
+    const mountainHoldGateMet = !isLevel2
+      ? true
+      : isLit &&
+        !this.resources.furnace.isOverheating() &&
+        temp >= 800 &&
+        temp <= 965 &&
+        (airEval.band === 'optimal' || (effAir >= 58 && effAir <= 82)) &&
+        gearCoupled &&
+        this.mechanics.transmission.drive.isDriveRunning() &&
+        !this.mechanics.conditionController.isRecoverableJamActive() &&
+        envSnap.windShieldPositionPct >= 75;
+
+    const barometricEvents = this.barometric.step(
+      safeDt,
+      {
+        furnaceTempC: temp,
+        furnaceAmbientC: this.config.ambientTemperatureC,
+        isLit,
+        thermalEfficiency: this.resources.thermal.getThermalEfficiency(),
+        environmentalHeatLossMultiplier: isLevel2
+          ? envSnap.environmentalHeatLossMultiplier
+          : 1.0,
+      },
+      {
+        externalHoldGateMet: mountainHoldGateMet,
+      },
+    );
     if (barometricEvents.totalEvaporatedStepMl > 0) {
       this.progression.tracker.recordWaterConsumed(barometricEvents.totalEvaporatedStepMl);
     }
@@ -2218,29 +2532,46 @@ export class HeatSystem {
         `Tube ${label} low water (≤ ${this.barometricConfig.lowWaterThresholdMl} mL) — refill soon.`,
         4.0,
       );
-    } else if (barometricEvents.experimentJustCompleted && !warning && this.activeLevelId === LEVEL_1_ID) {
+    } else if (barometricEvents.experimentJustCompleted && !warning) {
       warning = this.emitWarning(
         'barometric_experiment_complete',
         'success',
-        'Boiling Point Experiment verified across all 3 Barometric Tubes!',
+        isLevel2
+          ? 'The Mountain Boiling Experiment verified across all 3 high-altitude Barometric Tubes!'
+          : 'Boiling Point Experiment verified across all 3 Barometric Tubes!',
         4.8,
       );
-    } else if (barometricEvents.allThreeBoilingNow && !warning && this.activeLevelId === LEVEL_1_ID) {
+    } else if (barometricEvents.allThreeBoilingNow && !warning) {
+      const hideRefs = this.shouldHideReferenceValues();
       const bp = this.barometric.getBoilingPointC();
       warning = this.emitWarning(
         'barometric_all_boiling',
         'success',
-        `All 3 tubes boiling at ${bp.toFixed(1)}°C — hold stability for ${this.barometricConfig.stableBoilingHoldSeconds}s.`,
+        hideRefs
+          ? `All 3 tubes boiling steadily — maintain stability for ${this.barometricConfig.stableBoilingHoldSeconds}s.`
+          : `All 3 tubes boiling at ${bp.toFixed(1)}°C — hold stability for ${this.barometricConfig.stableBoilingHoldSeconds}s.`,
         4.2,
       );
     }
 
-    const hypsometerEvents = this.hypsometer.step(safeDt, this.barometric.getSnapshot());
-    if (hypsometerEvents.tubeStabilityJustReached && !warning && this.activeLevelId === LEVEL_1_ID) {
+    const hideRefsNow = this.shouldHideReferenceValues();
+    this.hypsometer.setHideReferenceValues(hideRefsNow);
+    const hypsometerEvents = this.hypsometer.step(
+      safeDt,
+      this.barometric.getSnapshot(hideRefsNow),
+    );
+    if (hypsometerEvents.coldStabilizationJustCompleted && !warning) {
+      warning = this.emitWarning(
+        'hypsometer_cold_stabilized',
+        'success',
+        'Hypsometer thermally stabilized — ready for certified 0.0°C and 100.0°C calibration.',
+        4.0,
+      );
+    } else if (hypsometerEvents.tubeStabilityJustReached && !warning) {
       warning = this.emitWarning(
         'hypsometer_tube_stable',
         'success',
-        '5.0s steady boiling reached — ready to record calibrated measurement.',
+        `${this.hypsometerConfig.requiredStabilitySeconds.toFixed(1)}s steady boiling reached — ready to record calibrated measurement.`,
         3.4,
       );
     }
@@ -2249,7 +2580,7 @@ export class HeatSystem {
     const elevationInvalidated = this.elevation.invalidateIfSourceChanged(
       this.getReadOnlyElevationInputData(),
     );
-    if (elevationInvalidated && this.activeLevelId === LEVEL_1_ID) {
+    if (elevationInvalidated) {
       this.clearElevationProgressObjectives();
       if (!warning) {
         warning = this.emitWarning(
@@ -2277,12 +2608,15 @@ export class HeatSystem {
       barometricLowWaterTriggered: barometricEvents.enteredLowWaterTubes.length > 0,
       barometricEmptyTriggered: barometricEvents.becameEmptyTubes.length > 0,
       barometricExperimentCompleted: barometricEvents.experimentJustCompleted,
+      hypsometerColdStabilizedNow: hypsometerEvents.coldStabilizationJustCompleted,
       hypsometerStabilityReached: hypsometerEvents.tubeStabilityJustReached,
       hypsometerPuzzleCompleted:
-        objResult.objectiveCompleted?.id === 'complete-hypsometer-analysis',
+        objResult.objectiveCompleted?.id === 'complete-hypsometer-analysis' ||
+        objResult.objectiveCompleted?.id === 'l2-validate-cold-dataset',
       elevationInvalidated,
       elevationPuzzleCompleted:
-        objResult.objectiveCompleted?.id === 'submit-elevation-results',
+        objResult.objectiveCompleted?.id === 'submit-elevation-results' ||
+        objResult.objectiveCompleted?.id === 'l2-submit-mountain-results',
       gustStartedNow: envEvents.gustStartedNow,
       gustEndedNow: envEvents.gustEndedNow,
       environmentWarningLevelChanged: envEvents.warningLevelChanged,
@@ -2473,8 +2807,105 @@ export class HeatSystem {
       case 'l2-complete-mountain-wind-30s':
         return this.mechanics.mountainValidator.isCompleted();
       case 'l2-complete-against-mountain-wind':
-        // Phase 14 concludes here WITHOUT marking Level 2 completed
         return this.completedObjectiveIds.has('l2-complete-mountain-wind-30s');
+      // Phase 15 Level 2: The Mountain Boiling Experiment (Objectives 27-33)
+      case 'l2-approach-barometric-tubes':
+        return (
+          nearbyStationIds.includes('barometric-tubes') ||
+          this.barometric.controller.isPanelInspected()
+        );
+      case 'l2-inspect-barometric-tubes':
+        return this.barometric.controller.isPanelInspected();
+      case 'l2-prepare-barometric-water': {
+        const snap = this.getBarometricSnapshot();
+        return (
+          this.barometric.controller.isPanelInspected() &&
+          (snap.waterPrepared || snap.tubes.every((t) => !t.isEmpty && t.waterMl >= 25))
+        );
+      }
+      case 'l2-adjust-heat-valves': {
+        const snap = this.getBarometricSnapshot();
+        return (
+          snap.anyValveAdjusted ||
+          snap.allTubesBoiling ||
+          snap.holdRequirementMet ||
+          snap.experimentCompleted
+        );
+      }
+      case 'l2-boil-all-mountain-tubes': {
+        const mtn = this.getMountainExperimentSnapshot();
+        return mtn.allTubesBoiling || mtn.holdCompleted || mtn.experimentCompleted;
+      }
+      case 'l2-maintain-mountain-boiling-20s': {
+        const mtn = this.getMountainExperimentSnapshot();
+        return mtn.holdCompleted || mtn.experimentCompleted;
+      }
+      case 'l2-record-mountain-boiling-obs': {
+        const mtn = this.getMountainExperimentSnapshot();
+        return mtn.experimentCompleted;
+      }
+      // Phase 15 Level 2: Precision in the Cold (Objectives 34-43)
+      case 'l2-approach-hypsometer':
+        return (
+          nearbyStationIds.includes('hypsometer-instrument') ||
+          this.hypsometer.getSnapshot().panelInspected
+        );
+      case 'l2-inspect-cold-hypsometer':
+        return this.hypsometer.getSnapshot().panelInspected;
+      case 'l2-stabilize-cold-hypsometer':
+        return this.hypsometer.getSnapshot().coldDrift.isStabilized;
+      case 'l2-calibrate-lower-reference':
+        return this.hypsometer.getSnapshot().refAVerified;
+      case 'l2-calibrate-upper-reference':
+        return this.hypsometer.getSnapshot().refBVerified;
+      case 'l2-verify-cold-calibration':
+        return this.hypsometer.getSnapshot().calibrationConfirmed;
+      case 'l2-measure-mountain-tube-a':
+        return this.hypsometer.validator.hasRecordedTube('tube-left');
+      case 'l2-measure-mountain-tube-b':
+        return this.hypsometer.validator.hasRecordedTube('tube-center');
+      case 'l2-measure-mountain-tube-c':
+        return this.hypsometer.validator.hasRecordedTube('tube-right');
+      case 'l2-validate-cold-dataset':
+        return this.hypsometer.getSnapshot().analysisCompleted;
+      // Phase 15 Level 2: The Height of the Mountain (Objectives 44-50)
+      case 'l2-inspect-elevation-station':
+        return this.getElevationSnapshot().panelInspected;
+      case 'l2-import-mountain-dataset': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.stageIndex >= 1;
+      }
+      case 'l2-calculate-mountain-pressure': {
+        const elev = this.getElevationSnapshot();
+        return (
+          elev.sourceValidated &&
+          elev.stageIndex >= 3 &&
+          elev.meanBoilingTempC !== null &&
+          elev.calculatedPressureKpa !== null
+        );
+      }
+      case 'l2-calculate-mountain-elevation': {
+        const elev = this.getElevationSnapshot();
+        return (
+          elev.sourceValidated &&
+          elev.stageIndex >= 5 &&
+          elev.estimatedElevationM !== null &&
+          elev.uncertainty !== null
+        );
+      }
+      case 'l2-submit-mountain-results': {
+        const elev = this.getElevationSnapshot();
+        return elev.sourceValidated && elev.puzzleSolved;
+      }
+      case 'l2-review-comparative-analysis': {
+        const elev = this.getElevationSnapshot();
+        return elev.puzzleSolved && this.comparison.isComparisonReviewed();
+      }
+      case 'l2-complete-height-of-mountain': {
+        // Phase 15 concludes here WITHOUT marking Level 2 completed
+        const highAlt = this.getHighAltitudeExperimentSnapshot();
+        return highAlt.heightOfTheMountainCompleted;
+      }
 
       // Level 1: Foothill Forge
       case 'approach-charcoal-storage':
@@ -2676,6 +3107,9 @@ export class HeatSystem {
     this.hypsometer.reset();
     this.elevation.reset();
     this.environment.reset();
+    if (this.activeLevelId === LEVEL_2_ID) {
+      this.comparison.resetHighRidgeOnly();
+    }
     this.currentObjectiveIndex = 0;
     this.completedObjectiveIds.clear();
     this.targetHoldSeconds = 0;
@@ -2767,6 +3201,7 @@ export class HeatSystem {
       atmosphericPressureKpa: number;
       reservoirMl: number;
       totalEvaporatedMl?: number;
+      totalRefillsPerformed?: number;
       selectedTubeId: TubeId;
       stableBoilingHoldSeconds: number;
       panelInspected: boolean;
@@ -2792,8 +3227,10 @@ export class HeatSystem {
       analysisCompleted: boolean;
       hintLevel: number;
       recordedMeasurements: readonly RecordedHypsometerMeasurement[];
+      coldDrift?: PersistedColdSensorDriftState;
     };
     elevationState?: PersistedElevationState;
+    comparisonState?: PersistedComparisonState;
     performanceState?: PersistedPerformanceStats;
     trialState?: PersistedTrialState;
     progressionState?: PersistedProgressionState;
@@ -2841,11 +3278,17 @@ export class HeatSystem {
       this.barometric.reset();
     }
     if (saved.hypsometerState) {
-      this.hypsometer.restore(saved.hypsometerState, this.barometric.getSnapshot());
+      this.hypsometer.restore(saved.hypsometerState, this.barometric.getSnapshot(false));
     } else {
       this.hypsometer.reset();
     }
     this.elevation.restore(saved.elevationState, this.getReadOnlyElevationInputData());
+    if (saved.comparisonState) {
+      this.comparison.restore(saved.comparisonState);
+    }
+    const restoredElev = this.getElevationSnapshot();
+    this.comparison.syncFromJournalEntries(restoredElev.journalEntries, this.activeLevelId);
+    this.hypsometer.setHideReferenceValues(this.shouldHideReferenceValues());
 
     const activeObjectives = getObjectivesForLevel(this.activeLevelId);
     this.completedObjectiveIds = new Set(
@@ -3028,20 +3471,70 @@ export class HeatSystem {
       }
       this.frozenHearthHoldSeconds = 0;
     } else {
-      // Level 2 (High Ridge Hearth) restoration + Phase 13 -> Phase 14 save migration
+      // Level 2 (High Ridge Hearth) restoration + Phase 13 -> Phase 14 -> Phase 15 save migration
+      const elevSnapL2 = this.getElevationSnapshot();
+      const l2StageGateChecks: Array<[TutorialObjectiveId, boolean]> = [
+        ['l2-import-mountain-dataset', elevSnapL2.sourceValidated && elevSnapL2.stageIndex >= 1],
+        [
+          'l2-calculate-mountain-pressure',
+          elevSnapL2.sourceValidated &&
+            elevSnapL2.stageIndex >= 3 &&
+            elevSnapL2.calculatedPressureKpa !== null,
+        ],
+        [
+          'l2-calculate-mountain-elevation',
+          elevSnapL2.sourceValidated &&
+            elevSnapL2.stageIndex >= 5 &&
+            elevSnapL2.estimatedElevationM !== null,
+        ],
+        ['l2-submit-mountain-results', elevSnapL2.sourceValidated && elevSnapL2.puzzleSolved],
+        [
+          'l2-review-comparative-analysis',
+          elevSnapL2.puzzleSolved && this.comparison.isComparisonReviewed(),
+        ],
+        [
+          'l2-complete-height-of-mountain',
+          elevSnapL2.puzzleSolved && this.comparison.isComparisonReviewed(),
+        ],
+      ];
+      let l2ElevationTampered = false;
+      for (const [objId, condMet] of l2StageGateChecks) {
+        if (this.completedObjectiveIds.has(objId) && !condMet) {
+          this.completedObjectiveIds.delete(objId);
+          l2ElevationTampered = true;
+        }
+      }
+
       const hasPhase14Done = this.completedObjectiveIds.has(
         'l2-complete-against-mountain-wind',
+      );
+      const hasPhase15Done = this.completedObjectiveIds.has(
+        'l2-complete-height-of-mountain',
       );
       const wasPhase13CompletedSave =
         Boolean(saved.tutorialCompleted) &&
         this.completedObjectiveIds.has('l2-complete-frozen-hearth') &&
         !hasPhase14Done;
+      const wasPhase14CompletedSave =
+        Boolean(saved.tutorialCompleted) &&
+        hasPhase14Done &&
+        !hasPhase15Done;
 
       if (wasPhase13CompletedSave) {
         this.tutorialCompleted = false;
         this.currentObjectiveIndex = 11; // Resume cleanly at Objective 12 (Approach Advanced Gear Mechanism)
+      } else if (wasPhase14CompletedSave) {
+        this.tutorialCompleted = false;
+        this.currentObjectiveIndex = 26; // Resume cleanly at Objective 27 (Approach High-Altitude Barometric Tubes)
+      } else if (l2ElevationTampered) {
+        this.tutorialCompleted = false;
+        const firstIncompleteIdx = activeObjectives.findIndex(
+          (spec) => !this.completedObjectiveIds.has(spec.id),
+        );
+        this.currentObjectiveIndex =
+          firstIncompleteIdx >= 0 ? firstIncompleteIdx : Math.min(44, activeObjectives.length - 1);
       } else {
-        this.tutorialCompleted = Boolean(saved.tutorialCompleted) && hasPhase14Done;
+        this.tutorialCompleted = Boolean(saved.tutorialCompleted) && hasPhase15Done;
         this.currentObjectiveIndex = this.tutorialCompleted
           ? activeObjectives.length - 1
           : clamp(Math.floor(saved.currentObjectiveIndex), 0, activeObjectives.length - 1);

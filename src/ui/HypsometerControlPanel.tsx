@@ -12,6 +12,7 @@ interface HypsometerControlPanelProps {
   barometric: BarometricSimulationSnapshot;
   isInRange: boolean;
   reducedMotion: boolean;
+  onStabilizeHypsometer: () => void;
   onSelectSource: (source: HypsometerProbeSource) => void;
   onAdjustOffset: (nextOffsetC: number) => void;
   onAdjustScale: (nextScaleFactor: number) => void;
@@ -49,6 +50,7 @@ export function HypsometerControlPanel({
   barometric,
   isInRange,
   reducedMotion,
+  onStabilizeHypsometer,
   onSelectSource,
   onAdjustOffset,
   onAdjustScale,
@@ -75,6 +77,16 @@ export function HypsometerControlPanel({
       (hypsometer.stabilityHoldSeconds / Math.max(0.1, hypsometer.requiredStabilitySeconds)) * 100,
     ),
   );
+  const coldWarmupPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (hypsometer.coldDrift.elapsedWarmupSeconds /
+        Math.max(0.1, hypsometer.coldDrift.requiredWarmupSeconds)) *
+        100,
+    ),
+  );
+  const calTolC = hypsometer.acceptableCalibrationErrorC;
 
   // Map -10°C..110°C onto -130..+130 degrees on the analog brass dial
   const correctedNorm = Math.max(0, Math.min(1, (hypsometer.correctedReadingC + 10) / 120));
@@ -126,10 +138,14 @@ export function HypsometerControlPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 pb-3">
         <div>
           <p className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#D48349] font-semibold">
-            Two-Point Calibration · Phase 10 Apparatus
+            {hypsometer.coldDrift.enabled
+              ? 'High-Altitude Two-Point Calibration · Phase 15'
+              : 'Two-Point Calibration · Phase 10 Apparatus'}
           </p>
           <h2 className="font-display text-lg sm:text-xl font-bold text-stone-50">
-            Brass Hypsometer &amp; Precision Thermometer
+            {hypsometer.coldDrift.enabled
+              ? 'Brass Hypsometer — Precision in the Cold'
+              : 'Brass Hypsometer & Precision Thermometer'}
           </h2>
         </div>
 
@@ -175,6 +191,73 @@ export function HypsometerControlPanel({
           </button>
         </div>
       </header>
+
+      {/* Level 2 Cold-Start Thermal Stabilization Card */}
+      {hypsometer.coldDrift.enabled && (
+        <div
+          className={`mt-2.5 p-2.5 border flex flex-wrap items-center justify-between gap-3 text-xs ${
+            hypsometer.coldDrift.isStabilized
+              ? 'bg-emerald-950/25 border-emerald-700/65 text-emerald-200'
+              : 'bg-[#111820] border-sky-700/75 text-sky-100'
+          }`}
+        >
+          <div className="space-y-1 flex-1 min-w-[240px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-tabular text-[11px] uppercase tracking-wider font-bold text-sky-300">
+                Cold-Start Sensor Stabilization (−10°C Alpine Air)
+              </span>
+              <span className="font-mono-tabular text-[11px] px-1.5 py-0.5 border border-stone-700 bg-[#14110F] text-stone-200">
+                Cold Drift: {hypsometer.coldDrift.activeDriftC >= 0 ? '+' : ''}
+                {hypsometer.coldDrift.activeDriftC.toFixed(2)}°C
+              </span>
+              <span className="font-mono-tabular text-[11px] text-stone-300">
+                Response: {hypsometer.responseDurationSeconds.toFixed(1)}s · Noise: ±
+                {hypsometer.measurementNoiseAmplitudeC.toFixed(2)}°C
+              </span>
+            </div>
+            <div className="w-full h-2 bg-stone-950 border border-stone-700 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  hypsometer.coldDrift.isStabilized ? 'bg-emerald-400' : 'bg-sky-400'
+                }`}
+                style={{ width: `${coldWarmupPercent}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-stone-300">
+              {hypsometer.coldDrift.isStabilized
+                ? 'Sensor block thermally stabilized. Cold-start drift cleared; proceed with certified 0°C and 100°C calibration.'
+                : hypsometer.coldDrift.warmingActive
+                  ? `Warming alpine sensor housing... ${hypsometer.coldDrift.elapsedWarmupSeconds.toFixed(1)} / ${hypsometer.coldDrift.requiredWarmupSeconds.toFixed(1)}s`
+                  : 'Sub-zero mountain air introduces cold-start drift. Stabilize the instrument housing before calibrating.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={
+              !isInRange ||
+              hypsometer.coldDrift.isStabilized ||
+              hypsometer.coldDrift.warmingActive
+            }
+            onClick={onStabilizeHypsometer}
+            onMouseEnter={onButtonHover}
+            className={`min-h-[36px] px-4 py-1.5 border text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 ${
+              hypsometer.coldDrift.isStabilized
+                ? 'border-emerald-600/75 bg-emerald-950/50 text-emerald-200 cursor-default'
+                : hypsometer.coldDrift.warmingActive
+                  ? 'border-sky-600/75 bg-sky-950/50 text-sky-200 cursor-default'
+                  : isInRange
+                    ? 'bg-[#0284C7] hover:bg-[#0EA5E9] border-sky-300 text-stone-950 cursor-pointer'
+                    : 'bg-[#151210] border-stone-800 text-stone-500 cursor-not-allowed'
+            } focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400`}
+          >
+            {hypsometer.coldDrift.isStabilized
+              ? 'Thermally Stabilized'
+              : hypsometer.coldDrift.warmingActive
+                ? 'Stabilizing...'
+                : 'Stabilize Instrument'}
+          </button>
+        </div>
+      )}
 
       {/* Status / Range Warning Banner */}
       {(!isInRange || hypsometer.activeStatusNotice) && (
@@ -419,7 +502,9 @@ export function HypsometerControlPanel({
 
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-stone-400 text-[11px]">5s Measurement Stability</span>
+                <span className="text-stone-400 text-[11px]">
+                  {hypsometer.requiredStabilitySeconds.toFixed(0)}s Measurement Stability
+                </span>
                 <span
                   className={`font-mono-tabular font-semibold ${
                     hypsometer.isStableForMeasurement ? 'text-emerald-300' : 'text-stone-300'
@@ -454,8 +539,9 @@ export function HypsometerControlPanel({
                 1. Connect Probe Source (Certified Standards &amp; Live Tubes)
               </h3>
               <span className="font-mono-tabular text-[11px] text-stone-400">
-                Forge Atm: {barometric.atmosphericPressureKpa.toFixed(2)} kPa (Tbp{' '}
-                {barometric.theoreticalBoilingPointC.toFixed(1)}°C)
+                {hypsometer.hideReferenceValues
+                  ? 'High Ridge Atm: Unsurveyed (determine via boiling assay)'
+                  : `Forge Atm: ${barometric.atmosphericPressureKpa.toFixed(2)} kPa (Tbp ${barometric.theoreticalBoilingPointC.toFixed(1)}°C)`}
               </span>
             </div>
 
@@ -492,7 +578,11 @@ export function HypsometerControlPanel({
                               : 'text-stone-400'
                         }`}
                       >
-                        {verified ? 'Verified ±0.3°C' : invalidated ? 'Invalidated' : 'Unverified'}
+                        {verified
+                          ? `Verified ±${calTolC.toFixed(2)}°C`
+                          : invalidated
+                            ? 'Invalidated'
+                            : 'Unverified'}
                       </span>
                     </div>
                     <p className="text-[11px] text-stone-400 mt-1 leading-snug">
@@ -554,7 +644,7 @@ export function HypsometerControlPanel({
           <div className="bg-[#120E0C] border border-[#8C6239]/55 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[#D48349]">
-                2. Adjust Calibration Screws (Tolerance ±{DEFAULT_HYPSOMETER_CONFIG.acceptableCalibrationErrorC.toFixed(1)}°C)
+                2. Adjust Calibration Screws (Tolerance ±{calTolC.toFixed(2)}°C)
               </h3>
               <span className="font-mono-tabular text-[11px] text-stone-400">
                 Corrected = (Raw − Offset) / Scale
@@ -745,7 +835,7 @@ export function HypsometerControlPanel({
                     <p className="font-mono-tabular text-[11px] text-stone-400 mt-0.5">
                       {rec
                         ? `Raw ${rec.rawTempC.toFixed(1)}°C · ${Math.round(rec.waterMlAtRecord)} mL`
-                        : 'Hold 5.0s boiling after calibration'}
+                        : `Hold ${hypsometer.requiredStabilitySeconds.toFixed(1)}s boiling after calibration`}
                     </p>
                   </div>
                 );
@@ -753,49 +843,64 @@ export function HypsometerControlPanel({
             </div>
 
             {/* Statistical Summary Strip */}
-            <div className="bg-[#0E0B0A] border border-stone-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>
-                  <span className="text-stone-400">Mean </span>
-                  <strong className="text-amber-300">
-                    {hypsometer.analysis.meanTempC !== null
-                      ? `${hypsometer.analysis.meanTempC.toFixed(2)}°C`
-                      : '—'}
-                  </strong>
-                </span>
-                <span className="text-stone-600">·</span>
-                <span>
-                  <span className="text-stone-400">Range </span>
-                  <strong className="text-stone-200">
-                    {hypsometer.analysis.rangeC !== null
-                      ? `${hypsometer.analysis.rangeC.toFixed(2)}°C`
-                      : '—'}
-                  </strong>
-                </span>
-                <span className="text-stone-600">·</span>
-                <span>
-                  <span className="text-stone-400">StdDev </span>
-                  <strong className="text-stone-200">
-                    {hypsometer.analysis.stdDevC !== null
-                      ? `${hypsometer.analysis.stdDevC.toFixed(2)}°C`
-                      : '—'}
-                  </strong>
-                </span>
-                <span className="text-stone-600">·</span>
-                <span>
-                  <span className="text-stone-400">Uncertainty </span>
-                  <strong className="text-stone-200">{hypsometer.analysis.uncertaintyLabel}</strong>
+            <div className="bg-[#0E0B0A] border border-stone-800 px-3 py-2 space-y-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    <span className="text-stone-400">Mean </span>
+                    <strong className="text-amber-300">
+                      {hypsometer.analysis.meanTempC !== null
+                        ? `${hypsometer.analysis.meanTempC.toFixed(2)}°C`
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span className="text-stone-600">·</span>
+                  <span>
+                    <span className="text-stone-400">Min/Max </span>
+                    <strong className="text-stone-200">
+                      {hypsometer.analysis.minTempC !== null && hypsometer.analysis.maxTempC !== null
+                        ? `${hypsometer.analysis.minTempC.toFixed(1)}/${hypsometer.analysis.maxTempC.toFixed(1)}°C`
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span className="text-stone-600">·</span>
+                  <span>
+                    <span className="text-stone-400">Range </span>
+                    <strong className="text-stone-200">
+                      {hypsometer.analysis.rangeC !== null
+                        ? `${hypsometer.analysis.rangeC.toFixed(2)}°C`
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span className="text-stone-600">·</span>
+                  <span>
+                    <span className="text-stone-400">StdDev </span>
+                    <strong className="text-stone-200">
+                      {hypsometer.analysis.stdDevC !== null
+                        ? `${hypsometer.analysis.stdDevC.toFixed(2)}°C`
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span className="text-stone-600">·</span>
+                  <span>
+                    <span className="text-stone-400">Uncertainty </span>
+                    <strong className="text-stone-200">{hypsometer.analysis.uncertaintyLabel}</strong>
+                  </span>
+                </div>
+                <span
+                  className={`font-sans text-[11px] font-medium ${
+                    hypsometer.analysis.consistent ? 'text-emerald-300' : 'text-stone-400'
+                  }`}
+                >
+                  {hypsometer.analysis.consistencyLabel} · {hypsometer.analysis.count}/3 valid
                 </span>
               </div>
-              <span
-                className={`font-sans text-[11px] font-medium ${
-                  hypsometer.analysis.consistent ? 'text-emerald-300' : 'text-stone-400'
-                }`}
-              >
-                {hypsometer.analysis.consistent
-                  ? 'Consistent · Ready for Elevation Workbench'
-                  : hypsometer.analysis.summaryText}
-              </span>
+              <p className="text-[11px] text-stone-300 leading-snug">
+                {hypsometer.analysis.uncertaintyVsConfidenceNote}
+              </p>
+              <p className="text-[11px] text-stone-400 leading-snug">
+                {hypsometer.analysis.repeatedObservationsNote}
+              </p>
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
+import { HighAltitudeExperimentSnapshot } from '../elevation/HighAltitudeExperimentController';
 import { ElevationCalculationSnapshot } from '../elevation/ElevationState';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
@@ -43,6 +44,7 @@ export interface EngineSnapshot {
   barometric: BarometricSimulationSnapshot;
   hypsometer: HypsometerSnapshot;
   elevation: ElevationCalculationSnapshot;
+  highAltitudeExperiment: HighAltitudeExperimentSnapshot;
   levelCompletion: LevelCompletionSnapshot;
   completionScreenOpen: boolean;
   activeAchievementToast: UnlockedAchievementEvent | null;

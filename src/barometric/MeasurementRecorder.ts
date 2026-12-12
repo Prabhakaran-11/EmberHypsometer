@@ -56,8 +56,17 @@ export class MeasurementRecorder {
     waterMl: number;
     isBoiling: boolean;
     simTimeSeconds: number;
+    hideReferenceValues?: boolean;
   }): RecordAttemptOutcome {
-    const { tubeId, temperatureC, boilingPointC, waterMl, isBoiling, simTimeSeconds } = params;
+    const {
+      tubeId,
+      temperatureC,
+      boilingPointC,
+      waterMl,
+      isBoiling,
+      simTimeSeconds,
+      hideReferenceValues = false,
+    } = params;
 
     if (waterMl <= 0.001) {
       return {
@@ -74,7 +83,9 @@ export class MeasurementRecorder {
         ok: false,
         valid: false,
         temperatureC,
-        reason: `Unstable reading (${temperatureC.toFixed(1)}°C) — bring water to boiling (${boilingPointC.toFixed(1)}°C ±${this.config.measurementToleranceC.toFixed(1)}°C) first.`,
+        reason: hideReferenceValues
+          ? `Unstable reading (${temperatureC.toFixed(1)}°C) — bring water column to steady local boiling equilibrium first.`
+          : `Unstable reading (${temperatureC.toFixed(1)}°C) — bring water to boiling (${boilingPointC.toFixed(1)}°C ±${this.config.measurementToleranceC.toFixed(1)}°C) first.`,
       };
     }
 

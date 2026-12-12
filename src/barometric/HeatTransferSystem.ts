@@ -6,6 +6,7 @@ export interface FurnaceHeatInput {
   readonly furnaceAmbientC: number;
   readonly isLit: boolean;
   readonly thermalEfficiency: number;
+  readonly environmentalHeatLossMultiplier?: number;
 }
 
 export interface HeatTransferStepResult {
@@ -39,11 +40,18 @@ export class HeatTransferSystem {
   }): HeatTransferStepResult {
     const { dt, waterMl, currentTempC, valvePct, boilingPointC, heatInput } = params;
     const safeDt = Math.max(0, dt);
+    const envLossMultiplier = clamp(
+      Number.isFinite(heatInput.environmentalHeatLossMultiplier)
+        ? (heatInput.environmentalHeatLossMultiplier as number)
+        : 1.0,
+      0.5,
+      2.5,
+    );
 
     // Automatic heat isolation when a tube is empty
     if (waterMl <= 0.001) {
       const coolDelta = Math.max(0, currentTempC - this.config.ambientWaterTempC);
-      const coolRate = -coolDelta * this.config.emptyCoolingPerDegreeC;
+      const coolRate = -coolDelta * this.config.emptyCoolingPerDegreeC * envLossMultiplier;
       const nextTemp = clamp(
         currentTempC + coolRate * safeDt,
         this.config.ambientWaterTempC,
@@ -79,7 +87,8 @@ export class HeatTransferSystem {
 
     const ambientLoss =
       Math.max(0, currentTempC - this.config.ambientWaterTempC) *
-      this.config.ambientLossPerDegreeC;
+      this.config.ambientLossPerDegreeC *
+      envLossMultiplier;
 
     const netHeatPower = rawHeatInput - ambientLoss;
     const sensibleRateCPerSec = netHeatPower / massFactor;

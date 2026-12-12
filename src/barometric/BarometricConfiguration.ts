@@ -51,6 +51,7 @@ export interface BarometricSystemConfig {
   readonly lowWaterThresholdMl: number;
 
   /** Thermal transfer & boiling model constants. */
+  readonly initialValvePct?: number;
   readonly ambientWaterTempC: number;
   readonly heatTransferEfficiency: number;
   readonly furnaceGainPerDegreeC: number;

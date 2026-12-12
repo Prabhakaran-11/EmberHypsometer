@@ -4,8 +4,8 @@
 
 ## Development Status
 
-- **Current Milestone**: Phase 14 of 20 — Advanced Mechanical Puzzles and Level 2 Equipment Challenges (Completed & Validated)
-- **Version**: `0.14.0`
+- **Current Milestone**: Phase 15 of 20 — Advanced Scientific Experiments and High-Altitude Measurements (Completed & Validated)
+- **Version**: `0.15.0`
 
 ## Core Architecture
 
@@ -17,12 +17,12 @@ Ember Hypsometer runs on React, TypeScript, and Vite for UI overlays while drivi
 src/
 ├── assets/       # Color palette tokens, generated level artwork, procedural masonry/timber/iron textures
 ├── audio/        # Web Audio API synthesizer for UI cues, hearth/duct & alpine wind ambience, wind-shield, bellows, gear/maintenance/stress, barometric, hypsometer, victory & achievement SFX
-├── barometric/   # Barometric Tube simulation: BarometricConfiguration, AtmosphericPressureModel, BoilingPointModel, WaterInventory, HeatTransferSystem, SteamSystem, BarometricTube, MeasurementRecorder, TubeController, BarometricSimulation
-├── elevation/    # Elevation Calculation simulation: ElevationConfiguration, ElevationState, AtmosphericPressureCalculator, ElevationCalculator, UncertaintyCalculator, ElevationAccuracyEvaluator, ScientificObservationJournal, ElevationController
+├── barometric/   # Barometric Tube simulation: BarometricConfiguration, AtmosphericPressureModel, BoilingPointModel, WaterInventory, HeatTransferSystem, SteamSystem, BarometricTube, MeasurementRecorder, TubeController, MountainExperimentValidator, BarometricSimulation
+├── elevation/    # Elevation Calculation & Comparative Analysis: LevelScientificConfiguration, ElevationConfiguration, ElevationState, AtmosphericPressureCalculator, ElevationCalculator, UncertaintyCalculator, ElevationAccuracyEvaluator, ScientificObservationJournal, ComparativeExperimentAnalyzer, ScientificComparisonController, HighAltitudeExperimentController, ElevationController
 ├── engine/       # GameEngine, PlayerController, requestAnimationFrame GameLoop, GameStateManager, SceneManager
 ├── environment/  # Alpine environment simulation: EnvironmentConfiguration, EnvironmentState, WindSimulation, WindShieldController, EnvironmentController
 ├── heat/         # Heat & Airflow simulation: HeatConfiguration, AirflowConfiguration, CombustionModel, AirflowSystem, ThermalSimulation, ResourceManager, HeatSystem
-├── hypsometer/   # Hypsometer Calibration simulation: HypsometerConfiguration, HypsometerState, ReferenceStandard, MeasurementErrorModel, CalibrationModel, CalibrationController, MeasurementValidator, MeasurementAnalyzer, HypsometerInstrument
+├── hypsometer/   # Hypsometer Calibration simulation: HypsometerConfiguration, HypsometerState, ColdSensorDriftModel, ReferenceStandard, MeasurementErrorModel, CalibrationModel, CalibrationController, MeasurementValidator, AdvancedMeasurementValidator, MeasurementAnalyzer, HypsometerInstrument
 ├── input/        # Keyboard (with held-key repeat protection) and DPR-scaled logical pointer input handling
 ├── interaction/  # Reusable InteractionTypes, InteractionManager (proximity, cycling, range gating, future stubs)
 ├── levels/       # Level configuration types, LevelResourceConfiguration, LevelObjectiveRegistry, Foothill & High Ridge workstation bounds, InteractionSystem adapter
@@ -32,13 +32,13 @@ src/
 ├── progression/  # Progression engine: LevelResult, AchievementRegistry, AchievementManager, PerformanceTracker, PerformanceScoreCalculator, StarRatingSystem, LevelCompletionValidator, LevelProgressionManager
 ├── rendering/    # Responsive 16:9 CanvasScaler, Renderer, ForgeEnvironmentRenderer, HighRidgeEnvironmentRenderer, LightingRenderer, CollisionDebugRenderer
 ├── scenes/       # MenuPreviewScene, ForgePreviewScene, and HighRidgeHearthScene
-├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, EnvironmentStatusHUD, MechanicalStatusHUD, FurnaceControlPanel, BellowsControlPanel, WindShieldControlPanel, MountainWeatherPanel, GearControlPanel, AdvancedGearControlPanel, EquipmentMaintenancePanel, BarometricTubeControlPanel, HypsometerControlPanel, ElevationCalculationPanel, LevelCompletionScreen, PerformanceSummary, StarRatingDisplay, AchievementNotification
-└── utils/        # Constants, math, color interpolation, and schema v2 multi-level localStorage persistence (`levelStates`, `environmentState`, `mechanicalState`, settings & shared progression)
+├── ui/           # GameViewport, MainMenu, LevelSelectModal, HowToPlayModal, SettingsModal, ConfirmDialog, ExitScreen, ForgeOverlay, EnvironmentStatusHUD, MechanicalStatusHUD, FurnaceControlPanel, BellowsControlPanel, WindShieldControlPanel, MountainWeatherPanel, GearControlPanel, AdvancedGearControlPanel, EquipmentMaintenancePanel, BarometricTubeControlPanel, HypsometerControlPanel, ElevationCalculationPanel, ComparativeScientificPanel, LevelCompletionScreen, PerformanceSummary, StarRatingDisplay, AchievementNotification
+└── utils/        # Constants, math, color interpolation, and schema v3 multi-level localStorage persistence (`levelStates`, `environmentState`, `mechanicalState`, `coldDrift`, `comparisonState`, settings & shared progression)
 ```
 
 See `docs/ARCHITECTURE.md` for thermal, airflow, alpine environmental simulation, simplified & compound mechanical transmission, mechanical stress/lubrication, Antoine barometric boiling, two-point linear hypsometer calibration, Standard Atmosphere elevation calculation formulas, and progression rules.
 
-## Phase 14 Controls & Features
+## Phase 15 Controls & Features
 
 - **Move Left / Right**: `A` / `D` or `Left Arrow` / `Right Arrow`
 - **Jump**: `W` or `Up Arrow` (jump onto Charcoal Storage, the central deck / Scientific Workbench, or the Mountain Weather deck)
@@ -48,11 +48,11 @@ See `docs/ARCHITECTURE.md` for thermal, airflow, alpine environmental simulation
 - **Close Panel / Pause**: `Escape` (closes active completion screen or station modal first, then pauses simulation and freezes wind/gusts)
 - **Toggle Collision Debug Mode**: `F3`
 
-### High Ridge Hearth (Level 2) Phase 14 Highlights
+### High Ridge Hearth (Level 2) Phase 15 Highlights
 
-- **Multi-Stage Compound Gear Transmission (`src/mechanics/`)**: Level 2 expands the conserved gear inventory to 11 gears (`12T`, `18T`, `24T`, `36T`, `48T`, `60T`) across 6 shafts including a rigid coaxial countershaft (`l2-counter-front` + `l2-counter-rear`) and an auxiliary branch (`l2-aux-branch`), enforcing mesh efficiency (`90%` per mesh), `P_out <= P_in`, non-duplicating torque splits across branches, overlap checks, and disconnected-gear validation while leaving Level 1's 4-slot puzzle untouched.
-- **Mechanical Stress, Condition & Lubrication**: Deterministic bounded stress driven by overspeed, cold-start drag, wind gusts, branch load, and low lubrication across 5 states (`Normal`, `Under Load`, `High Stress`, `Critical`, `Jammed`), automatic jam shutdown without permanent equipment loss, and discrete `5`-charge **Maintenance & Lubrication** controls (`Inspect Condition`, `Lubricate`, `Clear Jam`).
-- **Two New Level 2 Challenges (`Objectives 12–26`)**: *The Frozen Transmission* (`15s` continuous run at `15–25 RPM CW`, `≥ 25` simulated torque units, `≥ 2` meshes, and `≥ 1` compound shaft) couples the transmission into High Ridge's **Automatic Bellows**, followed by *Against the Mountain Wind* (`30s` hold maintaining `850–950°C`, `60–80%` optimal airflow, active auto bellows, and condition below `Critical`).
+- **High-Altitude Boiling & *The Mountain Boiling Experiment* (`Objectives 27–33`)**: Extends the single shared thermal/barometric engine to High Ridge Hearth (`70.1 kPa`, `-10°C` alpine ambient, `~90.0°C` local boiling equilibrium, `1.25×–1.40×` alpine heat loss, `0%` initial tube valves to protect water during Phases 13–14, and balanced `0.24 u/s` insulated alpine stove burn rate). Requires `20s` consecutive stable boiling across all three columns while maintaining furnace stability, optimal airflow, compound transmission operation, and wind-shield protection (`≥ 75%`), plus 3 valid observations.
+- **Cold-Start Hypsometry & *Precision in the Cold* (`Objectives 34–43`)**: Introduces deterministic cold-start sensor drift (`-4.2°C` cleared via `6.0s` spirit-lamp stabilization), `+3.5°C` zero offset, `1.025` scale error, `±0.20°C` deterministic noise, `4.0s` response lag, `±0.30°C` calibration tolerance across certified `0°C` and `100°C` standards, `7.0s` consecutive tube stability holds, duplicate-tube prevention, and automatic invalidation when calibration drifts.
+- **High-Altitude Elevation & *The Height of the Mountain* (`Objectives 44–50`)**: Reuses exact double-precision Antoine vapor-pressure and ISA standard-atmosphere equations with stricter Level 2 accuracy tiers (`≤ 75 m` Excellent, `≤ 150 m` Good, `≤ 250 m` Acceptable, `> 250 m` Recalibration Required), strict secrecy of hidden `70.1 kPa` / `~3000.9 m` reference values before valid submission, level-scoped journal persistence, and a **Comparative Scientific Analysis** dashboard (`ComparativeScientificPanel.tsx`) comparing actual Foothill Forge and High Ridge Hearth survey records without fabricating missing data (keeping Level 2 completion reserved for Phase 16+).
 
 ## Development & Verification
 

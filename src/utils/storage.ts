@@ -14,6 +14,7 @@ import {
   HypsometerProbeSource,
   isValidHypsometerProbeSource,
 } from '../hypsometer/HypsometerConfiguration';
+import { PersistedColdSensorDriftState } from '../hypsometer/ColdSensorDriftModel';
 import { RecordedHypsometerMeasurement } from '../hypsometer/HypsometerState';
 import {
   BROKEN_TRANSMISSION_SLOTS,
@@ -34,6 +35,9 @@ import {
   ImportedTubeReading,
   ScientificJournalEntry,
 } from '../elevation/ElevationState';
+import { LevelScientificSummaryRecord } from '../elevation/ComparativeExperimentAnalyzer';
+import { getScientificProfileForLevel } from '../elevation/LevelScientificConfiguration';
+import { PersistedComparisonState } from '../elevation/ScientificComparisonController';
 import {
   PersistedAchievementEntry,
 } from '../progression/AchievementManager';
@@ -123,6 +127,7 @@ export interface SavedBarometricState {
   atmosphericPressureKpa: number;
   reservoirMl: number;
   totalEvaporatedMl?: number;
+  totalRefillsPerformed?: number;
   selectedTubeId: TubeId;
   stableBoilingHoldSeconds: number;
   panelInspected: boolean;
@@ -142,6 +147,7 @@ export interface SavedHypsometerState {
   analysisCompleted: boolean;
   hintLevel: number;
   recordedMeasurements: RecordedHypsometerMeasurement[];
+  coldDrift?: PersistedColdSensorDriftState;
 }
 
 export interface SavedElevationState {
@@ -174,6 +180,7 @@ export interface SavedHeatState {
   barometricState?: SavedBarometricState;
   hypsometerState?: SavedHypsometerState;
   elevationState?: SavedElevationState;
+  comparisonState?: PersistedComparisonState;
   performanceState?: PersistedPerformanceStats;
   trialState?: PersistedTrialState;
 }
@@ -582,7 +589,7 @@ function parseSavedBarometricState(
   if (!raw || typeof raw !== 'object') {
     return { valid: false };
   }
-  const barometricCfg = getLevelResourceProfile(levelId).barometric;
+  const barometricCfg = getScientificProfileForLevel(levelId).barometricConfig;
   const c = raw as Partial<SavedBarometricState>;
   if (
     typeof c.atmosphericPressureKpa !== 'number' ||
@@ -681,6 +688,10 @@ function parseSavedBarometricState(
         typeof c.totalEvaporatedMl === 'number' && Number.isFinite(c.totalEvaporatedMl)
           ? clamp(c.totalEvaporatedMl, 0, maxSystemWater)
           : Math.max(0, maxSystemWater - cleanReservoir - sumTubeWater),
+      totalRefillsPerformed:
+        typeof c.totalRefillsPerformed === 'number' && Number.isFinite(c.totalRefillsPerformed)
+          ? Math.max(0, Math.floor(c.totalRefillsPerformed))
+          : 0,
       selectedTubeId: c.selectedTubeId,
       stableBoilingHoldSeconds: clamp(
         c.stableBoilingHoldSeconds,
@@ -697,6 +708,7 @@ function parseSavedBarometricState(
 
 function parseSavedHypsometerState(
   raw: unknown,
+  levelId: string = LEVEL_1_ID,
 ): { valid: boolean; value?: SavedHypsometerState } {
   if (raw === undefined) {
     // Phase 2-9 saves without hypsometerState remain valid
@@ -705,6 +717,8 @@ function parseSavedHypsometerState(
   if (!raw || typeof raw !== 'object') {
     return { valid: false };
   }
+  const hypsoCfg = getScientificProfileForLevel(levelId).hypsometerConfig;
+  const coldCfg = getScientificProfileForLevel(levelId).coldSensorDrift;
   const c = raw as Partial<SavedHypsometerState>;
   if (
     !isValidHypsometerProbeSource(c.activeSource) ||
@@ -761,21 +775,46 @@ function parseSavedHypsometerState(
       stabilityDurationSeconds: clamp(
         m.stabilityDurationSeconds,
         0,
-        DEFAULT_HYPSOMETER_CONFIG.requiredStabilitySeconds * 2,
+        hypsoCfg.requiredStabilitySeconds * 2,
       ),
       recordedAtSeconds: Math.max(0, m.recordedAtSeconds),
       estimatedOffsetC: clamp(
         m.estimatedOffsetC,
-        DEFAULT_HYPSOMETER_CONFIG.minEstimatedOffsetC,
-        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedOffsetC,
+        hypsoCfg.minEstimatedOffsetC,
+        hypsoCfg.maxEstimatedOffsetC,
       ),
       estimatedScaleFactor: clamp(
         m.estimatedScaleFactor,
-        DEFAULT_HYPSOMETER_CONFIG.minEstimatedScaleFactor,
-        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedScaleFactor,
+        hypsoCfg.minEstimatedScaleFactor,
+        hypsoCfg.maxEstimatedScaleFactor,
       ),
       waterMlAtRecord: clamp(m.waterMlAtRecord, 0, DEFAULT_BAROMETRIC_CONFIG.maxTubeCapacityMl),
     });
+  }
+
+  let cleanColdDrift: PersistedColdSensorDriftState | undefined;
+  if (c.coldDrift !== undefined) {
+    if (!c.coldDrift || typeof c.coldDrift !== 'object') {
+      return { valid: false };
+    }
+    const cd = c.coldDrift as Partial<PersistedColdSensorDriftState>;
+    if (
+      typeof cd.warmingActive !== 'boolean' ||
+      typeof cd.elapsedWarmupSeconds !== 'number' ||
+      !Number.isFinite(cd.elapsedWarmupSeconds) ||
+      typeof cd.isStabilized !== 'boolean'
+    ) {
+      return { valid: false };
+    }
+    cleanColdDrift = {
+      warmingActive: cd.warmingActive,
+      elapsedWarmupSeconds: clamp(
+        cd.elapsedWarmupSeconds,
+        0,
+        Math.max(10, coldCfg.warmupDurationSeconds * 2),
+      ),
+      isStabilized: cd.isStabilized,
+    };
   }
 
   return {
@@ -784,13 +823,13 @@ function parseSavedHypsometerState(
       activeSource: c.activeSource,
       estimatedOffsetC: clamp(
         c.estimatedOffsetC,
-        DEFAULT_HYPSOMETER_CONFIG.minEstimatedOffsetC,
-        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedOffsetC,
+        hypsoCfg.minEstimatedOffsetC,
+        hypsoCfg.maxEstimatedOffsetC,
       ),
       estimatedScaleFactor: clamp(
         c.estimatedScaleFactor,
-        DEFAULT_HYPSOMETER_CONFIG.minEstimatedScaleFactor,
-        DEFAULT_HYPSOMETER_CONFIG.maxEstimatedScaleFactor,
+        hypsoCfg.minEstimatedScaleFactor,
+        hypsoCfg.maxEstimatedScaleFactor,
       ),
       refAVerified: c.refAVerified,
       refBVerified: c.refBVerified,
@@ -802,6 +841,7 @@ function parseSavedHypsometerState(
           ? clamp(Math.floor(c.hintLevel), 0, HYPSOMETER_PUZZLE_HINTS.length)
           : 0,
       recordedMeasurements: cleanMeasurements,
+      coldDrift: cleanColdDrift,
     },
   };
 }
@@ -925,6 +965,8 @@ function parseSavedElevationState(
     cleanJournal.push({
       id: j.id,
       entryNumber: Math.max(1, Math.floor(j.entryNumber)),
+      levelId: typeof j.levelId === 'string' ? j.levelId : undefined,
+      experimentId: typeof j.experimentId === 'string' ? j.experimentId.slice(0, 64) : undefined,
       experimentName: j.experimentName.slice(0, 64),
       tubeReadings: journalReadings,
       calibrationStatusLabel:
@@ -943,6 +985,14 @@ function parseSavedElevationState(
       minElevationM: Math.min(j.minElevationM, j.maxElevationM),
       maxElevationM: Math.max(j.minElevationM, j.maxElevationM),
       approximateUncertaintyM: Math.max(0, j.approximateUncertaintyM),
+      referenceElevationM:
+        typeof j.referenceElevationM === 'number' && Number.isFinite(j.referenceElevationM)
+          ? j.referenceElevationM
+          : undefined,
+      absoluteErrorM:
+        typeof j.absoluteErrorM === 'number' && Number.isFinite(j.absoluteErrorM)
+          ? Math.max(0, j.absoluteErrorM)
+          : undefined,
       accuracyCategory: j.accuracyCategory,
       accuracyLabel: typeof j.accuracyLabel === 'string' ? j.accuracyLabel : j.accuracyCategory,
       completed: Boolean(j.completed),
@@ -950,6 +1000,19 @@ function parseSavedElevationState(
         typeof j.recordedAtSeconds === 'number' && Number.isFinite(j.recordedAtSeconds)
           ? Math.max(0, j.recordedAtSeconds)
           : 0,
+      recordedAtIso: typeof j.recordedAtIso === 'string' ? j.recordedAtIso.slice(0, 48) : undefined,
+      charcoalConsumed:
+        typeof j.charcoalConsumed === 'number' && Number.isFinite(j.charcoalConsumed)
+          ? Math.max(0, j.charcoalConsumed)
+          : j.charcoalConsumed === null
+            ? null
+            : undefined,
+      waterConsumedMl:
+        typeof j.waterConsumedMl === 'number' && Number.isFinite(j.waterConsumedMl)
+          ? Math.max(0, j.waterConsumedMl)
+          : j.waterConsumedMl === null
+            ? null
+            : undefined,
     });
   }
 
@@ -974,6 +1037,103 @@ function parseSavedElevationState(
           ? Math.max(0, c.stdDevC)
           : null,
       journalEntries: cleanJournal,
+    },
+  };
+}
+
+function parseSavedSummaryRecord(
+  raw: unknown,
+): { valid: boolean; value: LevelScientificSummaryRecord | null } {
+  if (raw === null || raw === undefined) {
+    return { valid: true, value: null };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false, value: null };
+  }
+  const s = raw as Partial<LevelScientificSummaryRecord>;
+  if (
+    typeof s.levelId !== 'string' ||
+    typeof s.levelName !== 'string' ||
+    typeof s.experimentName !== 'string' ||
+    typeof s.recordedAt !== 'string' ||
+    typeof s.meanBoilingTempC !== 'number' ||
+    !Number.isFinite(s.meanBoilingTempC) ||
+    typeof s.tempUncertaintyC !== 'number' ||
+    !Number.isFinite(s.tempUncertaintyC) ||
+    typeof s.calculatedPressureKpa !== 'number' ||
+    !Number.isFinite(s.calculatedPressureKpa) ||
+    typeof s.estimatedElevationM !== 'number' ||
+    !Number.isFinite(s.estimatedElevationM) ||
+    typeof s.minElevationM !== 'number' ||
+    !Number.isFinite(s.minElevationM) ||
+    typeof s.maxElevationM !== 'number' ||
+    !Number.isFinite(s.maxElevationM) ||
+    typeof s.elevationUncertaintyM !== 'number' ||
+    !Number.isFinite(s.elevationUncertaintyM) ||
+    typeof s.referenceElevationM !== 'number' ||
+    !Number.isFinite(s.referenceElevationM) ||
+    typeof s.absoluteErrorM !== 'number' ||
+    !Number.isFinite(s.absoluteErrorM) ||
+    typeof s.accuracyCategory !== 'string' ||
+    !VALID_ELEVATION_CATEGORIES.has(s.accuracyCategory as ElevationAccuracyCategory) ||
+    typeof s.accuracyLabel !== 'string'
+  ) {
+    return { valid: false, value: null };
+  }
+  return {
+    valid: true,
+    value: {
+      levelId: s.levelId,
+      levelName: s.levelName.slice(0, 64),
+      experimentName: s.experimentName.slice(0, 64),
+      recordedAt: s.recordedAt.slice(0, 48),
+      meanBoilingTempC: clamp(s.meanBoilingTempC, 50, 120),
+      tempUncertaintyC: Math.max(0, s.tempUncertaintyC),
+      calculatedPressureKpa: clamp(s.calculatedPressureKpa, 10, 130),
+      estimatedElevationM: clamp(s.estimatedElevationM, -500, 10000),
+      minElevationM: Math.min(s.minElevationM, s.maxElevationM),
+      maxElevationM: Math.max(s.minElevationM, s.maxElevationM),
+      elevationUncertaintyM: Math.max(0, s.elevationUncertaintyM),
+      referenceElevationM: clamp(s.referenceElevationM, -500, 10000),
+      absoluteErrorM: Math.max(0, s.absoluteErrorM),
+      accuracyCategory: s.accuracyCategory,
+      accuracyLabel: s.accuracyLabel.slice(0, 40),
+      charcoalConsumed:
+        typeof s.charcoalConsumed === 'number' && Number.isFinite(s.charcoalConsumed)
+          ? Math.max(0, s.charcoalConsumed)
+          : null,
+      waterConsumedMl:
+        typeof s.waterConsumedMl === 'number' && Number.isFinite(s.waterConsumedMl)
+          ? Math.max(0, s.waterConsumedMl)
+          : null,
+    },
+  };
+}
+
+function parseSavedComparisonState(
+  raw: unknown,
+): { valid: boolean; value?: PersistedComparisonState } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false };
+  }
+  const c = raw as Partial<PersistedComparisonState>;
+  if (typeof c.comparisonReviewed !== 'boolean') {
+    return { valid: false };
+  }
+  const fCheck = parseSavedSummaryRecord(c.foothillSummary);
+  const hCheck = parseSavedSummaryRecord(c.highRidgeSummary);
+  if (!fCheck.valid || !hCheck.valid) {
+    return { valid: false };
+  }
+  return {
+    valid: true,
+    value: {
+      comparisonReviewed: c.comparisonReviewed,
+      foothillSummary: fCheck.value,
+      highRidgeSummary: hCheck.value,
     },
   };
 }
@@ -1270,13 +1430,18 @@ function parseSavedHeatState(
     return { valid: false };
   }
 
-  const hypsometerCheck = parseSavedHypsometerState(candidate.hypsometerState);
+  const hypsometerCheck = parseSavedHypsometerState(candidate.hypsometerState, levelId);
   if (!hypsometerCheck.valid) {
     return { valid: false };
   }
 
   const elevationCheck = parseSavedElevationState(candidate.elevationState);
   if (!elevationCheck.valid) {
+    return { valid: false };
+  }
+
+  const comparisonCheck = parseSavedComparisonState(candidate.comparisonState);
+  if (!comparisonCheck.valid) {
     return { valid: false };
   }
 
@@ -1320,6 +1485,7 @@ function parseSavedHeatState(
       barometricState: barometricCheck.value,
       hypsometerState: hypsometerCheck.value,
       elevationState: elevationCheck.value,
+      comparisonState: comparisonCheck.value,
       performanceState: perfCheck.value,
       trialState: trialCheck.value,
     },
@@ -1407,7 +1573,11 @@ export function inspectSaveData(validLevelIds: readonly string[]): SaveInspectio
     if (!parsed || typeof parsed !== 'object') {
       return { status: 'corrupted', saveData: null };
     }
-    if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== SAVE_SCHEMA_VERSION) {
+    if (
+      parsed.schemaVersion !== 1 &&
+      parsed.schemaVersion !== 2 &&
+      parsed.schemaVersion !== SAVE_SCHEMA_VERSION
+    ) {
       return { status: 'corrupted', saveData: null };
     }
     if (typeof parsed.currentLevelId !== 'string' || !validLevelIds.includes(parsed.currentLevelId)) {
@@ -1518,6 +1688,9 @@ export function cloneSavedHeatState(heatState: SavedHeatState): SavedHeatState {
           recordedMeasurements: heatState.hypsometerState.recordedMeasurements.map((m) => ({
             ...m,
           })),
+          coldDrift: heatState.hypsometerState.coldDrift
+            ? { ...heatState.hypsometerState.coldDrift }
+            : undefined,
         }
       : undefined,
     elevationState: heatState.elevationState
@@ -1530,6 +1703,17 @@ export function cloneSavedHeatState(heatState: SavedHeatState): SavedHeatState {
             ...j,
             tubeReadings: j.tubeReadings.map((tr) => ({ ...tr })),
           })),
+        }
+      : undefined,
+    comparisonState: heatState.comparisonState
+      ? {
+          comparisonReviewed: heatState.comparisonState.comparisonReviewed,
+          foothillSummary: heatState.comparisonState.foothillSummary
+            ? { ...heatState.comparisonState.foothillSummary }
+            : null,
+          highRidgeSummary: heatState.comparisonState.highRidgeSummary
+            ? { ...heatState.comparisonState.highRidgeSummary }
+            : null,
         }
       : undefined,
     performanceState: heatState.performanceState

@@ -1,6 +1,7 @@
 import { TubeId } from '../barometric/BarometricConfiguration';
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { ElevationCalculationSnapshot } from '../elevation/ElevationState';
+import { HighAltitudeExperimentSnapshot } from '../elevation/HighAltitudeExperimentController';
 import { GameState } from '../engine/types';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 import {
@@ -53,6 +54,7 @@ interface ForgeOverlayProps {
   hypsometer: HypsometerSnapshot;
   elevation: ElevationCalculationSnapshot;
   levelCompletion: LevelCompletionSnapshot;
+  highAltitudeExperiment: HighAltitudeExperimentSnapshot;
   completionScreenOpen: boolean;
   activeAchievementToast: UnlockedAchievementEvent | null;
   furnacePanelOpen: boolean;
@@ -90,6 +92,7 @@ interface ForgeOverlayProps {
   onVerifyTrialReadiness: () => void;
   onReviewTrialEfficiency: () => void;
   onSubmitForgeMastersTrial: () => void;
+  onReviewComparativeAnalysis: () => void;
   onOpenCompletionScreen: () => void;
   onCloseCompletionScreen: () => void;
   onReplayLevel1: () => void;
@@ -97,6 +100,7 @@ interface ForgeOverlayProps {
   onViewJournalFromCompletion: () => void;
   onStarRevealSfx: (starIndex: number) => void;
   onDismissAchievementToast: () => void;
+  onStabilizeHypsometer: () => void;
   onSelectHypsometerSource: (source: HypsometerProbeSource) => void;
   onAdjustHypsometerOffset: (offsetC: number) => void;
   onAdjustHypsometerScale: (scaleFactor: number) => void;
@@ -155,6 +159,7 @@ export function ForgeOverlay({
   hypsometer,
   elevation,
   levelCompletion,
+  highAltitudeExperiment,
   completionScreenOpen,
   activeAchievementToast,
   furnacePanelOpen,
@@ -192,6 +197,7 @@ export function ForgeOverlay({
   onVerifyTrialReadiness,
   onReviewTrialEfficiency,
   onSubmitForgeMastersTrial,
+  onReviewComparativeAnalysis,
   onOpenCompletionScreen,
   onCloseCompletionScreen,
   onReplayLevel1,
@@ -199,6 +205,7 @@ export function ForgeOverlay({
   onViewJournalFromCompletion,
   onStarRevealSfx,
   onDismissAchievementToast,
+  onStabilizeHypsometer,
   onSelectHypsometerSource,
   onAdjustHypsometerOffset,
   onAdjustHypsometerScale,
@@ -359,6 +366,15 @@ export function ForgeOverlay({
       100,
       (mechanics.mountainStability.holdSeconds /
         Math.max(1, mechanics.mountainStability.holdDurationSeconds)) *
+        100,
+    ),
+  );
+  const coldWarmupPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      (hypsometer.coldDrift.elapsedWarmupSeconds /
+        Math.max(0.1, hypsometer.coldDrift.requiredWarmupSeconds)) *
         100,
     ),
   );
@@ -782,7 +798,7 @@ export function ForgeOverlay({
             <span className="font-mono-tabular font-semibold text-[#D48349]">
               {heat.tutorialCompleted
                 ? isLevel2
-                  ? 'Against the Mountain Wind Complete'
+                  ? 'The Height of the Mountain Complete'
                   : levelCompletion.result
                     ? 'Level 1 Complete'
                     : 'Forge Calibration Complete'
@@ -790,7 +806,7 @@ export function ForgeOverlay({
             </span>
             <span aria-hidden="true" className="text-stone-600">·</span>
             <span className="text-stone-100 font-medium">{heat.currentObjectiveTitle}</span>
-            {!heat.tutorialCompleted && heat.objectiveIndex === 6 && (
+            {!isLevel2 && !heat.tutorialCompleted && heat.objectiveIndex === 6 && (
               <>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-amber-300 font-semibold">
@@ -804,7 +820,7 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
-            {!heat.tutorialCompleted && heat.objectiveIndex === 11 && (
+            {!isLevel2 && !heat.tutorialCompleted && heat.objectiveIndex === 11 && (
               <>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-amber-300 font-semibold">
@@ -818,7 +834,7 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
-            {!heat.tutorialCompleted && heat.objectiveIndex === 12 && (
+            {!isLevel2 && !heat.tutorialCompleted && heat.objectiveIndex === 12 && (
               <>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-amber-300 font-semibold">
@@ -832,7 +848,7 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
-            {!heat.tutorialCompleted && heat.objectiveIndex === 19 && (
+            {!isLevel2 && !heat.tutorialCompleted && heat.objectiveIndex === 19 && (
               <>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-amber-300 font-semibold">
@@ -846,7 +862,7 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
-            {!heat.tutorialCompleted && heat.objectiveIndex === 20 && (
+            {!isLevel2 && !heat.tutorialCompleted && heat.objectiveIndex === 20 && (
               <>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-amber-300 font-semibold">
@@ -860,7 +876,7 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
-            {!heat.tutorialCompleted && heat.objectiveIndex === 25 && (
+            {!isLevel2 && !heat.tutorialCompleted && heat.objectiveIndex === 25 && (
               <>
                 <span aria-hidden="true" className="text-stone-600">·</span>
                 <span className="font-mono-tabular text-amber-300 font-semibold">
@@ -874,7 +890,8 @@ export function ForgeOverlay({
                 </span>
               </>
             )}
-            {!heat.tutorialCompleted &&
+            {!isLevel2 &&
+              !heat.tutorialCompleted &&
               (heat.objectiveIndex === 32 ||
                 heat.objectiveIndex === 33 ||
                 heat.objectiveIndex === 34) && (
@@ -932,6 +949,53 @@ export function ForgeOverlay({
                     <span
                       className="block h-full bg-sky-400 transition-all duration-100"
                       style={{ width: `${mountainWindHoldPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
+            {!heat.tutorialCompleted &&
+              heat.currentObjectiveId === 'l2-maintain-mountain-boiling-20s' && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-amber-300 font-semibold">
+                    Mountain Boil {barometric.stableBoilingHoldSeconds.toFixed(1)}/{barometric.stableBoilingHoldDurationSeconds.toFixed(0)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-amber-400 transition-all duration-100"
+                      style={{ width: `${stableBoilingHoldPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
+            {!heat.tutorialCompleted &&
+              heat.currentObjectiveId === 'l2-stabilize-cold-hypsometer' && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-sky-300 font-semibold">
+                    Warmup {hypsometer.coldDrift.elapsedWarmupSeconds.toFixed(1)}/{hypsometer.coldDrift.requiredWarmupSeconds.toFixed(1)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-sky-400 transition-all duration-100"
+                      style={{ width: `${coldWarmupPercent}%` }}
+                    />
+                  </span>
+                </>
+              )}
+            {!heat.tutorialCompleted &&
+              (heat.currentObjectiveId === 'l2-measure-mountain-tube-a' ||
+                heat.currentObjectiveId === 'l2-measure-mountain-tube-b' ||
+                heat.currentObjectiveId === 'l2-measure-mountain-tube-c') && (
+                <>
+                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span className="font-mono-tabular text-emerald-300 font-semibold">
+                    Probe Stability {hypsometer.stabilityHoldSeconds.toFixed(1)}/{hypsometer.requiredStabilitySeconds.toFixed(1)}s
+                  </span>
+                  <span className="inline-block w-16 h-1.5 bg-stone-900 border border-stone-700 overflow-hidden align-middle">
+                    <span
+                      className="block h-full bg-emerald-400 transition-all duration-100"
+                      style={{ width: `${hypsometerStabilityPercent}%` }}
                     />
                   </span>
                 </>
@@ -1051,6 +1115,7 @@ export function ForgeOverlay({
         <BarometricTubeControlPanel
           barometric={barometric}
           heat={heat}
+          mountainExperiment={highAltitudeExperiment.boilingSummary}
           isInRange={isBarometricInRange}
           hideReferenceValues={isLevel2 && !elevation.puzzleSolved}
           reducedMotion={reducedMotion}
@@ -1070,6 +1135,7 @@ export function ForgeOverlay({
           barometric={barometric}
           isInRange={isHypsometerInRange}
           reducedMotion={reducedMotion}
+          onStabilizeHypsometer={onStabilizeHypsometer}
           onSelectSource={onSelectHypsometerSource}
           onAdjustOffset={onAdjustHypsometerOffset}
           onAdjustScale={onAdjustHypsometerScale}
@@ -1090,6 +1156,7 @@ export function ForgeOverlay({
           elevation={elevation}
           hypsometer={hypsometer}
           levelCompletion={levelCompletion}
+          highAltitudeExperiment={highAltitudeExperiment}
           isInRange={isWorkbenchInRange}
           reducedMotion={reducedMotion}
           onImportMeasurements={onImportElevationMeasurements}
@@ -1106,6 +1173,7 @@ export function ForgeOverlay({
           onReviewTrialEfficiency={onReviewTrialEfficiency}
           onSubmitForgeMastersTrial={onSubmitForgeMastersTrial}
           onOpenCompletionReport={onOpenCompletionScreen}
+          onReviewComparativeAnalysis={onReviewComparativeAnalysis}
           onClose={onCloseElevationPanel}
           onButtonHover={onButtonHover}
         />
@@ -1234,7 +1302,7 @@ export function ForgeOverlay({
                 {hoveredStation
                   ? `Hovering: ${hoveredStation.label}`
                   : isLevel2
-                    ? 'Weather Station, Wind Shield, Hearth, Bellows & Compound Gears'
+                    ? 'High Ridge Hearth, Compound Gears, Tubes, Hypsometer & Workbench'
                     : 'Hearth, Gears, Tubes, Hypsometer & Workbench'}
               </span>
               <span aria-hidden="true" className="text-stone-600">·</span>
@@ -1242,7 +1310,7 @@ export function ForgeOverlay({
                 {hoveredStation
                   ? `${hoveredStation.shortRole} · Click to inspect remotely`
                   : isLevel2
-                    ? 'Shield the hearth from sub-zero gusts, build The Frozen Transmission compound gear train, lubricate gears, and hold 850–950°C automatically'
+                    ? 'Shield the alpine hearth, run the compound gear train, boil all 3 tubes in cold air, stabilize & calibrate the hypsometer, and survey mountain elevation'
                     : 'Boil all 3 Barometric Tubes, calibrate the Hypsometer, and calculate site elevation at the Workbench'}
               </span>
             </div>
@@ -1250,7 +1318,7 @@ export function ForgeOverlay({
 
           <p className="font-mono-tabular text-[11px] text-stone-400 tracking-wide">
             {isLevel2
-              ? 'A/D or ←/→ Move · W/↑ Jump · E Inspect / Weather / Wind Shield / Furnace / Bellows / Gears · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'
+              ? 'A/D or ←/→ Move · W/↑ Jump · E Weather / Shield / Furnace / Bellows / Gears / Tubes / Hypsometer / Workbench · Q Switch · Space Pump · Esc Close/Pause · F3 Debug'
               : 'A/D or ←/→ Move · W/↑ Jump · E Collect / Furnace / Bellows / Gears / Tubes / Hypsometer / Workbench · Q Switch Nearby · Space Pump · Esc Close/Pause · F3 Debug'}
           </p>
         </div>
@@ -1342,7 +1410,7 @@ export function ForgeOverlay({
               </p>
               <p className="text-xs text-stone-400">
                 {isLevel2
-                  ? 'Shield the hearth from -10°C alpine winds, assemble The Frozen Transmission compound gear train with 5 lubricant charges, and sustain 850–950°C under automatic bellows drive.'
+                  ? 'Shield the hearth from -10°C alpine winds, assemble The Frozen Transmission compound gear train, boil all 3 Barometric Tubes, stabilize and calibrate the Brass Hypsometer in the cold, and calculate the mountain\u2019s elevation.'
                   : 'Gather charcoal, fire the Cinder Hearth, regulate Bellows & Coupled Gears, boil all 3 Barometric Tubes, calibrate the Brass Hypsometer, and calculate the forge\u2019s elevation at the Blacksmith Workbench.'}
               </p>
             </div>

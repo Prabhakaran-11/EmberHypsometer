@@ -246,15 +246,18 @@ export class Workbench implements GameObject {
       ctx.stroke();
     }
 
-    // Small calibration status indicator stud on boiler collar
+    // Small calibration / cold-stabilization indicator stud on boiler collar
     if (snap) {
-      ctx.fillStyle = snap.analysisCompleted
-        ? '#34D399'
-        : snap.calibrationConfirmed
-          ? '#FBBF24'
-          : snap.calibrationStatus === 'invalidated'
-            ? '#F87171'
-            : '#D97706';
+      const isColdUnstabilized = snap.coldDrift.enabled && !snap.coldDrift.isStabilized;
+      ctx.fillStyle = isColdUnstabilized
+        ? '#38BDF8'
+        : snap.analysisCompleted
+          ? '#34D399'
+          : snap.calibrationConfirmed
+            ? '#FBBF24'
+            : snap.calibrationStatus === 'invalidated'
+              ? '#F87171'
+              : '#D97706';
       ctx.beginPath();
       ctx.arc(centerX, benchTopY - 70, 3.5, 0, Math.PI * 2);
       ctx.fill();
@@ -263,5 +266,11 @@ export class Workbench implements GameObject {
     // Top condenser cap
     ctx.fillStyle = FORGE_PALETTE.bronzeLight;
     ctx.fillRect(centerX - 14, colY - 7, 28, 7);
+
+    // Subtle alpine frost rim on unstabilized high-altitude hypsometer
+    if (snap?.coldDrift.enabled && !snap.coldDrift.isStabilized) {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+      ctx.fillRect(centerX - 13, colY - 7, 26, 2);
+    }
   }
 }

@@ -1,11 +1,13 @@
 import { TubeId, TubeOperatingState } from '../barometric/BarometricConfiguration';
 import { BarometricSimulationSnapshot } from '../barometric/BarometricSimulation';
 import { BarometricTubeSnapshot } from '../barometric/BarometricTube';
+import { MountainBoilingExperimentSnapshot } from '../barometric/MountainExperimentValidator';
 import { HeatSystemSnapshot } from '../heat/HeatSystem';
 
 interface BarometricTubeControlPanelProps {
   barometric: BarometricSimulationSnapshot;
   heat: HeatSystemSnapshot;
+  mountainExperiment?: MountainBoilingExperimentSnapshot;
   isInRange: boolean;
   hideReferenceValues?: boolean;
   reducedMotion: boolean;
@@ -54,6 +56,7 @@ function getWaterFillGradient(tempC: number, boilingC: number): { top: string; b
 export function BarometricTubeControlPanel({
   barometric,
   heat,
+  mountainExperiment,
   isInRange,
   hideReferenceValues = false,
   reducedMotion,
@@ -100,14 +103,23 @@ export function BarometricTubeControlPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 pb-3">
         <div>
           <p className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#D48349] font-semibold">
-            Vented Vapor Columns · Phase 9 Apparatus
+            {mountainExperiment?.applicable
+              ? 'Vented Vapor Columns · High-Altitude Apparatus'
+              : 'Vented Vapor Columns · Phase 9 Apparatus'}
           </p>
           <h2 className="font-display text-lg sm:text-xl font-bold text-stone-50">
-            Barometric Tube Apparatus
+            {mountainExperiment?.applicable
+              ? 'Barometric Tubes — The Mountain Boiling Experiment'
+              : 'Barometric Tube Apparatus'}
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {mountainExperiment?.applicable && (
+            <div className="px-2.5 py-1 border border-sky-700/75 bg-sky-950/35 text-xs font-mono-tabular text-sky-200">
+              Alpine Loss {heat.environment.environmentalHeatLossMultiplier.toFixed(2)}×
+            </div>
+          )}
           <div className="px-2.5 py-1 border border-stone-700 bg-[#15110F] text-xs font-mono-tabular">
             <span className="text-stone-400">Boiling </span>
             <strong className={barometric.allTubesBoiling ? 'text-amber-300' : 'text-stone-100'}>
@@ -130,6 +142,48 @@ export function BarometricTubeControlPanel({
           </button>
         </div>
       </header>
+
+      {/* Level 2 Mountain Boiling Experiment Checklist */}
+      {mountainExperiment?.applicable && (
+        <div className="mt-3 bg-[#11161C] border border-sky-800/65 p-2.5 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-tabular text-[11px] uppercase tracking-wider font-semibold text-sky-200">
+              The Mountain Boiling Experiment (
+              {mountainExperiment.conditions.filter((c) => c.met).length}/
+              {mountainExperiment.conditions.length})
+            </span>
+            <span
+              className={`text-[11px] ${
+                mountainExperiment.experimentCompleted
+                  ? 'text-emerald-300 font-semibold'
+                  : 'text-amber-200'
+              }`}
+            >
+              {mountainExperiment.experimentCompleted
+                ? 'All 3 Tubes Boiled 20s & Recorded'
+                : mountainExperiment.blockingReason}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+            {mountainExperiment.conditions.map((cond) => (
+              <div
+                key={cond.id}
+                title={`${cond.label}: ${cond.detail}`}
+                className={`px-2 py-1 border text-[10px] ${
+                  cond.met
+                    ? 'border-emerald-700/65 bg-emerald-950/35 text-emerald-200'
+                    : 'border-stone-800 bg-[#151210] text-stone-400'
+                }`}
+              >
+                <div className="truncate font-semibold">{cond.label}</div>
+                <div className="font-mono-tabular text-[10px] opacity-85 truncate">
+                  {cond.detail}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Top Instrument Telemetry Strip: Atmospheric Pressure Dial, Reservoir, Furnace Supply, Stability Timer */}
       <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

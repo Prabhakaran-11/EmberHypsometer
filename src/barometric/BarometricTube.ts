@@ -64,7 +64,7 @@ export class BarometricTube {
     this.name = descriptor.name;
     this.config = config;
     this.temperatureC = config.ambientWaterTempC;
-    this.valvePct = clamp(descriptor.defaultValvePct, 0, 100);
+    this.valvePct = clamp(config.initialValvePct ?? descriptor.defaultValvePct, 0, 100);
   }
 
   public getTemperatureC(): number {
@@ -240,7 +240,7 @@ export class BarometricTube {
 
   public reset(descriptor: TubeDescriptor): void {
     this.temperatureC = this.config.ambientWaterTempC;
-    this.valvePct = clamp(descriptor.defaultValvePct, 0, 100);
+    this.valvePct = clamp(this.config.initialValvePct ?? descriptor.defaultValvePct, 0, 100);
     this.operatingState = 'cold';
     this.isHeatIsolated = false;
     this.isBoiling = false;

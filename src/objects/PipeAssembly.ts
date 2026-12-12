@@ -308,21 +308,31 @@ export class PipeAssembly implements GameObject {
     ctx.fillRect(tx - tubeW * 0.5 + 2.5, tubeY + 3, 2.5, tubeH - 6);
 
     // Top vented brass cap & bottom heat coupler
+    const isAlpineAltitude = Boolean(
+      this.barometric && this.barometric.theoreticalBoilingPointC < 94,
+    );
     ctx.fillStyle = FORGE_PALETTE.copper;
     ctx.fillRect(tx - tubeW * 0.5 - 2, tubeY - 5, tubeW + 4, 6);
     ctx.fillRect(tx - tubeW * 0.5 - 2, tubeY + tubeH - 1, tubeW + 4, 6);
 
+    // Subtle alpine frost rim when column is still cold at high altitude
+    if (isAlpineAltitude && (!tube || tube.temperatureC < 32)) {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+      ctx.fillRect(tx - tubeW * 0.5 - 1, tubeY - 5, tubeW + 2, 2);
+      ctx.fillRect(tx - tubeW * 0.5 + 1, tubeY + 2, 2, tubeH * 0.35);
+    }
+
     // Escaping steam wisps from top atmospheric vent
     if (steamInt > 0.08) {
-      const puffCount = this.reducedMotion ? 1 : 3;
+      const puffCount = this.reducedMotion ? 1 : isAlpineAltitude ? 4 : 3;
       for (let s = 0; s < puffCount; s++) {
         const cycle = this.reducedMotion
           ? 0.45
-          : ((this.elapsedTime * (0.75 + steamInt * 0.65) + s * 0.33 + index * 0.19) % 1);
-        const sy = tubeY - 7 - cycle * 28;
+          : ((this.elapsedTime * (0.75 + steamInt * 0.65) + s * (1 / puffCount) + index * 0.19) % 1);
+        const sy = tubeY - 7 - cycle * (isAlpineAltitude ? 34 : 28);
         const sx = tx + (this.reducedMotion ? 0 : Math.sin(cycle * 5 + index) * 4);
-        const sr = 3.2 + cycle * (4.5 + steamInt * 3);
-        const alpha = (1 - cycle) * 0.38 * steamInt;
+        const sr = 3.2 + cycle * (4.5 + steamInt * (isAlpineAltitude ? 3.8 : 3));
+        const alpha = (1 - cycle) * (isAlpineAltitude ? 0.46 : 0.38) * steamInt;
         ctx.fillStyle = `rgba(241, 245, 249, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(sx, sy, sr, 0, Math.PI * 2);

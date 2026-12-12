@@ -53,6 +53,7 @@ export const HIGH_RIDGE_HEARTH_RESOURCES: LevelResourceProfile = {
     furnaceFuelCapacity: 40,
     ambientTemperatureC: -10,
     thermalEfficiency: 1.25,
+    fuelBurnRatePerSec: 0.24,
   },
   barometric: {
     ...DEFAULT_BAROMETRIC_CONFIG,

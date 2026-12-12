@@ -41,5 +41,12 @@ export const ELEVATION_PUZZLE_HINTS: readonly string[] = [
   'Stage E–F: Review the propagated elevation bounds at T − u and T + u (higher temperature corresponds to lower altitude), then submit your results. If error exceeds 300 m, recalibrate the hypsometer and re-measure.',
 ];
 
+export const HIGH_RIDGE_ELEVATION_HINTS: readonly string[] = [
+  'Stage A–B: First complete Precision in the Cold (thermal stabilization, two-point 0°C/100°C calibration, and 3-tube 7s measurements) on the Hypsometer, then import and compute the mean boiling point.',
+  'Stage C: Apply the Antoine equation to your measured mean boiling temperature to derive High Ridge Hearth atmospheric pressure in mmHg and kPa. Atmospheric pressure is independent of wind or bellows pressure.',
+  'Stage D–E: Apply the Standard Atmosphere formula h = 44330 × [1 − (P / 101.325)^0.190263] and inspect the sorted [min, max] uncertainty bounds. High-altitude surveys require ≤250 m error (≤150 m Good, ≤75 m Excellent).',
+  'Stage F & Comparison: Submit your validated survey to reveal the reference elevation, then review the Comparative Scientific Analysis comparing Foothill Forge and High Ridge Hearth.',
+];
+
 export const STANDARD_ATMOSPHERE_NOTES =
   'Uses the International Standard Atmosphere (ISA) troposphere approximation (P₀ = 101.325 kPa, standard −6.5 K/km lapse rate). Propagated elevation bounds illustrate measurement spread rather than statistical confidence intervals.';

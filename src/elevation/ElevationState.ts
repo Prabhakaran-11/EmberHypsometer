@@ -48,6 +48,8 @@ export interface ElevationAccuracyAssessment {
 export interface ScientificJournalEntry {
   readonly id: string;
   readonly entryNumber: number;
+  readonly levelId?: string;
+  readonly experimentId?: string;
   readonly experimentName: string;
   readonly tubeReadings: readonly ImportedTubeReading[];
   readonly calibrationStatusLabel: string;
@@ -60,13 +62,26 @@ export interface ScientificJournalEntry {
   readonly minElevationM: number;
   readonly maxElevationM: number;
   readonly approximateUncertaintyM: number;
+  readonly referenceElevationM?: number;
+  readonly absoluteErrorM?: number;
   readonly accuracyCategory: ElevationAccuracyCategory;
   readonly accuracyLabel: string;
+  readonly charcoalConsumed?: number | null;
+  readonly waterConsumedMl?: number | null;
   readonly completed: boolean;
   readonly recordedAtSeconds: number;
+  readonly recordedAtIso?: string;
 }
 
 export interface ElevationCalculationSnapshot {
+  readonly levelId: string;
+  readonly chartMaxElevationM: number;
+  readonly defaultExperimentName: string;
+  readonly accuracyThresholds: {
+    readonly excellentMaxErrorM: number;
+    readonly goodMaxErrorM: number;
+    readonly acceptableMaxErrorM: number;
+  };
   readonly stage: ElevationCalculationStage;
   readonly stageIndex: number;
   readonly stageLabel: string;

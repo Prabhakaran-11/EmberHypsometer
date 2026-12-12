@@ -39,6 +39,7 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   hypsometer: new HypsometerInstrument().getSnapshot(),
   elevation: defaultHeatSystem.getElevationSnapshot(),
   levelCompletion: defaultHeatSystem.getLevelCompletionSnapshot(),
+  highAltitudeExperiment: defaultHeatSystem.getHighAltitudeExperimentSnapshot(),
   completionScreenOpen: false,
   activeAchievementToast: null,
   furnacePanelOpen: false,
@@ -184,6 +185,7 @@ export function GameViewport() {
               hypsometer={snapshot.hypsometer}
               elevation={snapshot.elevation}
               levelCompletion={snapshot.levelCompletion}
+              highAltitudeExperiment={snapshot.highAltitudeExperiment}
               completionScreenOpen={snapshot.completionScreenOpen}
               activeAchievementToast={snapshot.activeAchievementToast}
               furnacePanelOpen={snapshot.furnacePanelOpen}
@@ -223,6 +225,7 @@ export function GameViewport() {
               onVerifyTrialReadiness={() => engine?.verifyTrialReadiness()}
               onReviewTrialEfficiency={() => engine?.reviewTrialEfficiency()}
               onSubmitForgeMastersTrial={() => engine?.submitForgeMastersTrial()}
+              onReviewComparativeAnalysis={() => engine?.reviewComparativeAnalysis()}
               onOpenCompletionScreen={() => engine?.openLevelCompletionScreen()}
               onCloseCompletionScreen={() => engine?.closeLevelCompletionScreen()}
               onReplayLevel1={() => engine?.replayLevel1()}
@@ -232,6 +235,7 @@ export function GameViewport() {
               onViewJournalFromCompletion={() => engine?.viewJournalFromCompletion()}
               onStarRevealSfx={(starIndex) => engine?.playStarRevealSfx(starIndex)}
               onDismissAchievementToast={() => engine?.dismissAchievementNotification()}
+              onStabilizeHypsometer={() => engine?.stabilizeHypsometer()}
               onSelectHypsometerSource={(source) => engine?.selectHypsometerSource(source)}
               onAdjustHypsometerOffset={(offsetC) => engine?.adjustHypsometerOffset(offsetC)}
               onAdjustHypsometerScale={(scaleFactor) => engine?.adjustHypsometerScale(scaleFactor)}

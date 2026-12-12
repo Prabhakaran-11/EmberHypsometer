@@ -76,7 +76,31 @@ export type HighRidgeObjectiveId =
   | 'l2-stabilize-hearth-temp-wind'
   | 'l2-keep-stress-below-critical'
   | 'l2-complete-mountain-wind-30s'
-  | 'l2-complete-against-mountain-wind';
+  | 'l2-complete-against-mountain-wind'
+  | 'l2-approach-barometric-tubes'
+  | 'l2-inspect-barometric-tubes'
+  | 'l2-prepare-barometric-water'
+  | 'l2-adjust-heat-valves'
+  | 'l2-boil-all-mountain-tubes'
+  | 'l2-maintain-mountain-boiling-20s'
+  | 'l2-record-mountain-boiling-obs'
+  | 'l2-approach-hypsometer'
+  | 'l2-inspect-cold-hypsometer'
+  | 'l2-stabilize-cold-hypsometer'
+  | 'l2-calibrate-lower-reference'
+  | 'l2-calibrate-upper-reference'
+  | 'l2-verify-cold-calibration'
+  | 'l2-measure-mountain-tube-a'
+  | 'l2-measure-mountain-tube-b'
+  | 'l2-measure-mountain-tube-c'
+  | 'l2-validate-cold-dataset'
+  | 'l2-inspect-elevation-station'
+  | 'l2-import-mountain-dataset'
+  | 'l2-calculate-mountain-pressure'
+  | 'l2-calculate-mountain-elevation'
+  | 'l2-submit-mountain-results'
+  | 'l2-review-comparative-analysis'
+  | 'l2-complete-height-of-mountain';
 
 export type TutorialObjectiveId = FoothillObjectiveId | HighRidgeObjectiveId;
 
@@ -571,7 +595,175 @@ export const HIGH_RIDGE_OBJECTIVES: readonly TutorialObjectiveSpec[] = [
     id: 'l2-complete-against-mountain-wind',
     order: 26,
     title: 'Against the Mountain Wind Complete',
-    hint: 'High Ridge automatic bellows and compound transmission mastered — ready for upcoming scientific assays.',
+    hint: 'High Ridge automatic bellows and compound transmission mastered — ready for high-altitude scientific experiments.',
+    stationHint: 'High Ridge Hearth',
+  },
+  {
+    id: 'l2-approach-barometric-tubes',
+    order: 27,
+    title: 'Approach High-Altitude Barometric Tubes',
+    hint: 'Step up to the 3 glass Barometric Tubes above the alpine workbench.',
+    stationHint: 'Barometric Tubes',
+  },
+  {
+    id: 'l2-inspect-barometric-tubes',
+    order: 28,
+    title: 'Inspect Mountain Barometric Apparatus',
+    hint: 'Press E at the Barometric Tubes to inspect water columns, heat valves, and alpine heat loss.',
+    stationHint: 'Barometric Tubes',
+  },
+  {
+    id: 'l2-prepare-barometric-water',
+    order: 29,
+    title: 'Verify & Prepare Barometric Water Columns',
+    hint: 'Confirm all 3 barometric tubes are filled (refill from the 2400 mL mountain reservoir whenever needed).',
+    stationHint: 'Barometric Tubes',
+  },
+  {
+    id: 'l2-adjust-heat-valves',
+    order: 30,
+    title: 'Regulate High-Altitude Heat Valves',
+    hint: 'Adjust tube heat transfer valves to overcome alpine heat loss while conserving water.',
+    stationHint: 'Barometric Tubes',
+  },
+  {
+    id: 'l2-boil-all-mountain-tubes',
+    order: 31,
+    title: 'Bring All 3 Tubes to Local Boiling',
+    hint: 'Keep hearth, optimal airflow, compound drive, and wind shield (≥75%) active until all 3 columns boil.',
+    stationHint: 'Barometric Tubes',
+  },
+  {
+    id: 'l2-maintain-mountain-boiling-20s',
+    order: 32,
+    title: 'Maintain Stable Mountain Boiling (20s)',
+    hint: 'Hold steady boiling across all 3 tubes for 20 consecutive seconds with wind protection and automatic drive active.',
+    stationHint: 'The Mountain Boiling Experiment',
+  },
+  {
+    id: 'l2-record-mountain-boiling-obs',
+    order: 33,
+    title: 'Record Three Valid Boiling Observations',
+    hint: 'Record steady boiling observations from Tubes A, B, and C to complete The Mountain Boiling Experiment.',
+    stationHint: 'Barometric Tubes',
+  },
+  {
+    id: 'l2-approach-hypsometer',
+    order: 34,
+    title: 'Approach the Cold-Soaked Hypsometer',
+    hint: 'Move to the brass Hypsometer Instrument on the right end of the stone workbench.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-inspect-cold-hypsometer',
+    order: 35,
+    title: 'Inspect Hypsometer & Cold-Start Drift',
+    hint: 'Press E to open Hypsometer Controls and inspect sub-zero thermal drift, offset, and scale error.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-stabilize-cold-hypsometer',
+    order: 36,
+    title: 'Thermally Stabilize the Hypsometer',
+    hint: 'Activate Thermal Stabilization and wait for cold-start sensor drift to dissipate before calibrating.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-calibrate-lower-reference',
+    order: 37,
+    title: 'Calibrate Certified 0.0°C Reference',
+    hint: 'Select Certified Ref A (0.0°C), wait 4.0s to settle, adjust Zero-Point Offset within ±0.30°C, and verify.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-calibrate-upper-reference',
+    order: 38,
+    title: 'Calibrate Certified 100.0°C Reference',
+    hint: 'Select Certified Ref B (100.0°C), wait 4.0s to settle, tune Scale Factor within ±0.30°C, and verify.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-verify-cold-calibration',
+    order: 39,
+    title: 'Confirm Two-Point Cold Calibration',
+    hint: 'Confirm calibration after both certified 0.0°C and 100.0°C reference standards pass within ±0.30°C.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-measure-mountain-tube-a',
+    order: 40,
+    title: 'Measure High-Altitude Tube A (7s Hold)',
+    hint: 'Connect probe to boiling Tube A, wait 4.0s lag + 7.0s steady boiling, and record Tube A.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-measure-mountain-tube-b',
+    order: 41,
+    title: 'Measure High-Altitude Tube B (7s Hold)',
+    hint: 'Connect probe to boiling Tube B, hold 7.0s steady boiling without interruption, and record Tube B.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-measure-mountain-tube-c',
+    order: 42,
+    title: 'Measure High-Altitude Tube C (7s Hold)',
+    hint: 'Connect probe to boiling Tube C, hold 7.0s steady boiling without interruption, and record Tube C.',
+    stationHint: 'Hypsometer Instrument',
+  },
+  {
+    id: 'l2-validate-cold-dataset',
+    order: 43,
+    title: 'Validate High-Altitude Dataset',
+    hint: 'Inspect mean boiling temperature, sample standard deviation, uncertainty, and click Complete Analysis.',
+    stationHint: 'Precision in the Cold',
+  },
+  {
+    id: 'l2-inspect-elevation-station',
+    order: 44,
+    title: 'Open High-Altitude Elevation Station',
+    hint: 'Approach the Blacksmith Workbench and press E to open the Elevation Calculation Station.',
+    stationHint: 'Elevation Calculation Station',
+  },
+  {
+    id: 'l2-import-mountain-dataset',
+    order: 45,
+    title: 'Import Validated Mountain Readings',
+    hint: 'Run Stage A to import all 3 calibrated high-altitude boiling observations from the Hypsometer.',
+    stationHint: 'Elevation Calculation Station',
+  },
+  {
+    id: 'l2-calculate-mountain-pressure',
+    order: 46,
+    title: 'Calculate Mean Temp & Atmospheric Pressure',
+    hint: 'Complete Stages B and C using the Antoine equation to derive local atmospheric pressure in kPa.',
+    stationHint: 'Elevation Calculation Station',
+  },
+  {
+    id: 'l2-calculate-mountain-elevation',
+    order: 47,
+    title: 'Calculate High-Altitude Elevation & Uncertainty',
+    hint: 'Complete Stages D and E using the Standard Atmosphere equation and review elevation uncertainty bounds.',
+    stationHint: 'Elevation Calculation Station',
+  },
+  {
+    id: 'l2-submit-mountain-results',
+    order: 48,
+    title: 'Submit Verified Mountain Elevation',
+    hint: 'Complete Stage F to log a valid High Ridge Hearth survey (≤250 m error) into the Observation Journal.',
+    stationHint: 'Elevation Calculation Station',
+  },
+  {
+    id: 'l2-review-comparative-analysis',
+    order: 49,
+    title: 'Review Comparative Scientific Analysis',
+    hint: 'Inspect the Foothill Forge vs High Ridge Hearth comparison charts and confirm comparative review.',
+    stationHint: 'Comparative Analysis',
+  },
+  {
+    id: 'l2-complete-height-of-mountain',
+    order: 50,
+    title: 'The Height of the Mountain Complete',
+    hint: 'High-altitude barometric boiling, cold hypsometry, and elevation determination verified!',
     stationHint: 'High Ridge Hearth',
   },
 ];

@@ -62,6 +62,10 @@ export class MeasurementValidator {
     return ordered;
   }
 
+  public getRecordMap(): ReadonlyMap<TubeId, RecordedHypsometerMeasurement> {
+    return this.records;
+  }
+
   public getRecordedCount(): number {
     return this.records.size;
   }
@@ -72,6 +76,7 @@ export class MeasurementValidator {
     activeTube: BarometricTubeSnapshot | null;
     isResponseSettled: boolean;
     correctedReadingC: number;
+    hideReferenceValues?: boolean;
   }): string | null {
     const {
       calibrationConfirmed,
@@ -79,6 +84,7 @@ export class MeasurementValidator {
       activeTube,
       isResponseSettled,
       correctedReadingC,
+      hideReferenceValues = false,
     } = params;
 
     if (!calibrationConfirmed) {
@@ -94,11 +100,13 @@ export class MeasurementValidator {
     }
 
     if (!activeTube.isBoiling || !activeTube.isStableBoiling) {
-      return `${activeTube.name} is not actively boiling (${activeTube.temperatureC.toFixed(1)}°C / ${activeTube.boilingPointC.toFixed(1)}°C).`;
+      return hideReferenceValues
+        ? `${activeTube.name} (${activeTube.temperatureC.toFixed(1)}°C) has not reached steady local boiling equilibrium.`
+        : `${activeTube.name} is not actively boiling (${activeTube.temperatureC.toFixed(1)}°C / ${activeTube.boilingPointC.toFixed(1)}°C).`;
     }
 
     if (!isResponseSettled) {
-      return `Waiting for 3.0s instrument thermal response lag to settle on ${activeTube.name}.`;
+      return `Waiting for ${this.config.responseTimeSeconds.toFixed(1)}s instrument thermal response lag to settle on ${activeTube.name}.`;
     }
 
     const readingDiffFromTrue = Math.abs(correctedReadingC - activeTube.temperatureC);
@@ -108,21 +116,15 @@ export class MeasurementValidator {
 
     const diffFromBoiling = Math.abs(correctedReadingC - activeTube.boilingPointC);
     if (diffFromBoiling > 0.6) {
-      return `Reading (${correctedReadingC.toFixed(1)}°C) has not converged near the ${activeTube.boilingPointC.toFixed(1)}°C boiling point.`;
+      return hideReferenceValues
+        ? `Reading (${correctedReadingC.toFixed(1)}°C) has not converged near steady local boiling equilibrium.`
+        : `Reading (${correctedReadingC.toFixed(1)}°C) has not converged near the ${activeTube.boilingPointC.toFixed(1)}°C boiling point.`;
     }
 
     return null;
   }
 
-  public stepStability(params: {
-    dt: number;
-    calibrationConfirmed: boolean;
-    activeSource: HypsometerProbeSource;
-    activeTube: BarometricTubeSnapshot | null;
-    isResponseSettled: boolean;
-    correctedReadingC: number;
-  }): StabilityEvaluation {
-    const blockerReason = this.evaluateBlocker(params);
+  public stepStabilityWithBlocker(dt: number, blockerReason: string | null): StabilityEvaluation {
     if (blockerReason !== null) {
       this.stabilityHoldSeconds = 0;
       return {
@@ -132,7 +134,7 @@ export class MeasurementValidator {
       };
     }
 
-    const safeDt = Math.max(0, params.dt);
+    const safeDt = Math.max(0, dt);
     this.stabilityHoldSeconds = Math.min(
       this.config.requiredStabilitySeconds,
       this.stabilityHoldSeconds + safeDt,
@@ -145,14 +147,32 @@ export class MeasurementValidator {
     };
   }
 
+  public stepStability(params: {
+    dt: number;
+    calibrationConfirmed: boolean;
+    activeSource: HypsometerProbeSource;
+    activeTube: BarometricTubeSnapshot | null;
+    isResponseSettled: boolean;
+    correctedReadingC: number;
+    hideReferenceValues?: boolean;
+  }): StabilityEvaluation {
+    const blockerReason = this.evaluateBlocker(params);
+    return this.stepStabilityWithBlocker(params.dt, blockerReason);
+  }
+
   public canRecordActiveTube(params: {
     calibrationConfirmed: boolean;
     activeSource: HypsometerProbeSource;
     activeTube: BarometricTubeSnapshot | null;
     isResponseSettled: boolean;
     correctedReadingC: number;
+    hideReferenceValues?: boolean;
+    blockerOverride?: string | null;
+    useBlockerOverride?: boolean;
   }): { ok: boolean; reason: string | null } {
-    const blocker = this.evaluateBlocker(params);
+    const blocker = params.useBlockerOverride
+      ? (params.blockerOverride ?? null)
+      : this.evaluateBlocker(params);
     if (blocker !== null) {
       return { ok: false, reason: blocker };
     }
@@ -184,6 +204,9 @@ export class MeasurementValidator {
     estimatedOffsetC: number;
     estimatedScaleFactor: number;
     recordedAtSeconds: number;
+    hideReferenceValues?: boolean;
+    blockerOverride?: string | null;
+    useBlockerOverride?: boolean;
   }): RecordMeasurementOutcome {
     const check = this.canRecordActiveTube(params);
     if (!check.ok || !params.activeTube) {

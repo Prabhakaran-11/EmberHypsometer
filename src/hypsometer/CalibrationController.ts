@@ -201,9 +201,24 @@ export class CalibrationController {
     activeSource: HypsometerProbeSource;
     isResponseSettled: boolean;
     correctedReadingC: number;
+    isThermallyStabilized?: boolean;
   }): ReferenceVerifyOutcome {
-    const { id, activeSource, isResponseSettled, correctedReadingC } = params;
+    const {
+      id,
+      activeSource,
+      isResponseSettled,
+      correctedReadingC,
+      isThermallyStabilized = true,
+    } = params;
     const spec = this.references.getSpec(id);
+
+    if (!isThermallyStabilized) {
+      return {
+        ok: false,
+        reason: 'Activate Thermal Stabilization first to clear cold-start sensor drift before verifying calibration standards.',
+        record: this.references.getRecord(id),
+      };
+    }
 
     if (activeSource !== id) {
       return {
@@ -216,7 +231,7 @@ export class CalibrationController {
     if (!isResponseSettled) {
       return {
         ok: false,
-        reason: `Wait for the 3.0s instrument thermal lag to settle on ${spec.shortLabel}.`,
+        reason: `Wait for the ${this.config.responseTimeSeconds.toFixed(1)}s instrument thermal lag to settle on ${spec.shortLabel}.`,
         record: this.references.getRecord(id),
       };
     }
@@ -225,7 +240,7 @@ export class CalibrationController {
     if (!this.model.isWithinTolerance(correctedReadingC, spec.certifiedTempC)) {
       return {
         ok: false,
-        reason: `${spec.shortLabel} reading ${correctedReadingC.toFixed(1)}°C is outside ±${this.config.acceptableCalibrationErrorC.toFixed(1)}°C tolerance (error ${errorC >= 0 ? '+' : ''}${errorC.toFixed(2)}°C).`,
+        reason: `${spec.shortLabel} reading ${correctedReadingC.toFixed(1)}°C is outside ±${this.config.acceptableCalibrationErrorC.toFixed(2)}°C tolerance (error ${errorC >= 0 ? '+' : ''}${errorC.toFixed(2)}°C).`,
         record: this.references.getRecord(id),
       };
     }
@@ -245,7 +260,14 @@ export class CalibrationController {
     };
   }
 
-  public confirmCalibration(): CalibrationConfirmOutcome {
+  public confirmCalibration(isThermallyStabilized = true): CalibrationConfirmOutcome {
+    if (!isThermallyStabilized) {
+      return {
+        ok: false,
+        reason: 'Instrument must finish cold-start thermal stabilization before confirming calibration.',
+      };
+    }
+
     const check = this.canConfirmCalibration();
     if (!check.ok) {
       return check;
@@ -256,7 +278,7 @@ export class CalibrationController {
     if (inv.invalidatedRefIds.length > 0) {
       return {
         ok: false,
-        reason: 'Calibration screw adjustment drifted a verified standard outside ±0.3°C tolerance.',
+        reason: `Calibration screw adjustment drifted a verified standard outside ±${this.config.acceptableCalibrationErrorC.toFixed(2)}°C tolerance.`,
       };
     }
 

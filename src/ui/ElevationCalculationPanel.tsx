@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ANTOINE_A,
   ANTOINE_B,
@@ -14,13 +14,17 @@ import {
   ElevationCalculationSnapshot,
   ElevationCalculationStage,
 } from '../elevation/ElevationState';
+import { HighAltitudeExperimentSnapshot } from '../elevation/HighAltitudeExperimentController';
 import { HypsometerSnapshot } from '../hypsometer/HypsometerState';
+import { LEVEL_2_ID } from '../progression/LevelProgressionManager';
 import { LevelCompletionSnapshot } from '../progression/LevelResult';
+import { ComparativeScientificPanel } from './ComparativeScientificPanel';
 
 interface ElevationCalculationPanelProps {
   elevation: ElevationCalculationSnapshot;
   hypsometer: HypsometerSnapshot;
   levelCompletion: LevelCompletionSnapshot;
+  highAltitudeExperiment: HighAltitudeExperimentSnapshot;
   isInRange: boolean;
   reducedMotion: boolean;
   onImportMeasurements: () => void;
@@ -37,6 +41,7 @@ interface ElevationCalculationPanelProps {
   onReviewTrialEfficiency: () => void;
   onSubmitForgeMastersTrial: () => void;
   onOpenCompletionReport: () => void;
+  onReviewComparativeAnalysis: () => void;
   onClose: () => void;
   onButtonHover: () => void;
 }
@@ -146,6 +151,7 @@ export function ElevationCalculationPanel({
   elevation,
   hypsometer,
   levelCompletion,
+  highAltitudeExperiment,
   isInRange,
   reducedMotion,
   onImportMeasurements,
@@ -162,13 +168,36 @@ export function ElevationCalculationPanel({
   onReviewTrialEfficiency,
   onSubmitForgeMastersTrial,
   onOpenCompletionReport,
+  onReviewComparativeAnalysis,
   onClose,
   onButtonHover,
 }: ElevationCalculationPanelProps) {
   const [showFormulas, setShowFormulas] = useState(true);
   const [experimentName, setExperimentName] = useState(
-    DEFAULT_ELEVATION_CONFIG.defaultExperimentName,
+    elevation.defaultExperimentName || DEFAULT_ELEVATION_CONFIG.defaultExperimentName,
   );
+
+  useEffect(() => {
+    setExperimentName(
+      elevation.defaultExperimentName || DEFAULT_ELEVATION_CONFIG.defaultExperimentName,
+    );
+  }, [elevation.defaultExperimentName, elevation.levelId]);
+
+  const isLevel2 = elevation.levelId === LEVEL_2_ID;
+  const maxChartM = Math.max(1000, elevation.chartMaxElevationM || 2000);
+  const altitudeTicks = isLevel2
+    ? [
+        { label: '3000m', y: 128 - (3000 / maxChartM) * 102 },
+        { label: '2000m', y: 128 - (2000 / maxChartM) * 102 },
+        { label: '1000m', y: 128 - (1000 / maxChartM) * 102 },
+        { label: '0m', y: 128 },
+      ]
+    : [
+        { label: '1500m', y: 128 - (1500 / maxChartM) * 102 },
+        { label: '1000m', y: 128 - (1000 / maxChartM) * 102 },
+        { label: '500m', y: 128 - (500 / maxChartM) * 102 },
+        { label: '0m', y: 128 },
+      ];
 
   const tubeIds = ['tube-left', 'tube-center', 'tube-right'] as const;
   const tubeShortLabels = ['Tube A', 'Tube B', 'Tube C'] as const;
@@ -177,22 +206,22 @@ export function ElevationCalculationPanel({
   const uncertainty = elevation.uncertainty;
   const accuracy = elevation.accuracyAssessment;
 
-  // Map 0..2000m elevation onto the medieval mountain SVG altitude scale (y=128 at 0m -> y=26 at 2000m)
+  // Map 0..maxChartM elevation onto the medieval mountain SVG altitude scale (y=128 at 0m -> y=26 at maxChartM)
   const clampedElevForPlot =
-    estimatedElevationM !== null ? Math.max(0, Math.min(2000, estimatedElevationM)) : 0;
-  const elevMarkerY = 128 - (clampedElevForPlot / 2000) * 102;
+    estimatedElevationM !== null ? Math.max(0, Math.min(maxChartM, estimatedElevationM)) : 0;
+  const elevMarkerY = 128 - (clampedElevForPlot / maxChartM) * 102;
   const minBandY =
     uncertainty !== null
-      ? 128 - (Math.max(0, Math.min(2000, uncertainty.maxElevationM)) / 2000) * 102
+      ? 128 - (Math.max(0, Math.min(maxChartM, uncertainty.maxElevationM)) / maxChartM) * 102
       : elevMarkerY;
   const maxBandY =
     uncertainty !== null
-      ? 128 - (Math.max(0, Math.min(2000, uncertainty.minElevationM)) / 2000) * 102
+      ? 128 - (Math.max(0, Math.min(maxChartM, uncertainty.minElevationM)) / maxChartM) * 102
       : elevMarkerY;
 
-  // Brass astrolabe/altimeter dial needle angle (-125deg to +125deg across 0..2000m)
+  // Brass astrolabe/altimeter dial needle angle (-125deg to +125deg across 0..maxChartM)
   const dialAngleDeg =
-    estimatedElevationM !== null ? -125 + (clampedElevForPlot / 2000) * 250 : -125;
+    estimatedElevationM !== null ? -125 + (clampedElevForPlot / maxChartM) * 250 : -125;
 
   const canCalculateAction = isInRange && elevation.canCalculateNext;
   const canSubmitAction = isInRange && elevation.canSubmitResults;
@@ -448,12 +477,7 @@ export function ElevationCalculationPanel({
                 <rect x="6" y="6" width="268" height="193" fill="none" stroke="#9C7144" strokeWidth="0.7" strokeDasharray="3 2" />
 
                 {/* Altitude Grid Lines */}
-                {[
-                  { label: '1500m', y: 51.5 },
-                  { label: '1000m', y: 77 },
-                  { label: '500m', y: 102.5 },
-                  { label: '0m', y: 128 },
-                ].map((grid) => (
+                {altitudeTicks.map((grid) => (
                   <g key={grid.label}>
                     <line
                       x1="36"
@@ -948,10 +972,10 @@ export function ElevationCalculationPanel({
                     Reference forge elevation remains sealed until Stage F submission so your result originates purely from empirical boiling-point measurements.
                   </p>
                   <p className="font-mono-tabular text-[11px] text-stone-500">
-                    Thresholds: ≤{DEFAULT_ELEVATION_CONFIG.accuracyThresholds.excellentMaxErrorM}m Excellent · ≤
-                    {DEFAULT_ELEVATION_CONFIG.accuracyThresholds.goodMaxErrorM}m Good · ≤
-                    {DEFAULT_ELEVATION_CONFIG.accuracyThresholds.acceptableMaxErrorM}m Acceptable · &gt;
-                    {DEFAULT_ELEVATION_CONFIG.accuracyThresholds.acceptableMaxErrorM}m Recalibration
+                    Thresholds: ≤{elevation.accuracyThresholds.excellentMaxErrorM}m Excellent · ≤
+                    {elevation.accuracyThresholds.goodMaxErrorM}m Good · ≤
+                    {elevation.accuracyThresholds.acceptableMaxErrorM}m Acceptable · &gt;
+                    {elevation.accuracyThresholds.acceptableMaxErrorM}m Recalibration
                   </p>
                 </div>
               )}
@@ -1024,8 +1048,16 @@ export function ElevationCalculationPanel({
             )}
           </div>
 
-          {/* Section V: The Forge Master's Trial (Level 1 Finale) */}
-          <div className="bg-gradient-to-b from-[#1D150E] to-[#130E0A] border-2 border-[#C88A4B]/80 p-3.5 space-y-3 text-xs">
+          {/* Section V: Level 2 Comparative Scientific Analysis OR Level 1 Forge Master's Trial */}
+          {isLevel2 ? (
+            <ComparativeScientificPanel
+              highAltitudeExperiment={highAltitudeExperiment}
+              isInRange={isInRange}
+              onReviewComparativeAnalysis={onReviewComparativeAnalysis}
+              onButtonHover={onButtonHover}
+            />
+          ) : (
+            <div className="bg-gradient-to-b from-[#1D150E] to-[#130E0A] border-2 border-[#C88A4B]/80 p-3.5 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#8C6239]/55 pb-2">
               <div>
                 <p className="font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
@@ -1234,6 +1266,7 @@ export function ElevationCalculationPanel({
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
     </section>

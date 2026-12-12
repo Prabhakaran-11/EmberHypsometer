@@ -38,6 +38,9 @@ export interface BarometricSimulationSnapshot {
   readonly anyLowWater: boolean;
   readonly anyEmpty: boolean;
   readonly anyValveAdjusted: boolean;
+  readonly waterPrepared: boolean;
+  readonly totalRefillsPerformed: number;
+  readonly environmentalHeatLossMultiplier: number;
   readonly stableBoilingHoldSeconds: number;
   readonly stableBoilingHoldDurationSeconds: number;
   readonly holdRequirementMet: boolean;
@@ -83,6 +86,8 @@ export class BarometricSimulation {
   private readonly tubes: Record<TubeId, BarometricTube>;
   private simTimeSeconds = 0;
   private anyValveAdjusted = false;
+  private totalRefillsPerformed = 0;
+  private lastEnvironmentalHeatLossMultiplier = 1.0;
   private lastFurnaceHeatSufficient = false;
 
   constructor(config: BarometricSystemConfig = DEFAULT_BAROMETRIC_CONFIG) {
@@ -145,12 +150,15 @@ export class BarometricSimulation {
 
   public refillTube(tubeId: TubeId): RefillOutcome {
     const outcome = this.controller.refillTube(this.tubes, this.inventory, tubeId);
+    if (outcome.ok && outcome.addedMl > 0) {
+      this.totalRefillsPerformed += 1;
+    }
     const bp = this.getBoilingPointC();
     this.tubes[tubeId].refreshStateFlags(this.inventory.getTubeWaterMl(tubeId), bp, 0);
     return outcome;
   }
 
-  public recordMeasurement(tubeId: TubeId): RecordAttemptOutcome {
+  public recordMeasurement(tubeId: TubeId, hideReferenceValues = false): RecordAttemptOutcome {
     return this.controller.recordTubeMeasurement(
       this.tubes,
       this.inventory,
@@ -158,14 +166,29 @@ export class BarometricSimulation {
       tubeId,
       this.getBoilingPointC(),
       this.simTimeSeconds,
+      hideReferenceValues,
     );
   }
 
-  public step(dt: number, heatInput: FurnaceHeatInput): BarometricStepEvents {
+  public step(
+    dt: number,
+    heatInput: FurnaceHeatInput,
+    options?: {
+      externalHoldGateMet?: boolean;
+    },
+  ): BarometricStepEvents {
     const safeDt = Math.max(0, dt);
     this.simTimeSeconds += safeDt;
 
     const boilingPointC = this.getBoilingPointC();
+    const envLossMult = clamp(
+      Number.isFinite(heatInput.environmentalHeatLossMultiplier)
+        ? (heatInput.environmentalHeatLossMultiplier as number)
+        : 1.0,
+      0.5,
+      2.5,
+    );
+    this.lastEnvironmentalHeatLossMultiplier = envLossMult;
     const enteredBoilingTubes: TubeId[] = [];
     const enteredLowWaterTubes: TubeId[] = [];
     const becameEmptyTubes: TubeId[] = [];
@@ -183,7 +206,9 @@ export class BarometricSimulation {
       (heatInput.isLit ? 1.0 : 0.3) *
       0.85;
     const steadyAmbientLossAtBp =
-      (boilingPointC - this.config.ambientWaterTempC) * this.config.ambientLossPerDegreeC;
+      (boilingPointC - this.config.ambientWaterTempC) *
+      this.config.ambientLossPerDegreeC *
+      envLossMult;
     this.lastFurnaceHeatSufficient = heatInput.isLit && testTransfer > steadyAmbientLossAtBp;
 
     let totalEvaporatedStepMl = 0;
@@ -221,7 +246,12 @@ export class BarometricSimulation {
       }
     }
 
-    const holdRes = this.controller.stepHoldAndCompletion(safeDt, this.tubes, this.recorder);
+    const holdRes = this.controller.stepHoldAndCompletion(
+      safeDt,
+      this.tubes,
+      this.recorder,
+      options?.externalHoldGateMet ?? true,
+    );
 
     return {
       enteredBoilingTubes,
@@ -250,7 +280,7 @@ export class BarometricSimulation {
     };
   }
 
-  public getSnapshot(): BarometricSimulationSnapshot {
+  public getSnapshot(hideReferenceValues = false): BarometricSimulationSnapshot {
     const bp = this.getBoilingPointC();
     const tubeSnaps = BAROMETRIC_TUBE_DESCRIPTORS.map((desc) => {
       const rec = this.recorder.getRecord(desc.id);
@@ -283,7 +313,9 @@ export class BarometricSimulation {
     } else if (this.controller.isExperimentCompleted()) {
       activeStatusNotice = 'Boiling Point Experiment complete — all 3 tube temperatures recorded.';
     } else if (allBoiling && !holdRequirementMet) {
-      activeStatusNotice = `All 3 tubes boiling cleanly at ${bp.toFixed(1)}°C — hold stability (${holdSeconds.toFixed(1)}/${this.config.stableBoilingHoldSeconds}s).`;
+      activeStatusNotice = hideReferenceValues
+        ? `All 3 tubes boiling cleanly at local equilibrium — hold stability (${holdSeconds.toFixed(1)}/${this.config.stableBoilingHoldSeconds}s).`
+        : `All 3 tubes boiling cleanly at ${bp.toFixed(1)}°C — hold stability (${holdSeconds.toFixed(1)}/${this.config.stableBoilingHoldSeconds}s).`;
     }
 
     return {
@@ -301,6 +333,12 @@ export class BarometricSimulation {
       anyLowWater,
       anyEmpty,
       anyValveAdjusted: this.anyValveAdjusted,
+      waterPrepared:
+        this.totalRefillsPerformed > 0 ||
+        this.inventory.getReservoirMl() < this.config.initialReservoirMl - 0.5,
+      totalRefillsPerformed: this.totalRefillsPerformed,
+      environmentalHeatLossMultiplier:
+        Math.round(this.lastEnvironmentalHeatLossMultiplier * 100) / 100,
       stableBoilingHoldSeconds: Math.round(holdSeconds * 10) / 10,
       stableBoilingHoldDurationSeconds: this.config.stableBoilingHoldSeconds,
       holdRequirementMet,
@@ -325,6 +363,7 @@ export class BarometricSimulation {
     panelInspected: boolean;
     experimentCompleted: boolean;
     anyValveAdjusted?: boolean;
+    totalRefillsPerformed?: number;
     tubes: Array<{
       id: TubeId;
       waterMl: number;
@@ -373,11 +412,19 @@ export class BarometricSimulation {
       experimentCompleted: saved.experimentCompleted,
     });
     this.anyValveAdjusted = Boolean(saved.anyValveAdjusted);
+    this.totalRefillsPerformed =
+      typeof saved.totalRefillsPerformed === 'number' && Number.isFinite(saved.totalRefillsPerformed)
+        ? Math.max(0, Math.floor(saved.totalRefillsPerformed))
+        : this.inventory.getReservoirMl() < this.config.initialReservoirMl - 0.5
+          ? 1
+          : 0;
   }
 
   public reset(): void {
     this.simTimeSeconds = 0;
     this.anyValveAdjusted = false;
+    this.totalRefillsPerformed = 0;
+    this.lastEnvironmentalHeatLossMultiplier = 1.0;
     this.lastFurnaceHeatSufficient = false;
     this.pressureModel.reset();
     this.inventory.reset();
